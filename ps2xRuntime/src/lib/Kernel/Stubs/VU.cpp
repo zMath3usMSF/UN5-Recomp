@@ -88,6 +88,18 @@ namespace ps2_stubs
             }
         }
 
+        // libvu0 sceVu0Normalize (0x152e68): length from x,y,z only; the result
+        // scales x,y,z by 1/length and always has w = 0.
+        void vu0NormalizeXyz(const float (&s)[4], float (&o)[4])
+        {
+            const float len = std::sqrt((s[0] * s[0]) + (s[1] * s[1]) + (s[2] * s[2]));
+            const float inv = (len > 0.0f) ? (1.0f / len) : 0.0f;
+            o[0] = s[0] * inv;
+            o[1] = s[1] * inv;
+            o[2] = s[2] * inv;
+            o[3] = 0.0f;
+        }
+
         void makeIdentityMatrix(float (&out)[16])
         {
             std::fill(std::begin(out), std::end(out), 0.0f);
@@ -116,12 +128,35 @@ namespace ps2_stubs
             out[15] = in[15];
         }
 
+        // libvu0 _sceVu0ecossin (0x1530f8) as called by sceVu0RotMatrixX/Y/Z: the angle is
+        // folded to t = pi/2 -/+ angle, cos = 9th-order Taylor sin(t) and sin = +/-sqrt(|1 - cos^2|)
+        // with the sign of the angle. Outside [-pi, pi] this differs from std::sin/cos, and games
+        // depend on the hardware result.
+        void vu0EcosSin(float angle, float &sn, float &cs)
+        {
+            constexpr float kHalfPi = 1.57079637f; // 0x3FC90FDB
+            const bool negative = angle < 0.0f;
+            const float t = negative ? (kHalfPi + angle) : (kHalfPi - angle);
+            const float t2 = t * t;
+            float term = t * t2;
+            float sum = t + (-0.166666567f * term); // 0xBE2AAAA4
+            term *= t2;
+            sum += 0.00833302550f * term; // 0x3C08873E
+            term *= t2;
+            sum += -0.000198074136f * term; // 0xB94FB21F
+            term *= t2;
+            sum += 0.00000260188699f * term; // 0x362E9C14
+            cs = sum;
+            const float s = std::sqrt(std::fabs(1.0f - (cs * cs)));
+            sn = negative ? -s : s;
+        }
+
         void axisRotateMatrix(const float (&in)[16], float angle, int axis, float (&out)[16])
         {
             float rot[16]{};
             makeIdentityMatrix(rot);
-            const float cs = std::cos(angle);
-            const float sn = std::sin(angle);
+            float cs = 0.0f, sn = 0.0f;
+            vu0EcosSin(angle, sn, cs);
             if (axis == 2)
             {
                 rot[0] = cs;
@@ -151,6 +186,9 @@ namespace ps2_stubs
         // x/y to 12.4 fixed point (x16) unconditionally. z/w take the same
         // x16 conversion when fullFtoi4 is set; otherwise they are plain
         // integer-truncated (FTOI0) after the divide instead.
+        // libvu0 (0x1538a8 / 0x153850) does "beqz flag, skip; vftoi0.zw": the
+        // FTOI0 z/w path is taken when the flag is NONZERO, so callers pass
+        // fullFtoi4 = (flag == 0).
         void rotTransPersOne(const float (&m)[16], const float (&v)[4], bool fullFtoi4, int32_t (&out)[4])
         {
             float t[4];
@@ -245,17 +283,10 @@ namespace ps2_stubs
                 o[2] = (l[0] * r[1]) - (l[1] * r[0]);
                 o[3] = 0.0f;
             };
-            auto normalize = [](const float (&s)[4], float (&o)[4])
-            {
-                const float len = std::sqrt((s[0] * s[0]) + (s[1] * s[1]) + (s[2] * s[2]) + (s[3] * s[3]));
-                const float inv = (len > 1.0e-6f) ? (1.0f / len) : 0.0f;
-                for (int i = 0; i < 4; ++i)
-                    o[i] = s[i] * inv;
-            };
             float rawCross[4]{}, row0[4]{}, row1[4]{}, row2[4]{};
             cross(up, fwd, rawCross);
-            normalize(rawCross, row0);
-            normalize(fwd, row2);
+            vu0NormalizeXyz(rawCross, row0);
+            vu0NormalizeXyz(fwd, row2);
             cross(row2, row0, row1);
 
             float m[16]{};
@@ -553,7 +584,8 @@ namespace ps2_stubs
         float dot = 0.0f;
         if (readVuVec4f(rdram, lhsAddr, lhs) && readVuVec4f(rdram, rhsAddr, rhs))
         {
-            dot = (lhs[0] * rhs[0]) + (lhs[1] * rhs[1]) + (lhs[2] * rhs[2]) + (lhs[3] * rhs[3]);
+            // libvu0 (0x152e40): vmul.xyz + vaddy.x + vaddz.x -> x,y,z only.
+            dot = (lhs[0] * rhs[0]) + (lhs[1] * rhs[1]) + (lhs[2] * rhs[2]);
         }
 
         if (ctx)
@@ -732,15 +764,7 @@ namespace ps2_stubs
         float src[4]{}, out[4]{};
         if (readVuVec4f(rdram, srcAddr, src))
         {
-            const float len = std::sqrt((src[0] * src[0]) + (src[1] * src[1]) + (src[2] * src[2]) + (src[3] * src[3]));
-            if (len > 1.0e-6f)
-            {
-                const float invLen = 1.0f / len;
-                for (int i = 0; i < 4; ++i)
-                {
-                    out[i] = src[i] * invLen;
-                }
-            }
+            vu0NormalizeXyz(src, out);
             (void)writeVuVec4f(rdram, dstAddr, out);
         }
         setReturnS32(ctx, 0);
@@ -759,10 +783,8 @@ namespace ps2_stubs
         {
             auto negNormalize = [](const float (&s)[4], float (&o)[4])
             {
-                const float len = std::sqrt((s[0] * s[0]) + (s[1] * s[1]) + (s[2] * s[2]) + (s[3] * s[3]));
-                const float inv = (len > 1.0e-6f) ? (1.0f / len) : 0.0f;
-                for (int i = 0; i < 4; ++i)
-                    o[i] = -s[i] * inv;
+                const float neg[4] = {-s[0], -s[1], -s[2], -s[3]};
+                vu0NormalizeXyz(neg, o);
             };
             float r0[4]{}, r1[4]{}, r2[4]{};
             negNormalize(l0, r0);
@@ -829,8 +851,8 @@ namespace ps2_stubs
         if (readVuMatrix4f(rdram, srcAddr, src))
         {
             makeIdentityMatrix(rot);
-            const float cs = std::cos(angle);
-            const float sn = std::sin(angle);
+            float cs = 0.0f, sn = 0.0f;
+            vu0EcosSin(angle, sn, cs);
             rot[5] = cs;
             rot[6] = sn;
             rot[9] = -sn;
@@ -850,8 +872,8 @@ namespace ps2_stubs
         if (readVuMatrix4f(rdram, srcAddr, src))
         {
             makeIdentityMatrix(rot);
-            const float cs = std::cos(angle);
-            const float sn = std::sin(angle);
+            float cs = 0.0f, sn = 0.0f;
+            vu0EcosSin(angle, sn, cs);
             rot[0] = cs;
             rot[2] = -sn;
             rot[8] = sn;
@@ -871,8 +893,8 @@ namespace ps2_stubs
         if (readVuMatrix4f(rdram, srcAddr, src))
         {
             makeIdentityMatrix(rot);
-            const float cs = std::cos(angle);
-            const float sn = std::sin(angle);
+            float cs = 0.0f, sn = 0.0f;
+            vu0EcosSin(angle, sn, cs);
             rot[0] = cs;
             rot[1] = sn;
             rot[4] = -sn;
@@ -888,7 +910,7 @@ namespace ps2_stubs
         const uint32_t dstAddr = getRegU32(ctx, 4);
         const uint32_t matAddr = getRegU32(ctx, 5);
         const uint32_t vAddr = getRegU32(ctx, 6);
-        const bool fullFtoi4 = (getRegU32(ctx, 7) != 0);
+        const bool fullFtoi4 = (getRegU32(ctx, 7) == 0);
         float m[16]{}, v[4]{};
         if (readVuMatrix4f(rdram, matAddr, m) && readVuVec4f(rdram, vAddr, v))
         {
@@ -905,7 +927,7 @@ namespace ps2_stubs
         const uint32_t matAddr = getRegU32(ctx, 5);
         uint32_t vAddr = getRegU32(ctx, 6);
         const int32_t count = static_cast<int32_t>(getRegU32(ctx, 7));
-        const bool fullFtoi4 = (getRegU32(ctx, 8) != 0);
+        const bool fullFtoi4 = (getRegU32(ctx, 8) == 0);
         float m[16]{};
         if (readVuMatrix4f(rdram, matAddr, m))
         {
@@ -930,16 +952,8 @@ namespace ps2_stubs
         const uint32_t dstAddr = getRegU32(ctx, 4);
         const uint32_t srcAddr = getRegU32(ctx, 5);
         float src[4]{}, out[4]{};
-        float scale = ctx ? ctx->f[12] : 0.0f;
-        if (scale == 0.0f)
-        {
-            uint32_t raw = getRegU32(ctx, 6);
-            std::memcpy(&scale, &raw, sizeof(scale));
-            if (scale == 0.0f)
-            {
-                scale = static_cast<float>(getRegU32(ctx, 6));
-            }
-        }
+        // libvu0 (0x153010): mfc1 $f12 -> vmulx; a scale of 0.0f is legitimate.
+        const float scale = ctx ? ctx->f[12] : 0.0f;
 
         if (readVuVec4f(rdram, srcAddr, src))
         {

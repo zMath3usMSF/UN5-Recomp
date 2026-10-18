@@ -922,10 +922,32 @@ namespace ps2_stubs
         ctx->f[0] = ::sqrtf(arg);
     }
 
+    // libm double (sin, cos, atan, floor, fabs): on the EE, GCC passes and returns double in a
+    // 64-bit GPR (soft-float): argument in $a0, result in $v0. Reading $f12 and writing only $f0
+    // left the caller with stale $v0 (usually the argument itself). $f0 also gets the float
+    // value for callers built for single-float libm.
+    namespace
+    {
+        double libmArgD(const R5900Context *ctx, int reg)
+        {
+            const uint64_t raw = static_cast<uint64_t>(_mm_extract_epi64(ctx->r[reg], 0));
+            double v;
+            std::memcpy(&v, &raw, sizeof(v));
+            return v;
+        }
+
+        void libmRetD(R5900Context *ctx, double v)
+        {
+            uint64_t raw;
+            std::memcpy(&raw, &v, sizeof(raw));
+            ctx->r[2] = _mm_set_epi64x(0, static_cast<int64_t>(raw));
+            ctx->f[0] = static_cast<float>(v);
+        }
+    }
+
     void sin(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        float arg = ctx->f[12];
-        ctx->f[0] = ::sinf(arg);
+        libmRetD(ctx, std::sin(libmArgD(ctx, 4)));
     }
 
     void __kernel_sinf(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -938,8 +960,7 @@ namespace ps2_stubs
 
     void cos(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        float arg = ctx->f[12];
-        ctx->f[0] = ::cosf(arg);
+        libmRetD(ctx, std::cos(libmArgD(ctx, 4)));
     }
 
     void __kernel_cosf(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -1018,14 +1039,12 @@ namespace ps2_stubs
 
     void floor(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        float arg = ctx->f[12];
-        ctx->f[0] = ::floorf(arg);
+        libmRetD(ctx, std::floor(libmArgD(ctx, 4)));
     }
 
     void fabs(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        float arg = ctx->f[12];
-        ctx->f[0] = ::fabsf(arg);
+        libmRetD(ctx, std::fabs(libmArgD(ctx, 4)));
     }
     void abs(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
@@ -1040,21 +1059,7 @@ namespace ps2_stubs
 
     void atan(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        float in = ctx ? ctx->f[12] : 0.0f;
-        if (in == 0.0f)
-        {
-            uint32_t raw = getRegU32(ctx, 4);
-            std::memcpy(&in, &raw, sizeof(in));
-        }
-        const float out = std::atan(in);
-        if (ctx)
-        {
-            ctx->f[0] = out;
-        }
-
-        uint32_t outRaw = 0u;
-        std::memcpy(&outRaw, &out, sizeof(outRaw));
-        setReturnU32(ctx, outRaw);
+        libmRetD(ctx, std::atan(libmArgD(ctx, 4)));
     }
 
     void memchr(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
