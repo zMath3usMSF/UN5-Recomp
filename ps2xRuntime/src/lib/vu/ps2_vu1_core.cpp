@@ -5,6 +5,7 @@
 #include "ps2_vu1_detail.h"
 
 #include <algorithm>
+#include <vector>
 #include <cfenv>
 #include <cmath>
 #include <cstdio>
@@ -13,6 +14,18 @@
 #include <filesystem>
 #include <limits>
 #include <ps2_log.h>
+
+// [UN5 vu1] diagnostico: como cada programa do VU1 termina e quantos XGKICK saem.
+namespace
+{
+    struct Un5Vu1Diag
+    {
+        uint64_t runs = 0, ended = 0, budget = 0, stopped = 0, codeEnd = 0;
+        uint64_t xgStart = 0, xgFinish = 0, xgDropped = 0, xgLost = 0;
+        uint64_t cycles = 0;
+        uint64_t lastPrintRuns = 0;
+    } g_un5Vu1;
+}
 
 namespace
 {
@@ -919,6 +932,8 @@ void VU1Interpreter::finishXgkick()
     if (!m_xgkick.active)
         return;
 
+    if (m_unit == Unit::VU1)
+        ++g_un5Vu1.xgFinish;
     if (m_activeMemory)
         m_activeMemory->submitGifPacket(GifPathId::Path1, m_xgkick.packet.data(), m_xgkick.totalBytes);
     else if (m_activeGs)
@@ -930,6 +945,9 @@ void VU1Interpreter::startXgkick(uint32_t qwordAddress)
 {
     if (m_unit != Unit::VU1 || !m_activeVuData || m_activeVuDataSize < 16u)
         return;
+    ++g_un5Vu1.xgStart;
+    if (m_xgkick.active)
+        ++g_un5Vu1.xgDropped;
 
     const uint32_t sourceAddress = (qwordAddress * 16u) % m_activeVuDataSize;
     m_xgkick = {};
@@ -1590,6 +1608,8 @@ void VU1Interpreter::execute(uint8_t *vuCode, uint32_t codeSize,
                              uint32_t startPC, uint32_t top, uint32_t itop,
                              uint32_t maxCycles)
 {
+    if (m_unit == Unit::VU1 && m_xgkick.active)
+        ++g_un5Vu1.xgLost; // pacote do XGKICK anterior ainda nao tinha saido
     resetScheduler();
     m_state.pc = startPC & microAddressMask();
     m_state.ebit = false;
@@ -1632,6 +1652,26 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
     const int previousRoundingMode = std::fegetround();
     const bool useVuRounding = std::fesetround(FE_TOWARDZERO) == 0;
     const uint64_t budgetEnd = m_cycle + maxCycles;
+    const uint64_t un5StartCycle = m_cycle;
+    const uint32_t un5StartPc = m_state.pc;
+    const uint64_t un5XgBefore = g_un5Vu1.xgStart;
+    // [UN5 vu1] dump: primeira execucao de cada PC inicial (codigo + dados antes/depois).
+    static uint32_t s_dumpPcs[16] = {};
+    static uint32_t s_dumpCount = 0u;
+    std::vector<uint8_t> un5DataBefore;
+    bool un5Dump = false;
+    if (m_unit == Unit::VU1 && vuData && s_dumpCount < 16u)
+    {
+        bool seen = false;
+        for (uint32_t i = 0; i < s_dumpCount; ++i)
+            seen = seen || s_dumpPcs[i] == un5StartPc;
+        if (!seen)
+        {
+            s_dumpPcs[s_dumpCount++] = un5StartPc;
+            un5Dump = true;
+            un5DataBefore.assign(vuData, vuData + dataSize);
+        }
+    }
     bool programEnded = false;
     while (m_cycle < budgetEnd && !m_stopRequested)
     {
@@ -1835,4 +1875,58 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
     m_state.cycles = m_cycle;
     if (useVuRounding && previousRoundingMode != -1)
         std::fesetround(previousRoundingMode);
+    if (un5Dump)
+    {
+        char name[64];
+        std::snprintf(name, sizeof(name), "un5_vu1_pc%04x.bin", un5StartPc);
+        if (std::FILE *f = std::fopen(name, "wb"))
+        {
+            const uint32_t hdr[8] = {0x31555655u, un5StartPc, m_state.pc, m_state.top, m_state.itop, codeSize, dataSize,
+                                     static_cast<uint32_t>(m_cycle - un5StartCycle)};
+            std::fwrite(hdr, 1, sizeof(hdr), f);
+            std::fwrite(vuCode, 1, codeSize, f);
+            std::fwrite(un5DataBefore.data(), 1, un5DataBefore.size(), f);
+            std::fwrite(vuData, 1, dataSize, f);
+            std::fclose(f);
+        }
+    }
+    if (m_unit == Unit::VU1)
+    {
+        Un5Vu1Diag &d = g_un5Vu1;
+        ++d.runs;
+        d.cycles += m_cycle - un5StartCycle;
+        const char *how = "fim(E)";
+        if (m_stopRequested)
+        {
+            ++d.stopped;
+            how = "parou(reservada)";
+        }
+        else if (programEnded)
+            ++d.ended;
+        else if (m_cycle >= budgetEnd)
+        {
+            ++d.budget;
+            how = "estourou ciclos";
+        }
+        else
+        {
+            ++d.codeEnd;
+            how = "pc fora do codigo";
+        }
+        if (d.runs <= 40u)
+            std::fprintf(stderr, "[UN5 vu1] run #%llu pc 0x%x -> 0x%x ciclos=%llu %s xgkick=%llu top=0x%x itop=0x%x\n",
+                         static_cast<unsigned long long>(d.runs), un5StartPc, m_state.pc,
+                         static_cast<unsigned long long>(m_cycle - un5StartCycle), how,
+                         static_cast<unsigned long long>(d.xgStart - un5XgBefore), m_state.top, m_state.itop);
+        if (d.runs - d.lastPrintRuns >= 300u)
+        {
+            d.lastPrintRuns = d.runs;
+            std::fprintf(stderr, "[UN5 vu1] runs=%llu fimE=%llu estourou=%llu parou=%llu pcFora=%llu ciclos=%llu | xgkick inicio=%llu enviados=%llu perdidosPorOutro=%llu perdidosNoMscal=%llu\n",
+                         static_cast<unsigned long long>(d.runs), static_cast<unsigned long long>(d.ended),
+                         static_cast<unsigned long long>(d.budget), static_cast<unsigned long long>(d.stopped),
+                         static_cast<unsigned long long>(d.codeEnd), static_cast<unsigned long long>(d.cycles),
+                         static_cast<unsigned long long>(d.xgStart), static_cast<unsigned long long>(d.xgFinish),
+                         static_cast<unsigned long long>(d.xgDropped), static_cast<unsigned long long>(d.xgLost));
+        }
+    }
 }

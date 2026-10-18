@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <limits>
@@ -228,6 +229,7 @@ namespace ps2x::iop::detail
                 return true;
 
             case 6: // sceCdRead
+                std::fprintf(stderr, "[IOP cdvd] sceCdRead lsn=0x%x sectors=0x%x dst=0x%x\n", a0, a1, a2);
                 if (readSectors(a0, a1, a2))
                 {
                     signalCommandComplete();
@@ -659,8 +661,10 @@ namespace ps2x::iop::detail
                 return true;
             }
             const uint64_t byteCount64 = static_cast<uint64_t>(sectors) * kSectorSize;
-            if (byteCount64 > IopMemory::RamSize || !memory.ownsRamRange(destination, static_cast<size_t>(byteCount64)))
+            if (byteCount64 > IopMemory::RamSize ||
+                IopMemory::physicalAddress(destination) > IopMemory::RamSize - static_cast<uint32_t>(byteCount64))
             {
+                std::fprintf(stderr, "[IOP cdvd] sceCdRead FALHOU (destino invalido) lsn=0x%x sectors=0x%x dst=0x%x\n", lsn, sectors, destination);
                 lastError = kCdvdErrorRead;
                 return false;
             }
@@ -700,6 +704,9 @@ namespace ps2x::iop::detail
 
             if (!read || !memory.writeRam(destination, bytes.data(), bytes.size()))
             {
+                std::fprintf(stderr, "[IOP cdvd] sceCdRead FALHOU (%s) lsn=0x%x sectors=0x%x dst=0x%x image='%s' root='%s'\n",
+                             read ? "writeRam" : "leitura", lsn, sectors, destination,
+                             imagePath.c_str(), host.hostPath(HostPathKind::CdRoot).c_str());
                 lastError = kCdvdErrorRead;
                 return false;
             }

@@ -1,6 +1,7 @@
 // Based on Blackline Interactive implementation
 #include "runtime/ps2_memory.h"
 #include <cstring>
+#include <cstdio>
 
 enum VIFCmd : uint8_t
 {
@@ -295,39 +296,119 @@ void PS2Memory::processVIF1Data(uint32_t srcPhys, uint32_t sizeBytes)
     processVIF1Data(m_rdram + srcPhys, sizeBytes);
 }
 
+// [UN5 diag] historico dos ultimos comandos DIRECT do VIF1 (para achar pacote GIF sem tag).
+namespace
+{
+    struct Un5DirectEvent
+    {
+        uint32_t cmd;
+        uint32_t qw;
+        uint32_t pendingAfter;
+        uint64_t q0lo, q0hi, qLastLo, qLastHi;
+        uint32_t kind; // 0 = DIRECT, 1 = continuacao de imagem pendente
+    };
+    Un5DirectEvent s_un5Ring[8] = {};
+    uint32_t s_un5RingPos = 0;
+    uint32_t s_un5BigDumps = 0;
+
+    void un5RecordDirect(uint32_t kind, uint32_t cmd, const uint8_t *p, uint32_t qw, uint32_t pendingAfter)
+    {
+        Un5DirectEvent &e = s_un5Ring[s_un5RingPos & 7u];
+        e = {};
+        e.kind = kind;
+        e.cmd = cmd;
+        e.qw = qw;
+        e.pendingAfter = pendingAfter;
+        if (qw > 0u)
+        {
+            std::memcpy(&e.q0lo, p, 8);
+            std::memcpy(&e.q0hi, p + 8, 8);
+            std::memcpy(&e.qLastLo, p + (qw - 1u) * 16u, 8);
+            std::memcpy(&e.qLastHi, p + (qw - 1u) * 16u + 8, 8);
+        }
+        ++s_un5RingPos;
+        if (qw >= 4096u && s_un5BigDumps < 4u)
+        {
+            ++s_un5BigDumps;
+            std::fprintf(stderr, "[UN5 vif1] DIRECT grande (qw=%u). Ultimos comandos:\n", qw);
+            for (uint32_t k = 0; k < 8u; ++k)
+            {
+                const Un5DirectEvent &r = s_un5Ring[(s_un5RingPos + k) & 7u];
+                std::fprintf(stderr, "[UN5 vif1]   %s cmd=0x%08x qw=%u pendenteDepois=%u primeiro=%016llx_%016llx ultimo=%016llx_%016llx\n",
+                             r.kind ? "IMG-PEND" : "DIRECT  ", r.cmd, r.qw, r.pendingAfter,
+                             static_cast<unsigned long long>(r.q0hi), static_cast<unsigned long long>(r.q0lo),
+                             static_cast<unsigned long long>(r.qLastHi), static_cast<unsigned long long>(r.qLastLo));
+            }
+        }
+    }
+}
+
+// [UN5 fix] Envia dados de um DIRECT/DIRECTHL ao GIF (PATH2) mantendo o estado do GIF entre comandos.
+// No PS2, se um GIF tag IMAGE pede N qwords e o DIRECT acaba antes, os pixels chegam no(s)
+// PROXIMO(S) DIRECT/DIRECTHL (o VIF continua lendo codigos VIF normalmente). O runtime antes
+// lia os bytes seguintes crus (incluindo o codigo VIF), desalinhava tudo e desenhava lixo.
+static uint32_t s_un5DirectRemainQw = 0u;
+static bool s_un5DirectRemainHl = false;
+
 void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
 {
     if (sizeBytes == 0u)
         return;
 
+    auto sendPath2Data = [&](const uint8_t *p, uint32_t qw, bool directHl, uint32_t cmd)
+    {
+        while (qw != 0u)
+        {
+            if (m_vif1PendingPath2ImageQwc != 0u)
+            {
+                const uint32_t chunkQw = std::min<uint32_t>(m_vif1PendingPath2ImageQwc, qw);
+                std::vector<uint8_t> imagePacket(16u + static_cast<size_t>(chunkQw) * 16u, 0u);
+                const uint64_t imageTag =
+                    static_cast<uint64_t>(chunkQw & 0x7FFFu) |
+                    ((m_vif1PendingPath2ImageQwc == chunkQw) ? (1ull << 15) : 0ull) |
+                    (static_cast<uint64_t>(kGifFmtImage) << 58);
+                std::memcpy(imagePacket.data(), &imageTag, sizeof(imageTag));
+                std::memcpy(imagePacket.data() + 16u, p, static_cast<size_t>(chunkQw) * 16u);
+                un5RecordDirect(1u, cmd, p, chunkQw, m_vif1PendingPath2ImageQwc - chunkQw);
+                submitGifPacket(GifPathId::Path2, imagePacket.data(), static_cast<uint32_t>(imagePacket.size()), true, m_vif1PendingPath2DirectHl);
+                p += chunkQw * 16u;
+                qw -= chunkQw;
+                m_vif1PendingPath2ImageQwc -= chunkQw;
+                if (m_vif1PendingPath2ImageQwc == 0u)
+                    m_vif1PendingPath2DirectHl = false;
+                continue;
+            }
+
+            submitGifPacket(GifPathId::Path2, p, qw * 16u, true, directHl);
+            const uint32_t pendingImageQw = pendingGifImageQwc(p, qw * 16u);
+            un5RecordDirect(0u, cmd, p, qw, pendingImageQw);
+            if (pendingImageQw != 0u)
+            {
+                m_vif1PendingPath2ImageQwc = pendingImageQw;
+                m_vif1PendingPath2DirectHl = directHl;
+            }
+            break;
+        }
+    };
+
+
     uint32_t pos = 0;
 
     while (pos + 4 <= sizeBytes)
     {
-        if (m_vif1PendingPath2ImageQwc != 0u)
+        // [UN5 fix] Resto de um DIRECT/DIRECTHL que nao coube neste bloco de DMA:
+        // os dados continuam no inicio do proximo bloco, sem codigo VIF na frente.
+        if (s_un5DirectRemainQw != 0u)
         {
             const uint32_t availableQw = (sizeBytes - pos) / 16u;
             if (availableQw == 0u)
             {
                 break;
             }
-
-            const uint32_t chunkQw = std::min<uint32_t>(m_vif1PendingPath2ImageQwc, availableQw);
-            std::vector<uint8_t> imagePacket(16u + static_cast<size_t>(chunkQw) * 16u, 0u);
-            const uint64_t imageTag =
-                static_cast<uint64_t>(chunkQw & 0x7FFFu) |
-                ((m_vif1PendingPath2ImageQwc == chunkQw) ? (1ull << 15) : 0ull) |
-                (static_cast<uint64_t>(kGifFmtImage) << 58);
-            std::memcpy(imagePacket.data(), &imageTag, sizeof(imageTag));
-            std::memcpy(imagePacket.data() + 16u, data + pos, static_cast<size_t>(chunkQw) * 16u);
-            submitGifPacket(GifPathId::Path2, imagePacket.data(), static_cast<uint32_t>(imagePacket.size()), true, m_vif1PendingPath2DirectHl);
-
+            const uint32_t chunkQw = std::min<uint32_t>(s_un5DirectRemainQw, availableQw);
+            sendPath2Data(data + pos, chunkQw, s_un5DirectRemainHl, 0u);
             pos += chunkQw * 16u;
-            m_vif1PendingPath2ImageQwc -= chunkQw;
-            if (m_vif1PendingPath2ImageQwc == 0u)
-            {
-                m_vif1PendingPath2DirectHl = false;
-            }
+            s_un5DirectRemainQw -= chunkQw;
             continue;
         }
 
@@ -335,6 +416,30 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
         memcpy(&cmd, data + pos, 4);
         pos += 4;
 
+        {
+            // [UN5 diag] histograma de comandos VIF1 (ve se o jogo chama microprogramas do VU1).
+            static uint64_t s_un5VifOps[128] = {};
+            static uint64_t s_un5VifTotal = 0;
+            ++s_un5VifOps[(cmd >> 24) & 0x7F];
+            if (s_un5VifTotal >= 20000u && s_un5VifTotal < 20400u)
+                std::fprintf(stderr, "[UN5 vifseq] #%llu cmd=0x%08x pos=%u/%u\n",
+                             static_cast<unsigned long long>(s_un5VifTotal), cmd, pos - 4u, sizeBytes);
+            if ((++s_un5VifTotal % 5000u) == 0u)
+            {
+                uint64_t unpack = 0;
+                for (uint32_t k = 0x60; k < 0x80; ++k)
+                    unpack += s_un5VifOps[k];
+                std::fprintf(stderr, "[UN5 vif1ops] total=%llu NOP=%llu STCYCL=%llu OFFSET=%llu BASE=%llu ITOP=%llu STMOD=%llu MSKPATH3=%llu MARK=%llu FLUSHE=%llu FLUSH=%llu FLUSHA=%llu MSCAL=%llu MSCALF=%llu MSCNT=%llu STMASK=%llu STROW=%llu STCOL=%llu MPG=%llu DIRECT=%llu DIRECTHL=%llu UNPACK=%llu\n",
+                             (unsigned long long)s_un5VifTotal, (unsigned long long)s_un5VifOps[0], (unsigned long long)s_un5VifOps[1],
+                             (unsigned long long)s_un5VifOps[2], (unsigned long long)s_un5VifOps[3], (unsigned long long)s_un5VifOps[4],
+                             (unsigned long long)s_un5VifOps[5], (unsigned long long)s_un5VifOps[6], (unsigned long long)s_un5VifOps[7],
+                             (unsigned long long)s_un5VifOps[0x10], (unsigned long long)s_un5VifOps[0x11], (unsigned long long)s_un5VifOps[0x13],
+                             (unsigned long long)s_un5VifOps[0x14], (unsigned long long)s_un5VifOps[0x15], (unsigned long long)s_un5VifOps[0x17],
+                             (unsigned long long)s_un5VifOps[0x20], (unsigned long long)s_un5VifOps[0x30], (unsigned long long)s_un5VifOps[0x31],
+                             (unsigned long long)s_un5VifOps[0x4A], (unsigned long long)s_un5VifOps[0x50], (unsigned long long)s_un5VifOps[0x51],
+                             (unsigned long long)unpack);
+            }
+        }
         uint8_t opcode = (cmd >> 24) & 0x7F;
         uint16_t imm = cmd & 0xFFFF;
         uint8_t num = (cmd >> 16) & 0xFF;
@@ -495,17 +600,16 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
             if (qwCount > availableQw)
                 qwCount = availableQw;
 
+            const bool directHl = (opcode == VIF_DIRECTHL);
+            if (truncated)
+            {
+                const uint32_t fullQw = (imm == 0u) ? 65536u : imm;
+                s_un5DirectRemainQw = fullQw - qwCount;
+                s_un5DirectRemainHl = directHl;
+            }
             if (qwCount > 0)
             {
-                const bool directHl = (opcode == VIF_DIRECTHL);
-                submitGifPacket(GifPathId::Path2, data + pos, qwCount * 16, true, directHl);
-
-                const uint32_t pendingImageQw = pendingGifImageQwc(data + pos, qwCount * 16u);
-                if (pendingImageQw != 0u)
-                {
-                    m_vif1PendingPath2ImageQwc = pendingImageQw;
-                    m_vif1PendingPath2DirectHl = directHl;
-                }
+                sendPath2Data(data + pos, qwCount, directHl, cmd);
             }
 
             pos += qwCount * 16;

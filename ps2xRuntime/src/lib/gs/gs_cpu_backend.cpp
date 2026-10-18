@@ -7,11 +7,19 @@
 #include "runtime/gs/ps2_gs_memory.h"
 #include "ps2_log.h"
 #include <atomic>
+#include <chrono>
 #include <algorithm>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
+#include <thread>
+#include <vector>
 #include <iostream>
 #include <stdexcept>
 
@@ -292,12 +300,6 @@ namespace
         return psm == GS_PSM_T8 || psm == GS_PSM_T8H;
     }
 
-    uint8_t lerpChannel(uint8_t c00, uint8_t c10, uint8_t c01, uint8_t c11, float fx, float fy)
-    {
-        const float top = static_cast<float>(c00) + (static_cast<float>(c10) - static_cast<float>(c00)) * fx;
-        const float bottom = static_cast<float>(c01) + (static_cast<float>(c11) - static_cast<float>(c01)) * fx;
-        return clampU8(static_cast<int>(std::lround(top + (bottom - top) * fy)));
-    }
 }
 
 namespace
@@ -665,12 +667,19 @@ uint32_t GSCpuBackend::ReadVramUnlocked(uint32_t psm, uint32_t base, uint32_t bw
     return m_readVramFuncs[psm & 0x3Fu](m_vram, base, bw, x, y);
 }
 
+// UN5: sprites grandes sao desenhados em varias threads (faixas de linhas). Cada thread usa
+// seu proprio cache de paginas de textura, porque o m_texturePageCache nao e thread-safe.
+namespace
+{
+    thread_local GSMem::TexturePageCache *t_un5PageCache = nullptr;
+}
+
 uint32_t GSCpuBackend::ReadTextureVramUnlocked(uint32_t psm, uint32_t base, uint32_t bw, uint32_t x, uint32_t y)
 {
     if (!m_vram)
         return 0u;
 
-    return GSMem::ReadTexture(m_texturePageCache, m_vram, psm, base, bw, x, y);
+    return GSMem::ReadTexture(t_un5PageCache ? *t_un5PageCache : m_texturePageCache, m_vram, psm, base, bw, x, y);
 }
 
 void GSCpuBackend::WriteVram(uint32_t psm, uint32_t base, uint32_t bw, uint32_t x, uint32_t y, uint32_t value)
@@ -708,10 +717,230 @@ GSTransferSnapshot GSCpuBackend::GetTransferSnapshot() const
     return result;
 }
 
+// [UN5 diag] Primitivas que cobrem quase a tela toda (fundos, fades) vao para un5_gs_big.txt,
+// junto com as limpezas de tela. Serve para comparar a transicao dos logos com o original.
+namespace
+{
+    std::atomic<uint32_t> g_un5PresentCount{0u};
+    // Contagem por quadro: primitivas sem/com textura e area aproximada (bbox) de cada.
+    std::atomic<uint32_t> g_un5FrameUntexPrims{0u};
+    std::atomic<uint64_t> g_un5FrameUntexArea{0u};
+    std::atomic<uint32_t> g_un5FrameTexPrims{0u};
+    std::atomic<uint64_t> g_un5FrameTexArea{0u};
+    std::mutex g_un5BigMutex;
+
+    // [UN5 perf] Quem gasta pixel: por tipo de primitiva e estado (textura, blend, filtro...).
+    struct Un5PrimStat
+    {
+        uint32_t count = 0u;
+        uint64_t area = 0u;
+    };
+    std::mutex g_un5PrimStatMutex;
+    std::vector<std::pair<uint64_t, Un5PrimStat>> g_un5PrimStats;
+    uint32_t g_un5PrimStatLogs = 0u;
+
+    void un5PrimStat(int kind, const GSDrawState &state, uint64_t area)
+    {
+        const auto &ctx = state.context;
+        const uint64_t test = ctx.test;
+        uint64_t key = static_cast<uint64_t>(kind);
+        key |= static_cast<uint64_t>(state.prim.tme ? 1u : 0u) << 4;
+        key |= static_cast<uint64_t>(state.prim.fst ? 1u : 0u) << 5;
+        key |= static_cast<uint64_t>(state.prim.abe ? 1u : 0u) << 6;
+        key |= static_cast<uint64_t>(state.prim.iip ? 1u : 0u) << 7;
+        key |= static_cast<uint64_t>(state.prim.fge ? 1u : 0u) << 8;
+        key |= static_cast<uint64_t>(state.linearFilter ? 1u : 0u) << 9;
+        key |= static_cast<uint64_t>(test & 1u) << 10;                // ATE
+        key |= static_cast<uint64_t>((test >> 16) & 1u) << 11;        // ZTE
+        key |= static_cast<uint64_t>((test >> 17) & 3u) << 12;        // ZTST
+        key |= static_cast<uint64_t>(ctx.zbuf.zmask ? 1u : 0u) << 14;
+        key |= static_cast<uint64_t>(state.prim.tme ? (ctx.tex0.psm & 0x3Fu) : 0x3Fu) << 16;
+        key |= static_cast<uint64_t>(ctx.frame.psm & 0x3Fu) << 24;
+        key |= static_cast<uint64_t>(ctx.tex0.tfx & 3u) << 32;
+        key |= static_cast<uint64_t>(ctx.alpha & 0xFFu) << 40;
+        std::lock_guard<std::mutex> lock(g_un5PrimStatMutex);
+        for (auto &e : g_un5PrimStats)
+        {
+            if (e.first == key)
+            {
+                ++e.second.count;
+                e.second.area += area;
+                return;
+            }
+        }
+        g_un5PrimStats.push_back({key, Un5PrimStat{1u, area}});
+    }
+
+    // [UN5 perf] tempo de host por tipo de trabalho do GS, somado entre dois logs.
+    enum Un5GsTime { kUn5TTri, kUn5TSprite, kUn5TLine, kUn5TUpload, kUn5TLocal, kUn5TPresent, kUn5TCount };
+    std::atomic<uint64_t> g_un5GsTimeNs[kUn5TCount];
+    // area de sprites: [0]=texturizado rapido [1]=texturizado lento [2]=sem textura rapido [3]=sem textura lento
+    std::atomic<uint64_t> g_un5SpriteArea[4];
+    // tempo e pixels por caminho: [0]=tex CT32 direto [1]=tex rapido generico [2]=tex lento [3]=limpeza rapida [4]=sem textura lento
+    std::atomic<uint64_t> g_un5PathNs[5];
+    std::atomic<uint64_t> g_un5PathPx[5];
+    struct Un5PathTimer
+    {
+        int idx;
+        uint64_t px;
+        std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+        Un5PathTimer(int i, uint64_t p) : idx(i), px(p) {}
+        ~Un5PathTimer()
+        {
+            g_un5PathNs[idx].fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                           std::chrono::steady_clock::now() - t0).count()),
+                                       std::memory_order_relaxed);
+            g_un5PathPx[idx].fetch_add(px, std::memory_order_relaxed);
+        }
+    };
+    struct Un5GsTimer
+    {
+        int idx;
+        std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+        explicit Un5GsTimer(int i) : idx(i) {}
+        ~Un5GsTimer()
+        {
+            g_un5GsTimeNs[idx].fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                             std::chrono::steady_clock::now() - t0).count()),
+                                         std::memory_order_relaxed);
+        }
+    };
+
+    void un5PrimStatFlush(uint32_t frame)
+    {
+        std::lock_guard<std::mutex> lock(g_un5PrimStatMutex);
+        if ((frame % 120u) != 0u || g_un5PrimStatLogs >= 30u)
+            return;
+        ++g_un5PrimStatLogs;
+        std::sort(g_un5PrimStats.begin(), g_un5PrimStats.end(),
+                  [](const auto &a, const auto &b) { return a.second.area > b.second.area; });
+        static const char *kKinds[] = {"?", "tri", "sprite", "line"};
+        {
+            static auto s_last = std::chrono::steady_clock::now();
+            const auto now = std::chrono::steady_clock::now();
+            uint64_t t[kUn5TCount];
+            for (int i = 0; i < kUn5TCount; ++i)
+                t[i] = g_un5GsTimeNs[i].exchange(0u, std::memory_order_relaxed) / 1000000u;
+            std::fprintf(stderr, "[UN5 perf] tempo em %lld ms: tri=%llu sprite=%llu linha=%llu upload=%llu copiaVram=%llu present=%llu (ms)\n",
+                         static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(now - s_last).count()),
+                         (unsigned long long)t[0], (unsigned long long)t[1], (unsigned long long)t[2],
+                         (unsigned long long)t[3], (unsigned long long)t[4], (unsigned long long)t[5]);
+            uint64_t a[4];
+            for (int i = 0; i < 4; ++i)
+                a[i] = g_un5SpriteArea[i].exchange(0u, std::memory_order_relaxed) / 1000u;
+            std::fprintf(stderr, "[UN5 perf] sprites (mil px): tex rapido=%llu tex lento=%llu semtex rapido=%llu semtex lento=%llu\n",
+                         (unsigned long long)a[0], (unsigned long long)a[1], (unsigned long long)a[2], (unsigned long long)a[3]);
+            static const char *kPathNames[5] = {"texCT32", "texRapido", "texLento", "limpeza", "semtexLento"};
+            std::fprintf(stderr, "[UN5 perf] caminhos:");
+            for (int i = 0; i < 5; ++i)
+            {
+                const uint64_t ns = g_un5PathNs[i].exchange(0u, std::memory_order_relaxed);
+                const uint64_t px = g_un5PathPx[i].exchange(0u, std::memory_order_relaxed);
+                if (px != 0u)
+                    std::fprintf(stderr, " %s=%llums/%llukpx(%.1fns/px)", kPathNames[i], (unsigned long long)(ns / 1000000u),
+                                 (unsigned long long)(px / 1000u), static_cast<double>(ns) / static_cast<double>(px));
+            }
+            std::fprintf(stderr, "\n");
+            s_last = now;
+        }
+        std::fprintf(stderr, "[UN5 perf] 120 quadros, primitivas por area (top 8):\n");
+        for (size_t i = 0; i < g_un5PrimStats.size() && i < 8u; ++i)
+        {
+            const uint64_t k = g_un5PrimStats[i].first;
+            std::fprintf(stderr, "[UN5 perf]   %s n=%u area=%llu tme=%u fst=%u abe=%u iip=%u fge=%u lin=%u ate=%u zte=%u ztst=%u zmask=%u texpsm=0x%x fbpsm=0x%x tfx=%u alpha=0x%x\n",
+                         kKinds[k & 3u], g_un5PrimStats[i].second.count,
+                         static_cast<unsigned long long>(g_un5PrimStats[i].second.area),
+                         unsigned((k >> 4) & 1u), unsigned((k >> 5) & 1u), unsigned((k >> 6) & 1u), unsigned((k >> 7) & 1u),
+                         unsigned((k >> 8) & 1u), unsigned((k >> 9) & 1u), unsigned((k >> 10) & 1u), unsigned((k >> 11) & 1u),
+                         unsigned((k >> 12) & 3u), unsigned((k >> 14) & 1u), unsigned((k >> 16) & 0x3Fu), unsigned((k >> 24) & 0x3Fu),
+                         unsigned((k >> 32) & 3u), unsigned((k >> 40) & 0xFFu));
+        }
+        g_un5PrimStats.clear();
+    }
+
+    // Diagnostico do fade das logos ja resolvido: desligado porque grava cada primitiva.
+    constexpr bool kUn5BigLogEnabled = false;
+
+    void un5BigLog(const char *fmt, ...)
+    {
+        if (!kUn5BigLogEnabled)
+            return;
+        static FILE *s_file = nullptr;
+        static uint32_t s_lines = 0u;
+        std::lock_guard<std::mutex> lock(g_un5BigMutex);
+        if (s_lines >= 60000u)
+            return;
+        if (!s_file)
+        {
+            s_file = std::fopen("un5_gs_big.txt", "w");
+            if (!s_file)
+            {
+                s_lines = 60000u;
+                return;
+            }
+        }
+        va_list args;
+        va_start(args, fmt);
+        std::vfprintf(s_file, fmt, args);
+        va_end(args);
+        ++s_lines;
+        std::fflush(s_file);
+    }
+}
+
 void GSCpuBackend::DrawPrimitive(const GSPrimitiveBatch &batch)
 {
     const GSDrawState &state = batch.state;
     const auto &ctx = state.context;
+    {
+        const int nv = (state.prim.type == GS_PRIM_SPRITE) ? 2 : 3;
+        float x0 = batch.vertices[0].x, x1 = x0, y0 = batch.vertices[0].y, y1 = y0;
+        for (int i = 1; i < nv; ++i)
+        {
+            x0 = std::min(x0, batch.vertices[i].x);
+            x1 = std::max(x1, batch.vertices[i].x);
+            y0 = std::min(y0, batch.vertices[i].y);
+            y1 = std::max(y1, batch.vertices[i].y);
+        }
+        const uint64_t area = static_cast<uint64_t>(std::max(0.0f, x1 - x0)) * static_cast<uint64_t>(std::max(0.0f, y1 - y0));
+        if (state.prim.tme)
+        {
+            g_un5FrameTexPrims.fetch_add(1u, std::memory_order_relaxed);
+            g_un5FrameTexArea.fetch_add(area, std::memory_order_relaxed);
+        }
+        else
+        {
+            g_un5FrameUntexPrims.fetch_add(1u, std::memory_order_relaxed);
+            g_un5FrameUntexArea.fetch_add(area, std::memory_order_relaxed);
+        }
+        // Sem textura e com area razoavel: candidatos a fundo/limpeza feitos em faixas.
+        const bool untexBig = !state.prim.tme && area >= 4096u;
+        (void)untexBig;
+        // Por enquanto todas as primitivas: a copia fb0->fb112 e feita em faixas de 64 px.
+        {
+            const GSVertex &c = batch.vertices[nv - 1];
+            un5BigLog("f=%u prim t=%u tme=%u abe=%u iip=%u fst=%u ctxt=%u box=(%.0f,%.0f)-(%.0f,%.0f) ofs=(%d,%d) rgba=(%u,%u,%u,%u) rgba0=(%u,%u,%u,%u) "
+                      "fbp=%u fbw=%u fpsm=0x%x fbmsk=0x%x zbp=%u zpsm=0x%x zmsk=%u test=0x%llx alpha=0x%llx pabe=%u fba=%llu "
+                      "tbp=%u tbw=%u tpsm=0x%x tw=%u th=%u tcc=%u tfx=%u scis=(%d,%d)-(%d,%d) uv0=(%u,%u) uv1=(%u,%u) cbp=%u\n",
+                      g_un5PresentCount.load(std::memory_order_relaxed),
+                      static_cast<unsigned>(state.prim.type), static_cast<unsigned>(state.prim.tme), static_cast<unsigned>(state.prim.abe),
+                      static_cast<unsigned>(state.prim.iip), static_cast<unsigned>(state.prim.fst), static_cast<unsigned>(state.prim.ctxt),
+                      x0, y0, x1, y1, ctx.xyoffset.ofx >> 4, ctx.xyoffset.ofy >> 4,
+                      static_cast<unsigned>(c.r), static_cast<unsigned>(c.g), static_cast<unsigned>(c.b), static_cast<unsigned>(c.a),
+                      static_cast<unsigned>(batch.vertices[0].r), static_cast<unsigned>(batch.vertices[0].g),
+                      static_cast<unsigned>(batch.vertices[0].b), static_cast<unsigned>(batch.vertices[0].a),
+                      static_cast<unsigned>(ctx.frame.fbp), static_cast<unsigned>(ctx.frame.fbw), static_cast<unsigned>(ctx.frame.psm),
+                      static_cast<unsigned>(ctx.frame.fbmsk), static_cast<unsigned>(ctx.zbuf.zbp), static_cast<unsigned>(ctx.zbuf.psm),
+                      static_cast<unsigned>(ctx.zbuf.zmask), static_cast<unsigned long long>(ctx.test), static_cast<unsigned long long>(ctx.alpha),
+                      static_cast<unsigned>(state.pabe), static_cast<unsigned long long>(ctx.fba),
+                      static_cast<unsigned>(ctx.tex0.tbp0), static_cast<unsigned>(ctx.tex0.tbw), static_cast<unsigned>(ctx.tex0.psm),
+                      static_cast<unsigned>(ctx.tex0.tw), static_cast<unsigned>(ctx.tex0.th), static_cast<unsigned>(ctx.tex0.tcc),
+                      static_cast<unsigned>(ctx.tex0.tfx),
+                      static_cast<int>(ctx.scissor.x0), static_cast<int>(ctx.scissor.y0), static_cast<int>(ctx.scissor.x1), static_cast<int>(ctx.scissor.y1),
+                      static_cast<unsigned>(batch.vertices[0].u >> 4), static_cast<unsigned>(batch.vertices[0].v >> 4),
+                      static_cast<unsigned>(c.u >> 4), static_cast<unsigned>(c.v >> 4), static_cast<unsigned>(ctx.tex0.cbp));
+        }
+    }
     PS2_IF_AGRESSIVE_LOGS({
         const uint32_t primitiveIndex = s_debugPrimitiveCount.fetch_add(1u, std::memory_order_relaxed);
         if (primitiveIndex < 64u)
@@ -821,17 +1050,26 @@ void GSCpuBackend::DrawPrimitive(const GSPrimitiveBatch &batch)
     switch (state.prim.type)
     {
     case GS_PRIM_SPRITE:
+    {
+        Un5GsTimer timer(kUn5TSprite);
         DrawSprite(batch);
         break;
+    }
     case GS_PRIM_TRIANGLE:
     case GS_PRIM_TRISTRIP:
     case GS_PRIM_TRIFAN:
+    {
+        Un5GsTimer timer(kUn5TTri);
         DrawTriangle(batch);
         break;
+    }
     case GS_PRIM_LINE:
     case GS_PRIM_LINESTRIP:
+    {
+        Un5GsTimer timer(kUn5TLine);
         DrawLine(batch);
         break;
+    }
     case GS_PRIM_POINT:
     {
         const GSVertex &v = batch.vertices[0];
@@ -870,6 +1108,8 @@ void GSCpuBackend::WritePixel(const GSDrawState &state, int x, int y, int z, uin
     const u32 fpsm = ctx.frame.psm;
     const u32 zbp = GSInternal::framePageBaseToBlock(ctx.zbuf.zbp);
     const u32 zpsm = ctx.zbuf.psm;
+    // CT16/CT16S/Z16/Z16S: (psm & 7) == 2. Evita chamar bitsPerPixel (fora de linha) por pixel.
+    const bool fb16 = (fpsm & 0x7u) == 2u;
 
     const PixelWriteMask writeMask = classifyAlphaTest(ctx.test, a, static_cast<uint8_t>(fpsm));
     if (!writeMask.writesAnything())
@@ -877,7 +1117,10 @@ void GSCpuBackend::WritePixel(const GSDrawState &state, int x, int y, int z, uin
         return;
     }
 
-    const uint32_t ztestMethod = static_cast<uint32_t>((ctx.test >> 17) & 3u);
+    // ZTE=0: sem teste de Z e sem escrita no Z-buffer (como PCSX2). Sem isso a copia
+    // fb0->fb112 do UN5 (ZBUF_2 zbp=0) escreve Z por cima do fb0 enquanto le dele.
+    const bool zTestEnabled = ((ctx.test >> 16) & 1u) != 0u;
+    const uint32_t ztestMethod = zTestEnabled ? static_cast<uint32_t>((ctx.test >> 17) & 3u) : 1u;
     const bool alphaBlendEnabled = state.prim.abe;
     const bool preserveDestinationAlpha = writeMask.writeRgb && !writeMask.writeAlpha && fpsm == GS_PSM_CT32;
     const bool destinationAlphaTestNeedsRead = ((ctx.test >> 14) & 0x1u) != 0u && (fpsm == GS_PSM_CT32 || fpsm == GS_PSM_CT16 || fpsm == GS_PSM_CT16S);
@@ -893,7 +1136,7 @@ void GSCpuBackend::WritePixel(const GSDrawState &state, int x, int y, int z, uin
         rawFramebufferPixel = ReadVramUnlocked(fpsm, fbp, fbw, x, y);
         fbrgba = rawFramebufferPixel;
 
-        if (bitsPerPixel(fpsm) == 16)
+        if (fb16)
         {
             fbrgba = Rgba5551ToRgba8888(fbrgba);
         }
@@ -998,7 +1241,7 @@ void GSCpuBackend::WritePixel(const GSDrawState &state, int x, int y, int z, uin
         }
 
         // format conversion
-        if (bitsPerPixel(fpsm) == 16)
+        if (fb16)
         {
             pixel = Rgba8888ToRgba5551(pixel);
         }
@@ -1006,7 +1249,7 @@ void GSCpuBackend::WritePixel(const GSDrawState &state, int x, int y, int z, uin
         WriteVramUnlocked(fpsm, fbp, fbw, x, y, pixel);
     }
 
-    if (writeMask.writeDepth && !ctx.zbuf.zmask)
+    if (zTestEnabled && writeMask.writeDepth && !ctx.zbuf.zmask)
     {
         WriteVramUnlocked(zpsm, zbp, fbw, x, y, z);
     }
@@ -1127,36 +1370,205 @@ uint32_t GSCpuBackend::SampleTexture(const GSDrawState &state, float s, float t,
     const float fx = sampleU - static_cast<float>(u0);
     const float fy = sampleV - static_cast<float>(v0);
 
+    // Bilinear em ponto fixo (pesos de 8 bits), os 4 canais de uma vez. Antes eram 4 chamadas
+    // a lerpChannel com float + lround por pixel, que era ~20% do tempo de CPU no profiler.
+    const int wx = clampInt(static_cast<int>(fx * 256.0f + 0.5f), 0, 256);
+    const int wy = clampInt(static_cast<int>(fy * 256.0f + 0.5f), 0, 256);
+
+    // Texels com peso zero nao precisam ser lidos. Em copias 1:1 (como fb0 -> fb112 do UN5)
+    // o peso horizontal e 0, e isso corta metade das leituras de VRAM.
+    if (wx == 0 && wy == 0)
+        return samplePoint(u0, v0);
     const uint32_t c00 = samplePoint(u0, v0);
-    const uint32_t c10 = samplePoint(u1, v0);
-    const uint32_t c01 = samplePoint(u0, v1);
-    const uint32_t c11 = samplePoint(u1, v1);
+    const uint32_t c10 = (wx != 0) ? samplePoint(u1, v0) : c00;
+    const uint32_t c01 = (wy != 0) ? samplePoint(u0, v1) : c00;
+    const uint32_t c11 = (wx != 0 && wy != 0) ? samplePoint(u1, v1) : ((wx != 0) ? c10 : c01);
+    uint32_t out = 0u;
+    for (int shift = 0; shift < 32; shift += 8)
+    {
+        const int p00 = static_cast<int>((c00 >> shift) & 0xFFu);
+        const int p10 = static_cast<int>((c10 >> shift) & 0xFFu);
+        const int p01 = static_cast<int>((c01 >> shift) & 0xFFu);
+        const int p11 = static_cast<int>((c11 >> shift) & 0xFFu);
+        const int top = (p00 << 8) + (p10 - p00) * wx;
+        const int bottom = (p01 << 8) + (p11 - p01) * wx;
+        const int value = ((top << 8) + (bottom - top) * wy + 32768) >> 16;
+        out |= static_cast<uint32_t>(clampInt(value, 0, 255)) << shift;
+    }
+    return out;
+}
 
-    const uint8_t r = lerpChannel(static_cast<uint8_t>(c00 & 0xFFu),
-                                  static_cast<uint8_t>(c10 & 0xFFu),
-                                  static_cast<uint8_t>(c01 & 0xFFu),
-                                  static_cast<uint8_t>(c11 & 0xFFu),
-                                  fx, fy);
-    const uint8_t g = lerpChannel(static_cast<uint8_t>((c00 >> 8) & 0xFFu),
-                                  static_cast<uint8_t>((c10 >> 8) & 0xFFu),
-                                  static_cast<uint8_t>((c01 >> 8) & 0xFFu),
-                                  static_cast<uint8_t>((c11 >> 8) & 0xFFu),
-                                  fx, fy);
-    const uint8_t b = lerpChannel(static_cast<uint8_t>((c00 >> 16) & 0xFFu),
-                                  static_cast<uint8_t>((c10 >> 16) & 0xFFu),
-                                  static_cast<uint8_t>((c01 >> 16) & 0xFFu),
-                                  static_cast<uint8_t>((c11 >> 16) & 0xFFu),
-                                  fx, fy);
-    const uint8_t a = lerpChannel(static_cast<uint8_t>((c00 >> 24) & 0xFFu),
-                                  static_cast<uint8_t>((c10 >> 24) & 0xFFu),
-                                  static_cast<uint8_t>((c01 >> 24) & 0xFFu),
-                                  static_cast<uint8_t>((c11 >> 24) & 0xFFu),
-                                  fx, fy);
+namespace
+{
+    // Pool fixo de threads para o desenho de sprites. Antes era std::async por sprite, e o
+    // custo de criar/acordar threads (tempo de kernel no profiler) comia o ganho.
+    class Un5SpritePool
+    {
+    public:
+        explicit Un5SpritePool(int workers)
+        {
+            for (int i = 0; i < workers; ++i)
+                m_threads.emplace_back([this] { workerLoop(); });
+        }
 
-    return static_cast<uint32_t>(r) |
-           (static_cast<uint32_t>(g) << 8) |
-           (static_cast<uint32_t>(b) << 16) |
-           (static_cast<uint32_t>(a) << 24);
+        int workers() const { return static_cast<int>(m_threads.size()); }
+
+        // Roda job(i) para i em [0, count) e espera todos terminarem. O chamador roda o 0.
+        void run(int count, const std::function<void(int)> &job)
+        {
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_job = &job;
+                m_next = 1;
+                m_count = count;
+                m_pending = count - 1;
+                ++m_generation;
+            }
+            m_cv.notify_all();
+            job(0);
+            for (;;)
+            {
+                int index;
+                {
+                    std::lock_guard<std::mutex> lock(m_mutex);
+                    if (m_next >= m_count)
+                        break;
+                    index = m_next++;
+                }
+                job(index);
+                std::lock_guard<std::mutex> lock(m_mutex);
+                if (--m_pending == 0)
+                    m_doneCv.notify_all();
+            }
+            std::unique_lock<std::mutex> lock(m_mutex);
+            m_doneCv.wait(lock, [this] { return m_pending == 0; });
+            m_job = nullptr;
+        }
+
+    private:
+        void workerLoop()
+        {
+            uint64_t seen = 0;
+            for (;;)
+            {
+                const std::function<void(int)> *job = nullptr;
+                int index = 0;
+                {
+                    std::unique_lock<std::mutex> lock(m_mutex);
+                    m_cv.wait(lock, [&] { return m_generation != seen && m_job != nullptr && m_next < m_count; });
+                    job = m_job;
+                    index = m_next++;
+                    if (m_next >= m_count)
+                        seen = m_generation;
+                }
+                (*job)(index);
+                std::lock_guard<std::mutex> lock(m_mutex);
+                if (--m_pending == 0)
+                    m_doneCv.notify_all();
+            }
+        }
+
+        std::vector<std::thread> m_threads;
+        std::mutex m_mutex;
+        std::condition_variable m_cv;
+        std::condition_variable m_doneCv;
+        const std::function<void(int)> *m_job = nullptr;
+        int m_next = 0;
+        int m_count = 0;
+        int m_pending = 0;
+        uint64_t m_generation = 0;
+    };
+
+    Un5SpritePool *un5SpritePool()
+    {
+        static Un5SpritePool *s_pool = []() -> Un5SpritePool *
+        {
+            const char *e = std::getenv("PS2_GS_THREADS");
+            int n = e ? std::atoi(e) : static_cast<int>(std::thread::hardware_concurrency());
+            n = std::clamp(n, 1, 8);
+            return n > 1 ? new Un5SpritePool(n - 1) : nullptr;
+        }();
+        return s_pool;
+    }
+}
+
+template <typename RowFn>
+static void DrawSpriteRowsParallel(int y0, int y1, int width, RowFn &rowFn)
+{
+    const int rows = y1 - y0 + 1;
+    if (rows <= 0 || width <= 0)
+        return;
+    Un5SpritePool *pool = un5SpritePool();
+    // Sprites pequenos nao compensam o custo de acordar as threads: no Windows acordar e esperar
+    // o pool custa dezenas a centenas de us por sprite, mais que desenhar 30 mil pixels direto
+    // (o video do UN5 tem ~25 sprites assim por quadro).
+    const long long area = static_cast<long long>(rows) * width;
+    const int chunks = (pool && area >= 131072 && rows >= 16) ? std::min(pool->workers() + 1, rows / 8) : 1;
+    if (chunks <= 1)
+    {
+        rowFn(y0, y1);
+        return;
+    }
+    const int per = (rows + chunks - 1) / chunks;
+    const std::function<void(int)> job = [&](int c)
+    {
+        const int a = y0 + c * per;
+        const int b = std::min(y1, a + per - 1);
+        if (a > b)
+            return;
+        static thread_local GSMem::TexturePageCache s_cache;
+        s_cache.Invalidate();
+        GSMem::TexturePageCache *previous = t_un5PageCache;
+        t_un5PageCache = &s_cache;
+        rowFn(a, b);
+        t_un5PageCache = previous;
+    };
+    pool->run(chunks, job);
+}
+
+// UN5: endereco PSMCT32 calculado direto (mesma conta do PixelStorageTraits<C32>::Address,
+// sem a tabela de 256 KB por pixel). Devolve o byte em VRAM, ja com o wrap de 4 MB.
+namespace
+{
+    constexpr uint8_t kUn5BlockC32[4][8] = {
+        {0, 1, 4, 5, 16, 17, 20, 21},
+        {2, 3, 6, 7, 18, 19, 22, 23},
+        {8, 9, 12, 13, 24, 25, 28, 29},
+        {10, 11, 14, 15, 26, 27, 30, 31},
+    };
+    constexpr uint8_t kUn5ColumnC32[8][8] = {
+        {0, 1, 4, 5, 8, 9, 12, 13},
+        {2, 3, 6, 7, 10, 11, 14, 15},
+        {16, 17, 20, 21, 24, 25, 28, 29},
+        {18, 19, 22, 23, 26, 27, 30, 31},
+        {32, 33, 36, 37, 40, 41, 44, 45},
+        {34, 35, 38, 39, 42, 43, 46, 47},
+        {48, 49, 52, 53, 56, 57, 60, 61},
+        {50, 51, 54, 55, 58, 59, 62, 63},
+    };
+
+    inline uint32_t un5C32Byte(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
+    {
+        const uint32_t page = (bp >> 5u) + (y >> 5u) * bw + (x >> 6u);
+        const uint32_t pixel = page * 2048u + ((bp & 31u) + kUn5BlockC32[(y >> 3u) & 3u][(x >> 3u) & 7u]) * 64u +
+                               kUn5ColumnC32[y & 7u][x & 7u];
+        return (pixel * 4u) & (0x400000u - 4u);
+    }
+
+    // As tabelas de bloco e coluna do PSMCT32 se separam em parte da linha + parte da coluna
+    // (Block[y][x] = Block[y][0] + Block[0][x], idem Column). Entao o endereco e
+    // (un5C32RowBytes(y) + un5C32ColBytes(x)) & (4 MB - 4): a parte da linha sai uma vez por
+    // linha e a da coluna vem de uma tabela por sprite. Mesmo resultado do un5C32Byte.
+    inline uint32_t un5C32RowBytes(uint32_t bp, uint32_t bw, uint32_t y)
+    {
+        return (((bp >> 5u) + (y >> 5u) * bw) * 2048u + ((bp & 31u) + kUn5BlockC32[(y >> 3u) & 3u][0]) * 64u +
+                kUn5ColumnC32[y & 7u][0]) * 4u;
+    }
+    inline uint32_t un5C32ColBytes(uint32_t x)
+    {
+        return ((x >> 6u) * 2048u + kUn5BlockC32[0][(x >> 3u) & 7u] * 64u + kUn5ColumnC32[0][x & 7u]) * 4u;
+    }
+    constexpr uint32_t kUn5VramMask4 = 0x400000u - 4u;
 }
 
 void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
@@ -1168,6 +1580,20 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
 
     int ofx = ctx.xyoffset.ofx >> 4;
     int ofy = ctx.xyoffset.ofy >> 4;
+    // [UN5 diag] tremor: loga quando o XYOFFSET (fracao inclusa) ou a origem do fb muda.
+    {
+        static uint32_t s_lastOfs[2] = {0xFFFFFFFFu, 0xFFFFFFFFu};
+        static int s_ofsLogs = 0;
+        const int c = state.prim.ctxt ? 1 : 0;
+        const uint32_t key = (static_cast<uint32_t>(ctx.xyoffset.ofx) << 16) ^ static_cast<uint32_t>(ctx.xyoffset.ofy) ^ (static_cast<uint32_t>(ctx.frame.fbp) << 26);
+        if (key != s_lastOfs[c] && s_ofsLogs < 80)
+        {
+            s_lastOfs[c] = key;
+            ++s_ofsLogs;
+            std::fprintf(stderr, "[UN5 ofs] ctxt=%d ofx=%u ofy=%u (%.4f,%.4f) fbp=%u y0=%.2f\n", c, static_cast<unsigned>(ctx.xyoffset.ofx), static_cast<unsigned>(ctx.xyoffset.ofy),
+                         ctx.xyoffset.ofx / 16.0, ctx.xyoffset.ofy / 16.0, static_cast<unsigned>(ctx.frame.fbp), static_cast<double>(batch.vertices[0].y));
+        }
+    }
 
     int x0 = static_cast<int>(v0.x) - ofx;
     int y0 = static_cast<int>(v0.y) - ofy;
@@ -1196,6 +1622,8 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
     const int drawY0 = clampInt(unclippedY0, ctx.scissor.y0, ctx.scissor.y1);
     const int drawX1 = clampInt(unclippedX1, ctx.scissor.x0, ctx.scissor.x1);
     const int drawY1 = clampInt(unclippedY1, ctx.scissor.y0, ctx.scissor.y1);
+    const uint64_t un5Area = static_cast<uint64_t>(drawX1 - drawX0 + 1) * static_cast<uint64_t>(drawY1 - drawY0 + 1);
+    un5PrimStat(2, state, un5Area);
 
     const uint64_t alphaReg = ctx.alpha;
     const uint8_t alphaMode = static_cast<uint8_t>(alphaReg & 0xFFu);
@@ -1208,6 +1636,20 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
         const auto &tex = ctx.tex0;
         const int texW = state.textureWidth;
         const int texH = state.textureHeight;
+
+        // [UN5 diag] sprites do contexto 2 (copia fb0 -> fb112): mostra coordenadas e UV.
+        {
+            static int s_un5Ctx2Logs = 0;
+            if (state.prim.ctxt && s_un5Ctx2Logs < 24)
+            {
+                ++s_un5Ctx2Logs;
+                std::fprintf(stderr, "[UN5 copia] xy=(%.1f,%.1f)-(%.1f,%.1f) ofs=(%d,%d) uv=(%u,%u)-(%u,%u) st=(%g,%g)-(%g,%g) q=%g,%g fst=%d tex tbp=%u tbw=%u psm=0x%x %dx%d clamp=0x%llx frame fbp=%u fbw=%u scissor=%d..%d/%d..%d\n",
+                             v0.x, v0.y, v1.x, v1.y, ofx, ofy, v0.u, v0.v, v1.u, v1.v, v0.s, v0.t, v1.s, v1.t, v0.q, v1.q,
+                             state.prim.fst ? 1 : 0, tex.tbp0, tex.tbw, tex.psm, texW, texH,
+                             static_cast<unsigned long long>(ctx.clamp), ctx.frame.fbp, ctx.frame.fbw,
+                             ctx.scissor.x0, ctx.scissor.x1, ctx.scissor.y0, ctx.scissor.y1);
+            }
+        }
 
         float u0f, v0f, u1f, v1f;
         if (state.prim.fst)
@@ -1234,7 +1676,212 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
         if (spriteH < 1.0f)
             spriteH = 1.0f;
 
-        for (int y = drawY0; y <= drawY1; ++y)
+        // Caminho rapido: sprite com 1 texel por pixel na horizontal (a vertical pode escalar,
+        // como a copia fb0 448 linhas -> fb112 512 linhas e os quadros de video), textura 32/24
+        // bits, fb 32 bits, sem blend, fog, alpha test, DATE ou Z. Na horizontal cada pixel cai
+        // no centro do texel (peso bilinear 0); na vertical a linha e os pesos sao calculados uma
+        // vez por linha com a mesma conta do SampleTexture. Mesmo resultado, bem menos trabalho.
+        {
+            const uint64_t test = ctx.test;
+            const bool zte = ((test >> 16) & 1u) != 0u;
+            const bool zOk = !zte || ((((test >> 17) & 3u) == 1u) && ctx.zbuf.zmask);
+            const int u0i = static_cast<int>(u0f);
+            const bool rowCopy = state.prim.fst &&
+                                 (u1f - u0f) == static_cast<float>(spanX) &&
+                                 u0i >= 0 && u0i + spanX <= texW &&
+                                 (ctx.clamp & 0x2u) == 0u; // U em REPEAT/CLAMP: dentro da textura nao muda nada
+            const bool fast = rowCopy && !state.prim.abe && !state.prim.fge &&
+                              (tex.psm == GS_PSM_CT32 || tex.psm == GS_PSM_CT24) &&
+                              ctx.frame.psm == GS_PSM_CT32 &&
+                              (test & 1u) == 0u && ((test >> 14) & 1u) == 0u && zOk;
+            if (fast)
+            {
+                const u32 fbp = GSInternal::framePageBaseToBlock(ctx.frame.fbp);
+                const u32 fbw = std::max<u32>(ctx.frame.fbw, 1u);
+                const u32 fbmsk = ctx.frame.fbmsk;
+                const bool fba = (ctx.fba & 0x1ull) != 0ull;
+                const uint64_t clampReg = ctx.clamp;
+                const uint8_t wrapV = static_cast<uint8_t>((clampReg >> 2) & 0x3u);
+                const uint16_t minV = static_cast<uint16_t>((clampReg >> 24) & 0x3FFu);
+                const uint16_t maxV = static_cast<uint16_t>((clampReg >> 34) & 0x3FFu);
+                const bool linear = state.linearFilter;
+                auto readTexel = [&](int tu, int tv) -> uint32_t
+                {
+                    return applyTexa(state.texa, static_cast<uint8_t>(tex.psm),
+                                     ReadTextureVramUnlocked(tex.psm, tex.tbp0, tex.tbw, tu, tv));
+                };
+                // Caso mais comum do video/copia: textura e fb CT32, sem mascara, e a cor final e o
+                // proprio texel (DECAL, ou MODULATE com cor do vertice 0x80). Le/grava direto na VRAM.
+                const bool identity = ctx.tex0.tfx == 1u ||
+                                      (ctx.tex0.tfx == 0u && r == 0x80u && g == 0x80u && b == 0x80u && (a == 0x80u || !ctx.tex0.tcc));
+                const bool modulate = !identity && ctx.tex0.tfx == 0u;
+                if (tex.psm == GS_PSM_CT32 && (identity || modulate) && m_vram && m_vramSize >= 0x400000u)
+                {
+                    Un5PathTimer pathTimer(0, un5Area);
+                    uint8_t *vram = m_vram;
+                    const uint32_t tbp = tex.tbp0;
+                    const uint32_t tbw = tex.tbw;
+                    const uint32_t alphaOr = fba ? 0x80000000u : 0u;
+                    const bool keepTexAlpha = ctx.tex0.tcc != 0u;
+                    const uint32_t vertexAlpha = static_cast<uint32_t>(a) << 24;
+                    // Parte da coluna do endereco, uma vez por sprite (textura e fb).
+                    const int spanW = drawX1 - drawX0 + 1;
+                    thread_local std::vector<uint32_t> s_texCol, s_fbCol;
+                    s_texCol.resize(static_cast<size_t>(std::max(spanW, 0)));
+                    s_fbCol.resize(static_cast<size_t>(std::max(spanW, 0)));
+                    for (int i = 0; i < spanW; ++i)
+                    {
+                        s_texCol[static_cast<size_t>(i)] = un5C32ColBytes(static_cast<uint32_t>(u0i + (drawX0 + i - unclippedX0)));
+                        s_fbCol[static_cast<size_t>(i)] = un5C32ColBytes(static_cast<uint32_t>(drawX0 + i));
+                    }
+                    const uint32_t *texCol = s_texCol.data();
+                    const uint32_t *fbCol = s_fbCol.data();
+                    const bool plainCopy = identity && keepTexAlpha && !fba && fbmsk == 0u;
+                    auto drawRowsC32 = [&](int rowBegin, int rowEnd)
+                    {
+                        for (int y = rowBegin; y <= rowEnd; ++y)
+                        {
+                            // Mesma conta de linha/peso do drawRowsFast abaixo.
+                            const float ty = (static_cast<float>(y - unclippedY0) + 0.5f) / spriteH;
+                            const float texVf = v0f + (v1f - v0f) * ty;
+                            const int fixedV = clampInt(static_cast<int>((texVf * 16.0f) + 0.5f), 0, 0xFFFF);
+                            const float sampleVf = static_cast<float>(fixedV) / 16.0f;
+                            int rowA = 0;
+                            int rowB = 0;
+                            int wy = 0;
+                            if (!linear)
+                            {
+                                rowA = wrapTextureCoordinate(static_cast<int>(sampleVf), texH, wrapV, minV, maxV);
+                            }
+                            else
+                            {
+                                const float sv = sampleVf - 0.5f;
+                                const int vA = static_cast<int>(std::floor(sv));
+                                wy = clampInt(static_cast<int>((sv - static_cast<float>(vA)) * 256.0f + 0.5f), 0, 256);
+                                rowA = wrapTextureCoordinate(vA, texH, wrapV, minV, maxV);
+                                rowB = wrapTextureCoordinate(vA + 1, texH, wrapV, minV, maxV);
+                            }
+                            const uint32_t texRowA = un5C32RowBytes(tbp, tbw, static_cast<uint32_t>(rowA));
+                            const uint32_t texRowB = un5C32RowBytes(tbp, tbw, static_cast<uint32_t>(rowB));
+                            const uint32_t fbRow = un5C32RowBytes(fbp, fbw, static_cast<uint32_t>(y));
+                            if (plainCopy && wy == 0)
+                            {
+                                // Copia pura (video e copia de fb): so le e grava.
+                                for (int i = 0; i < spanW; ++i)
+                                {
+                                    uint32_t texel;
+                                    std::memcpy(&texel, vram + ((texRowA + texCol[i]) & kUn5VramMask4), 4u);
+                                    std::memcpy(vram + ((fbRow + fbCol[i]) & kUn5VramMask4), &texel, 4u);
+                                }
+                                continue;
+                            }
+                            for (int x = drawX0; x <= drawX1; ++x)
+                            {
+                                const int i = x - drawX0;
+                                uint32_t texel;
+                                std::memcpy(&texel, vram + ((texRowA + texCol[i]) & kUn5VramMask4), 4u);
+                                if (wy != 0)
+                                {
+                                    uint32_t c01;
+                                    std::memcpy(&c01, vram + ((texRowB + texCol[i]) & kUn5VramMask4), 4u);
+                                    uint32_t out = 0u;
+                                    for (int shift = 0; shift < 32; shift += 8)
+                                    {
+                                        const int top = static_cast<int>((texel >> shift) & 0xFFu) << 8;
+                                        const int bottom = static_cast<int>((c01 >> shift) & 0xFFu) << 8;
+                                        const int value = ((top << 8) + (bottom - top) * wy + 32768) >> 16;
+                                        out |= static_cast<uint32_t>(clampInt(value, 0, 255)) << shift;
+                                    }
+                                    texel = out;
+                                }
+                                if (modulate)
+                                {
+                                    // MODULATE: canal = min(255, (texel * vertice) >> 7), igual ao combineTexture.
+                                    const uint32_t mr = std::min<uint32_t>(255u, ((texel & 0xFFu) * r) >> 7);
+                                    const uint32_t mg = std::min<uint32_t>(255u, (((texel >> 8) & 0xFFu) * g) >> 7);
+                                    const uint32_t mb = std::min<uint32_t>(255u, (((texel >> 16) & 0xFFu) * b) >> 7);
+                                    const uint32_t ma = keepTexAlpha ? std::min<uint32_t>(255u, ((texel >> 24) * a) >> 7) : a;
+                                    texel = mr | (mg << 8) | (mb << 16) | (ma << 24);
+                                }
+                                else if (!keepTexAlpha)
+                                    texel = (texel & 0x00FFFFFFu) | vertexAlpha;
+                                texel |= alphaOr;
+                                uint8_t *dst = vram + ((fbRow + fbCol[i]) & kUn5VramMask4);
+                                if (fbmsk != 0u)
+                                {
+                                    // FBMSK: bits em 1 mantem o valor que ja esta no fb (a copia do UN5 preserva o alfa).
+                                    uint32_t old;
+                                    std::memcpy(&old, dst, 4u);
+                                    texel = (texel & ~fbmsk) | (old & fbmsk);
+                                }
+                                std::memcpy(dst, &texel, 4u);
+                            }
+                        }
+                    };
+                    g_un5SpriteArea[0].fetch_add(un5Area, std::memory_order_relaxed);
+                    DrawSpriteRowsParallel(drawY0, drawY1, drawX1 - drawX0 + 1, drawRowsC32);
+                    return;
+                }
+                Un5PathTimer pathTimer(1, un5Area);
+                auto drawRowsFast = [&](int rowBegin, int rowEnd)
+                {
+                    for (int y = rowBegin; y <= rowEnd; ++y)
+                    {
+                        const float ty = (static_cast<float>(y - unclippedY0) + 0.5f) / spriteH;
+                        const float texVf = v0f + (v1f - v0f) * ty;
+                        const int fixedV = clampInt(static_cast<int>((texVf * 16.0f) + 0.5f), 0, 0xFFFF);
+                        const float sampleVf = static_cast<float>(fixedV) / 16.0f;
+                        int rowA = 0;
+                        int rowB = 0;
+                        int wy = 0;
+                        if (!linear)
+                        {
+                            rowA = wrapTextureCoordinate(static_cast<int>(sampleVf), texH, wrapV, minV, maxV);
+                        }
+                        else
+                        {
+                            const float sv = sampleVf - 0.5f;
+                            const int vA = static_cast<int>(std::floor(sv));
+                            wy = clampInt(static_cast<int>((sv - static_cast<float>(vA)) * 256.0f + 0.5f), 0, 256);
+                            rowA = wrapTextureCoordinate(vA, texH, wrapV, minV, maxV);
+                            rowB = wrapTextureCoordinate(vA + 1, texH, wrapV, minV, maxV);
+                        }
+                        for (int x = drawX0; x <= drawX1; ++x)
+                        {
+                            const int tu = u0i + (x - unclippedX0);
+                            uint32_t texel = readTexel(tu, rowA);
+                            if (wy != 0)
+                            {
+                                const uint32_t c01 = readTexel(tu, rowB);
+                                uint32_t out = 0u;
+                                for (int shift = 0; shift < 32; shift += 8)
+                                {
+                                    const int top = static_cast<int>((texel >> shift) & 0xFFu) << 8;
+                                    const int bottom = static_cast<int>((c01 >> shift) & 0xFFu) << 8;
+                                    const int value = ((top << 8) + (bottom - top) * wy + 32768) >> 16;
+                                    out |= static_cast<uint32_t>(clampInt(value, 0, 255)) << shift;
+                                }
+                                texel = out;
+                            }
+                            const TextureCombineResult color = combineTexture(tex, r, g, b, a,
+                                                                              static_cast<uint8_t>(texel), static_cast<uint8_t>(texel >> 8),
+                                                                              static_cast<uint8_t>(texel >> 16), static_cast<uint8_t>(texel >> 24));
+                            u32 pixel = pack32(color.r, color.g, color.b, fba ? static_cast<uint8_t>(color.a | 0x80u) : color.a);
+                            if (fbmsk != 0u)
+                                pixel = (pixel & ~fbmsk) | (ReadVramUnlocked(GS_PSM_CT32, fbp, fbw, x, y) & fbmsk);
+                            WriteVramUnlocked(GS_PSM_CT32, fbp, fbw, x, y, pixel);
+                        }
+                    }
+                };
+                g_un5SpriteArea[0].fetch_add(un5Area, std::memory_order_relaxed);
+                DrawSpriteRowsParallel(drawY0, drawY1, drawX1 - drawX0 + 1, drawRowsFast);
+                return;
+            }
+        }
+
+        auto drawRows = [&](int rowBegin, int rowEnd)
+        {
+        for (int y = rowBegin; y <= rowEnd; ++y)
         {
             float ty = (static_cast<float>(y - unclippedY0) + 0.5f) / spriteH;
             float texVf = v0f + (v1f - v0f) * ty;
@@ -1266,12 +1913,73 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
                 WritePixel(state, x, y, z1, color.r, color.g, color.b, color.a, v1.fog);
             }
         }
+        };
+        g_un5SpriteArea[1].fetch_add(un5Area, std::memory_order_relaxed);
+        Un5PathTimer pathTimer(2, un5Area);
+        {
+            static int s_slowLogs = 0;
+            if (s_slowLogs < 30 && un5Area >= 16384u)
+            {
+                ++s_slowLogs;
+                std::fprintf(stderr, "[UN5 perf] sprite lento: xy=(%d,%d)-(%d,%d) uv=(%.1f,%.1f)-(%.1f,%.1f) fst=%d tex %dx%d psm=0x%x clamp=0x%llx abe=%d fge=%d test=0x%llx zmask=%d fbpsm=0x%x\n",
+                             unclippedX0, unclippedY0, unclippedX1, unclippedY1, u0f, v0f, u1f, v1f, state.prim.fst ? 1 : 0,
+                             texW, texH, static_cast<unsigned>(tex.psm), static_cast<unsigned long long>(ctx.clamp),
+                             state.prim.abe ? 1 : 0, state.prim.fge ? 1 : 0, static_cast<unsigned long long>(ctx.test),
+                             ctx.zbuf.zmask ? 1 : 0, static_cast<unsigned>(ctx.frame.psm));
+            }
+        }
+        DrawSpriteRowsParallel(drawY0, drawY1, drawX1 - drawX0 + 1, drawRows);
     }
     else
     {
-        for (int y = drawY0; y <= drawY1; ++y)
-            for (int x = drawX0; x <= drawX1; ++x)
-                WritePixel(state, x, y, z1, r, g, b, a, v1.fog);
+        // Caminho rapido: sprite sem textura (limpeza de cor/Z, ~230 mil pixels por quadro no
+        // video do UN5) sem blend, fog, alpha test, DATE, mascara de fb, Z em ALWAYS ou desligado.
+        // Mesmo resultado do WritePixel, sem refazer os testes por pixel.
+        {
+            const uint64_t test = ctx.test;
+            const bool zte = ((test >> 16) & 1u) != 0u;
+            const bool fastClear = !state.prim.abe && !state.prim.fge &&
+                                   ctx.frame.psm == GS_PSM_CT32 && ctx.frame.fbmsk == 0u &&
+                                   (test & 1u) == 0u && ((test >> 14) & 1u) == 0u &&
+                                   (!zte || ((test >> 17) & 3u) == 1u);
+            if (fastClear)
+            {
+                const u32 fbp = GSInternal::framePageBaseToBlock(ctx.frame.fbp);
+                const u32 fbw = std::max<u32>(ctx.frame.fbw, 1u);
+                const u32 zbp = GSInternal::framePageBaseToBlock(ctx.zbuf.zbp);
+                const u32 zpsm = ctx.zbuf.psm;
+                const bool writeZ = zte && !ctx.zbuf.zmask;
+                const bool fba = (ctx.fba & 0x1ull) != 0ull;
+                const u32 pixel = pack32(r, g, b, fba ? static_cast<uint8_t>(a | 0x80u) : a);
+                Un5PathTimer pathTimer(3, un5Area);
+                uint8_t *vram = m_vramSize >= 0x400000u ? m_vram : nullptr;
+                auto drawRowsClear = [&](int rowBegin, int rowEnd)
+                {
+                    for (int y = rowBegin; y <= rowEnd; ++y)
+                        for (int x = drawX0; x <= drawX1; ++x)
+                        {
+                            if (vram)
+                                std::memcpy(vram + un5C32Byte(fbp, fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y)), &pixel, 4u);
+                            else
+                                WriteVramUnlocked(GS_PSM_CT32, fbp, fbw, x, y, pixel);
+                            if (writeZ)
+                                WriteVramUnlocked(zpsm, zbp, fbw, x, y, z1);
+                        }
+                };
+                g_un5SpriteArea[2].fetch_add(un5Area, std::memory_order_relaxed);
+                DrawSpriteRowsParallel(drawY0, drawY1, drawX1 - drawX0 + 1, drawRowsClear);
+                return;
+            }
+        }
+        auto drawRows = [&](int rowBegin, int rowEnd)
+        {
+            for (int y = rowBegin; y <= rowEnd; ++y)
+                for (int x = drawX0; x <= drawX1; ++x)
+                    WritePixel(state, x, y, z1, r, g, b, a, v1.fog);
+        };
+        g_un5SpriteArea[3].fetch_add(un5Area, std::memory_order_relaxed);
+        Un5PathTimer pathTimer(4, un5Area);
+        DrawSpriteRowsParallel(drawY0, drawY1, drawX1 - drawX0 + 1, drawRows);
     }
 }
 
@@ -1307,14 +2015,50 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
     if (std::fabs(denom) < 0.001f)
         return;
 
+    if (maxX >= minX && maxY >= minY)
+        un5PrimStat(1, state, static_cast<uint64_t>(std::fabs(denom) * 0.5f));
     const float winding = (denom < 0.0f) ? -1.0f : 1.0f;
     const float invAbsDenom = 1.0f / std::fabs(denom);
     constexpr float kEdgeEpsilon = 1.0e-4f;
 
-    for (int y = minY; y <= maxY; ++y)
+    // Linhas independentes: triangulos grandes sao divididos entre as threads do pool.
+    auto drawRows = [&](int rowStart, int rowEnd)
+    {
+    // Cada peso e linear em px na linha: w = A*px + B. Calcula o trecho [xs, xe] onde os tres
+    // ficam >= -eps em vez de varrer a caixa inteira (num tristrip de tela cheia metade da
+    // caixa fica fora de cada triangulo). O teste por pixel continua la como garantia.
+    const float a0 = (fy1 - fy2) * winding * invAbsDenom;
+    const float a1 = (fy2 - fy0) * winding * invAbsDenom;
+    for (int y = rowStart; y <= rowEnd; ++y)
     {
         float py = static_cast<float>(y) + 0.5f;
-        for (int x = minX; x <= maxX; ++x)
+        const float b0 = (((fy1 - fy2) * (-fx2) + (fx2 - fx1) * (py - fy2)) * winding) * invAbsDenom;
+        const float b1 = (((fy2 - fy0) * (-fx2) + (fx0 - fx2) * (py - fy2)) * winding) * invAbsDenom;
+        // w2 = 1 - w0 - w1
+        const float a2 = -a0 - a1;
+        const float b2 = 1.0f - b0 - b1;
+        float lo = static_cast<float>(minX);
+        float hi = static_cast<float>(maxX) + 1.0f;
+        bool rowEmpty = false;
+        auto clip = [&](float A, float B)
+        {
+            const float limit = -kEdgeEpsilon - B;
+            if (A > 1.0e-12f)
+                lo = std::max(lo, limit / A);
+            else if (A < -1.0e-12f)
+                hi = std::min(hi, limit / A);
+            else if (B < -kEdgeEpsilon)
+                rowEmpty = true;
+        };
+        clip(a0, b0);
+        clip(a1, b1);
+        clip(a2, b2);
+        if (rowEmpty || lo > hi)
+            continue;
+        // px = x + 0.5; margem de 1 pixel para cada lado por causa de arredondamento.
+        const int xs = std::max(minX, static_cast<int>(std::floor(lo - 0.5f)) - 1);
+        const int xe = std::min(maxX, static_cast<int>(std::ceil(hi - 0.5f)) + 1);
+        for (int x = xs; x <= xe; ++x)
         {
             float px = static_cast<float>(x) + 0.5f;
 
@@ -1391,6 +2135,8 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
             WritePixel(state, x, y, static_cast<u32>(z + 0.5), r, g, b, a, fog);
         }
     }
+    };
+    DrawSpriteRowsParallel(minY, maxY, maxX - minX + 1, drawRows);
 }
 
 void GSCpuBackend::DrawLine(const GSPrimitiveBatch &batch)
@@ -1463,7 +2209,18 @@ void GSCpuBackend::DrawLine(const GSPrimitiveBatch &batch)
 void GSCpuBackend::BeginTransfer(const GSTransferCommand &command)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    // A VRAM transfer can overwrite texture pages: drop stale cached copies.
+    m_texturePageCache.Invalidate();
     m_transfer = command;
+    if (static_cast<uint32_t>(command.trxreg.rrw) * command.trxreg.rrh >= 4096u)
+        un5BigLog("f=%u xfer dir=%u dbp=%u dbw=%u dpsm=0x%x sbp=%u spsm=0x%x rr=%ux%u dsa=(%u,%u) ssa=(%u,%u)\n",
+                  g_un5PresentCount.load(std::memory_order_relaxed), static_cast<unsigned>(command.direction),
+                  static_cast<unsigned>(command.bitbltbuf.dbp), static_cast<unsigned>(command.bitbltbuf.dbw),
+                  static_cast<unsigned>(command.bitbltbuf.dpsm), static_cast<unsigned>(command.bitbltbuf.sbp),
+                  static_cast<unsigned>(command.bitbltbuf.spsm), static_cast<unsigned>(command.trxreg.rrw),
+                  static_cast<unsigned>(command.trxreg.rrh), static_cast<unsigned>(command.trxpos.dsax),
+                  static_cast<unsigned>(command.trxpos.dsay), static_cast<unsigned>(command.trxpos.ssax),
+                  static_cast<unsigned>(command.trxpos.ssay));
     m_transferState.x = command.trxpos.dsax;
     m_transferState.y = command.trxpos.dsay;
     m_transferState.totalPixels = static_cast<uint32_t>(command.trxreg.rrw) * static_cast<uint32_t>(command.trxreg.rrh);
@@ -1479,11 +2236,13 @@ void GSCpuBackend::BeginTransfer(const GSTransferCommand &command)
 
 void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
 {
+    Un5GsTimer un5Timer(kUn5TUpload);
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!data || sizeBytes == 0u || !m_vram || m_transferState.direction != 0u)
         return;
     if (m_transfer.trxreg.rrw == 0u || m_transfer.trxreg.rrh == 0u || m_transferState.totalPixels == 0u)
         return;
+    m_texturePageCache.Invalidate();
 
     const uint32_t dbp = m_transfer.bitbltbuf.dbp;
     const uint32_t dbw = std::max<uint32_t>(m_transfer.bitbltbuf.dbw, 1u);
@@ -1518,6 +2277,19 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
         {
             if (sizeBytes - offset < 4u)
                 return;
+            // UN5: CT32 escreve a linha inteira de uma vez (o quadro do video tem ~290 mil pixels).
+            if (dpsm == GS_PSM_CT32 && m_vramSize >= 0x400000u)
+            {
+                const uint32_t rowLeft = rrw - (m_transferState.copiedPixels % rrw);
+                const uint32_t run = std::min<uint32_t>(std::min<uint32_t>(rowLeft, (sizeBytes - offset) / 4u),
+                                                        m_transferState.totalPixels - m_transferState.copiedPixels);
+                const uint32_t ty = m_transferState.y;
+                for (uint32_t i = 0; i < run; ++i)
+                    std::memcpy(m_vram + un5C32Byte(dbp, dbw, m_transferState.x + i, ty), data + offset + i * 4u, 4u);
+                offset += run * 4u;
+                advancePixel(run);
+                break;
+            }
             uint32_t value = 0u;
             std::memcpy(&value, data + offset, sizeof(value));
             WriteVramUnlocked(dpsm, dbp, dbw, m_transferState.x, m_transferState.y, value);
@@ -1586,6 +2358,7 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
 
 void GSCpuBackend::PerformLocalToLocalTransfer()
 {
+    Un5GsTimer un5Timer(kUn5TLocal);
     if (!m_vram)
         return;
 
@@ -1711,6 +2484,13 @@ bool GSCpuBackend::ClearFramebuffer(const GSContext &context, uint32_t rgba)
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!m_vram || context.frame.fbw == 0u)
         return false;
+    m_texturePageCache.Invalidate();
+    un5BigLog("f=%u clear rgba=0x%08x fbp=%u fbw=%u fpsm=0x%x fbmsk=0x%x scis=(%d,%d)-(%d,%d)\n",
+              g_un5PresentCount.load(std::memory_order_relaxed), rgba,
+              static_cast<unsigned>(context.frame.fbp), static_cast<unsigned>(context.frame.fbw),
+              static_cast<unsigned>(context.frame.psm), static_cast<unsigned>(context.frame.fbmsk),
+              static_cast<int>(context.scissor.x0), static_cast<int>(context.scissor.y0),
+              static_cast<int>(context.scissor.x1), static_cast<int>(context.scissor.y1));
 
     const uint32_t x0 = context.scissor.x0;
     const uint32_t x1 = std::max<uint32_t>(x0, context.scissor.x1);
@@ -1785,6 +2565,30 @@ bool GSCpuBackend::CopyFrameToHostRgba(const GSFrameReg &frame,
     const uint32_t bytesPerPixel = (frame.psm == GS_PSM_CT16 || frame.psm == GS_PSM_CT16S) ? 2u : 4u;
     const uint32_t stride = fbw * 64u * bytesPerPixel;
 
+    // UN5: fb CT32 no layout da VRAM (o caso normal): endereco por linha + coluna, sem a
+    // funcao de leitura generica por pixel.
+    if (useLocalMemoryLayout && frame.psm == GS_PSM_CT32 && m_vramSize >= 0x400000u && width <= kHostFrameWidth && height <= kHostFrameHeight)
+    {
+        thread_local std::vector<uint32_t> s_col;
+        s_col.resize(width);
+        for (uint32_t x = 0; x < width; ++x)
+            s_col[x] = un5C32ColBytes(sourceOriginX + x);
+        for (uint32_t y = 0; y < height; ++y)
+        {
+            uint8_t *dst = outPixels.data() + y * kHostFrameWidth * 4u;
+            const uint32_t row = un5C32RowBytes(basePtr, fbw, sourceOriginY + y);
+            for (uint32_t x = 0; x < width; ++x)
+            {
+                uint32_t color;
+                std::memcpy(&color, m_vram + ((row + s_col[x]) & kUn5VramMask4), 4u);
+                if (!preserveAlpha)
+                    color |= 0xFF000000u;
+                std::memcpy(dst + x * 4u, &color, 4u);
+            }
+        }
+        return true;
+    }
+
     for (uint32_t y = 0; y < height; ++y)
     {
         uint8_t *dst = outPixels.data() + y * kHostFrameWidth * 4u;
@@ -1845,8 +2649,21 @@ bool GSCpuBackend::CopyFrameToHostRgba(const GSFrameReg &frame,
 
 PresentationFrame GSCpuBackend::Present(const GSPresentationRequest &request)
 {
+    Un5GsTimer un5Timer(kUn5TPresent);
     // Snapshot local memory under the backend lock, then perform the expensive
     // display conversion without holding the producer-side raster lock.
+    {
+        const uint32_t f = g_un5PresentCount.fetch_add(1u, std::memory_order_relaxed);
+        un5PrimStatFlush(f);
+        un5BigLog("f=%u present pmode=0x%llx bgcolor=0x%llx dispfb1=0x%llx display1=0x%llx dispfb2=0x%llx pref=%u prefFbp=%u "
+                  "untex=%u/%llu tex=%u/%llu\n",
+                  f, static_cast<unsigned long long>(request.pmode), static_cast<unsigned long long>(request.bgcolor),
+                  static_cast<unsigned long long>(request.dispfb1), static_cast<unsigned long long>(request.display1),
+                  static_cast<unsigned long long>(request.dispfb2),
+                  request.hasPreferredSource ? 1u : 0u, static_cast<unsigned>(request.preferredSource.fbp),
+                  g_un5FrameUntexPrims.exchange(0u), static_cast<unsigned long long>(g_un5FrameUntexArea.exchange(0u)),
+                  g_un5FrameTexPrims.exchange(0u), static_cast<unsigned long long>(g_un5FrameTexArea.exchange(0u)));
+    }
     thread_local std::vector<uint8_t> snapshot;
     SnapshotVram(snapshot);
     if (snapshot.empty())
@@ -1854,7 +2671,85 @@ PresentationFrame GSCpuBackend::Present(const GSPresentationRequest &request)
 
     thread_local GSCpuBackend snapshotBackend;
     snapshotBackend.Initialize(snapshot.data(), static_cast<uint32_t>(snapshot.size()));
-    return snapshotBackend.PresentFromLocalMemory(request);
+    PresentationFrame presented = snapshotBackend.PresentFromLocalMemory(request);
+
+    // [UN5 diag] Uma vez so (no present 300): salva fb0, fb112, a textura em 15360 (indices T8)
+    // e a imagem apresentada em ps2_debug_dumps/*.ppm para ver onde a imagem some.
+    static int s_un5PresentCount = 0;
+    // [UN5 diag] tremor: centro vertical (ponderado pelo brilho) de fb0, fb112 e da imagem final,
+    // por present, para ver se o deslocamento vem do jogo, da copia ou da apresentacao.
+    if (s_un5PresentCount >= 40 && s_un5PresentCount < 100)
+    {
+        auto centroid = [&](uint32_t fbBlock) -> double
+        {
+            double sw = 0.0, sy = 0.0;
+            for (uint32_t y = 0; y < 512u; y += 1u)
+                for (uint32_t x = 0; x < 512u; x += 8u)
+                {
+                    const uint32_t c = snapshotBackend.ReadVram(0x00u, fbBlock, 8u, x, y);
+                    const double l = double(c & 0xFFu) + double((c >> 8) & 0xFFu) + double((c >> 16) & 0xFFu);
+                    sw += l;
+                    sy += l * y;
+                }
+            return sw > 0.0 ? sy / sw : -1.0;
+        };
+        double cp = -1.0;
+        if (presented && presented.width && presented.height)
+        {
+            double sw = 0.0, sy = 0.0;
+            for (uint32_t y = 0; y < presented.height; ++y)
+                for (uint32_t x = 0; x < presented.width; x += 8u)
+                {
+                    const uint8_t *px = presented.pixels.data() + (size_t(y) * kHostFrameWidth + x) * 4u;
+                    const double l = double(px[0]) + px[1] + px[2];
+                    sw += l;
+                    sy += l * y;
+                }
+            cp = sw > 0.0 ? sy / sw : -1.0;
+        }
+        std::fprintf(stderr, "[UN5 tremor] present=%d vsync=%llu smode2=0x%llx centro fb0=%.2f fb112=%.2f final=%.2f %ux%u\n",
+                     s_un5PresentCount, static_cast<unsigned long long>(request.vsyncTick),
+                     static_cast<unsigned long long>(request.smode2), centroid(0u), centroid(112u * 32u), cp,
+                     presented.width, presented.height);
+    }
+    if (++s_un5PresentCount == 300)
+    {
+        auto writePpm = [](const char *path, uint32_t w, uint32_t h, auto &&pixelAt)
+        {
+            FILE *f = std::fopen(path, "wb");
+            if (!f)
+            {
+                std::fprintf(stderr, "[UN5 vram] nao consegui abrir %s\n", path);
+                return;
+            }
+            std::fprintf(f, "P6\n%u %u\n255\n", w, h);
+            for (uint32_t y = 0; y < h; ++y)
+                for (uint32_t x = 0; x < w; ++x)
+                {
+                    const uint32_t c = pixelAt(x, y);
+                    const unsigned char rgb[3] = {static_cast<unsigned char>(c & 0xFFu),
+                                                  static_cast<unsigned char>((c >> 8) & 0xFFu),
+                                                  static_cast<unsigned char>((c >> 16) & 0xFFu)};
+                    std::fwrite(rgb, 1, 3, f);
+                }
+            std::fclose(f);
+            std::fprintf(stderr, "[UN5 vram] salvo %s (%ux%u)\n", path, w, h);
+        };
+        writePpm("C:/Users/zMath3usMSF/PS2Recomp/ps2_debug_dumps/un5_fb0.ppm", 512u, 512u, [&](uint32_t x, uint32_t y)
+                 { return snapshotBackend.ReadVram(0x00u, 0u * 32u, 8u, x, y); });
+        writePpm("C:/Users/zMath3usMSF/PS2Recomp/ps2_debug_dumps/un5_fb112.ppm", 512u, 512u, [&](uint32_t x, uint32_t y)
+                 { return snapshotBackend.ReadVram(0x00u, 112u * 32u, 8u, x, y); });
+        writePpm("C:/Users/zMath3usMSF/PS2Recomp/ps2_debug_dumps/un5_tex15360.ppm", 512u, 512u, [&](uint32_t x, uint32_t y)
+                 { const uint32_t i = snapshotBackend.ReadVram(0x13u, 15360u, 8u, x, y) & 0xFFu; return i | (i << 8) | (i << 16); });
+        if (presented && presented.width && presented.height && presented.pixels.size() >= size_t(presented.width) * presented.height * 4u)
+        {
+            const PresentationFrame &pf = presented;
+            writePpm("C:/Users/zMath3usMSF/PS2Recomp/ps2_debug_dumps/un5_present.ppm", pf.width, pf.height, [&](uint32_t x, uint32_t y)
+                     { const uint8_t *p = &pf.pixels[(size_t(y) * pf.width + x) * 4u]; return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16); });
+        }
+        std::fprintf(stderr, "[UN5 vram] present: fbp=%u src=%u %ux%u\n", presented.displayFbp, presented.sourceFbp, presented.width, presented.height);
+    }
+    return presented;
 }
 
 PresentationFrame GSCpuBackend::PresentFromLocalMemory(const GSPresentationRequest &request)
@@ -1862,7 +2757,11 @@ PresentationFrame GSCpuBackend::PresentFromLocalMemory(const GSPresentationReque
     PresentationFrame result{};
     const GSPmodeState pmode = decodePmode(request.pmode);
     const GSSmode2State smode2 = decodeSMode2(request.smode2);
-    const bool fieldMode = smode2.interlaced && !smode2.frameMode;
+    // Em modo campo (FFMD=1) o original mostrava so as linhas pares ou impares, alternando a cada
+    // vsync. Isso faz a imagem tremer 1 linha para cima e para baixo. Mostrando o quadro inteiro
+    // (weave) o resultado fica estavel, como num deinterlace. Para voltar ao antigo: PS2_GS_FIELD_BOB=1.
+    static const bool s_fieldBob = [] { const char *e = std::getenv("PS2_GS_FIELD_BOB"); return e && e[0] == '1'; }();
+    const bool fieldMode = s_fieldBob && smode2.interlaced && !smode2.frameMode;
     const bool oddField = (request.vsyncTick & 1ull) != 0ull;
     const GSFrameReg displayFrame1 = decodeDisplayFrame(request.dispfb1);
     const GSFrameReg displayFrame2 = decodeDisplayFrame(request.dispfb2);

@@ -1,6 +1,9 @@
 #include "Common.h"
 #include "System.h"
 
+void un5Diag(const char *fmt, ...);  // MPEG.cpp: diagnostico do UN5 em arquivo
+void ps2SetVideoModePal(bool pal);    // EeScheduler.cpp: vsync 50 Hz (PAL) ou 60 Hz
+
 namespace ps2_syscalls
 {
     void GsSetCrt(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -8,6 +11,11 @@ namespace ps2_syscalls
         int interlaced = getRegU32(ctx, 4); // $a0 - 0=non-interlaced, 1=interlaced
         int videoMode = getRegU32(ctx, 5);  // $a1 - 0=NTSC, 1=PAL, 2=VESA, 3=HiVision
         int frameMode = getRegU32(ctx, 6);  // $a2 - 0=field, 1=frame
+        // No PS2 o modo e 2 = NTSC, 3 = PAL. O vsync segue o modo pedido (o UN5 e PAL no jogo e
+        // pode trocar para NTSC nos videos).
+        ps2SetVideoModePal(videoMode == 3);
+        un5Diag("MODO syscall SetGsCrt interlace=%d modo=%d campo=%d pc=0x%x ra=0x%x", interlaced, videoMode, frameMode,
+                ctx->pc, getRegU32(ctx, 31));
 
         if (runtime)
         {
@@ -489,24 +497,18 @@ namespace ps2_syscalls
         const uint32_t stackSize = stackSizeSigned > 0
                                        ? static_cast<uint32_t>(stackSizeSigned)
                                        : 0u;
+        uint32_t topStackBase = 0u;
         if (stack == 0xFFFFFFFFu)
         {
-            if (stackSizeSigned > 0)
-            {
-                const uint32_t requestedSize = static_cast<uint32_t>(stackSizeSigned);
-                if (requestedSize < PS2_RAM_SIZE)
-                {
-                    sp = PS2_RAM_SIZE - requestedSize;
-                }
-                else
-                {
-                    sp = PS2_RAM_SIZE;
-                }
-            }
-            else
-            {
-                sp = PS2_RAM_SIZE;
-            }
+            // stack = -1: o kernel coloca a pilha no FIM da RAM, ocupando
+            // [RAM_SIZE - size, RAM_SIZE), e o $sp comeca no topo dela.
+            // Antes o $sp comecava em RAM_SIZE - size e a pilha crescia por
+            // cima da memoria que o jogo usa logo abaixo (UN5 perdia o $ra da main).
+            const uint32_t requestedSize = static_cast<uint32_t>(stackSizeSigned);
+            topStackBase = (stackSizeSigned > 0 && requestedSize < PS2_RAM_SIZE)
+                               ? PS2_RAM_SIZE - requestedSize
+                               : PS2_RAM_SIZE;
+            sp = PS2_RAM_SIZE - 0x2A0u;
         }
         else if (stack != 0u)
         {
@@ -523,7 +525,7 @@ namespace ps2_syscalls
         sp &= ~0xFu;
         if (stack == 0xFFFFFFFFu)
         {
-            initialStack = sp;
+            initialStack = topStackBase;
         }
         else if (stack != 0u)
         {

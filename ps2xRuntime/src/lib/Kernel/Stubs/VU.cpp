@@ -699,10 +699,10 @@ namespace ps2_stubs
         float m0[16]{}, m1[16]{}, out[16]{};
         if (readVuMatrix4f(rdram, m0Addr, m0) && readVuMatrix4f(rdram, m1Addr, m1))
         {
-            // out = m0 * m1 (first source . second source), matching the
-            // file's mulVuMatrix(lhs,rhs)=lhs.rhs convention and the RotMatrix
-            // / ViewScreenMatrix siblings (first operand on the left).
-            mulVuMatrix(m0, m1, out);
+            // libvu0 (0x152dd8): lqc2 vf4..vf7 = a1 rows; for each row i of a2,
+            // vmulax/vmadday/vmaddaz/vmaddw -> out[i] = a2[i] . a1. So in the
+            // file's mulVuMatrix(lhs,rhs)=lhs.rhs convention it is a2 . a1.
+            mulVuMatrix(m1, m0, out);
             (void)writeVuMatrix4f(rdram, dstAddr, out);
         }
         setReturnS32(ctx, 0);

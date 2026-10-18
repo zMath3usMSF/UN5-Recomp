@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <cstring>
 
+extern int g_un5CurGifPath; // [UN5 diag] definido em gs_frontend.cpp
+
 GifArbiter::GifArbiter(ProcessPacketFn processFn)
     : m_processFn(std::move(processFn))
 {
@@ -56,7 +58,9 @@ void GifArbiter::drain()
         auto &pkt = m_queue[i];
         if (!pkt.data.empty())
         {
+            g_un5CurGifPath = static_cast<int>(pkt.pathId);
             m_processFn(pkt.data.data(), static_cast<uint32_t>(pkt.data.size()));
+            g_un5CurGifPath = -1;
         }
     }
     m_queue.clear();

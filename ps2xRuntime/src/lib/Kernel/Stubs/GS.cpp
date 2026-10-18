@@ -860,10 +860,33 @@ namespace ps2_stubs
 
     void sceGsSetDefClear(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        (void)rdram;
-        (void)ctx;
         (void)runtime;
-        setReturnS32(ctx, 0);
+        // sceGsSetDefClear(cp, ztest, x, y, w, h, r, g, b, a, z): a0..t3, depois b/a/z na pilha
+        // (slots de 64 bits), igual ao codigo original em 0x14ff60.
+        const uint32_t cp = getRegU32(ctx, 4);
+        const uint32_t ztest = static_cast<uint32_t>(static_cast<int16_t>(getRegU32(ctx, 5)));
+        const int32_t x = static_cast<int16_t>(getRegU32(ctx, 6));
+        const int32_t y = static_cast<int16_t>(getRegU32(ctx, 7));
+        const int32_t w = static_cast<int16_t>(getRegU32(ctx, 8));
+        const int32_t h = static_cast<int16_t>(getRegU32(ctx, 9));
+        const uint32_t r = getRegU32(ctx, 10) & 0xFFu;
+        const uint32_t g = getRegU32(ctx, 11) & 0xFFu;
+        const uint32_t b = readStackU32(rdram, ctx, 0) & 0xFFu;
+        const uint32_t a = readStackU32(rdram, ctx, 8) & 0xFFu;
+        const uint64_t z = readStackU32(rdram, ctx, 16);
+
+        GsClearMem clear{};
+        clear.testa = {0x30000ULL, GS_REG_TEST_1};
+        clear.prim = {static_cast<uint64_t>(GS_PRIM_SPRITE), GS_REG_PRIM};
+        clear.rgbaq = {static_cast<uint64_t>(r | (g << 8) | (b << 16) | (a << 24)) | (0x3F800000ULL << 32), GS_REG_RGBAQ};
+        clear.xyz2a = {makeClearXyz(x, y) | (z << 32), GS_REG_XYZ2};
+        clear.xyz2b = {makeClearXyz(x + w, y + h) | (z << 32), GS_REG_XYZ2};
+        clear.testb = {makeTest(ztest), GS_REG_TEST_1};
+
+        uint8_t *ptr = getMemPtr(rdram, cp);
+        if (ptr)
+            std::memcpy(ptr, &clear, sizeof(clear));
+        setReturnS32(ctx, 6);
     }
 
     void sceGsSetDefDBuffDc(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -943,10 +966,11 @@ namespace ps2_stubs
         uint32_t psm = getRegU32(ctx, 5);
         uint32_t w = getRegU32(ctx, 6);
         uint32_t h = getRegU32(ctx, 7);
-        const uint32_t ztest = readStackU32(rdram, ctx, 16);
-        const uint32_t zpsm = readStackU32(rdram, ctx, 20);
-        const uint32_t clear = readStackU32(rdram, ctx, 24);
-        (void)clear;
+        // ABI do EE: ztest/zpsm/clear chegam em t0/t1/t2 (o UN5 chama com clear=1).
+        const GsTrailingArgs3 trailing = decodeGsTrailingArgs3(rdram, ctx);
+        const uint32_t ztest = trailing.arg0;
+        const uint32_t zpsm = trailing.arg1;
+        const uint32_t clear = trailing.arg2;
 
         if (w == 0u)
         {
@@ -983,10 +1007,17 @@ namespace ps2_stubs
         db.disp[0].bgcolor = 0u;
         db.disp[1] = db.disp[0];
 
-        db.giftag0 = {makeGiftagAplusD(14u), 0x0E0E0E0E0E0E0E0EULL};
+        // Como a libgraph: com clear o pacote leva tambem o sprite de limpeza (8 + 6 registros).
+        const bool seedClear = clear != 0u;
+        db.giftag0 = {makeGiftagAplusD(seedClear ? 14u : 8u), 0x0E0E0E0E0E0E0E0EULL};
         seedGsDrawEnv1(db.draw0, drawWidth, drawHeight, 0u, fbw, psm, zbufAddr, zpsm, ztest, false);
         db.giftag1 = db.giftag0;
         seedGsDrawEnv1(db.draw1, drawWidth, drawHeight, 0u, fbw, psm, zbufAddr, zpsm, ztest, false);
+        if (seedClear)
+        {
+            seedGsClearPacket(db.clear0, drawWidth, drawHeight, 0u, ztest, false);
+            seedGsClearPacket(db.clear1, drawWidth, drawHeight, 0u, ztest, false);
+        }
 
         if (!writeGsDBuff(rdram, envAddr, db))
         {

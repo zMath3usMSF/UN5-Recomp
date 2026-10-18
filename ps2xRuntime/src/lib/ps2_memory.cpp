@@ -3,6 +3,7 @@
 #include "runtime/gs/gs_frontend.h"
 #include "ps2_log.h"
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -1306,6 +1307,27 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
             const uint32_t qwc = m_ioRegisters[channelBase + 0x20];
             m_dmaStartCount.fetch_add(1, std::memory_order_relaxed);
 
+            // [UN5 diag] Quem dispara DMA: conta por canal e mostra os primeiros de cada um.
+            {
+                static unsigned long long s_un5Kicks[8] = {};
+                static unsigned long long s_un5KickTotal = 0;
+                uint32_t chIdx = 7u; // 0 VIF0,1 VIF1,2 GIF,3 IPU_FROM,4 IPU_TO,5 SIF0-2,6 SPR
+                switch (channelBase) { case 0x10008000u: chIdx = 0u; break; case 0x10009000u: chIdx = 1u; break; case 0x1000A000u: chIdx = 2u; break; case 0x1000B000u: chIdx = 3u; break; case 0x1000B400u: chIdx = 4u; break; case 0x1000C000u: case 0x1000C400u: case 0x1000C800u: chIdx = 5u; break; case 0x1000D000u: case 0x1000D400u: chIdx = 6u; break; default: break; }
+                const unsigned long long n = ++s_un5Kicks[chIdx];
+                ++s_un5KickTotal;
+                if ((chIdx != 5u && n <= 12) || (n % 2000) == 0)
+                {
+                    std::fprintf(stderr, "[UN5 dma] ch=0x%08x #%llu chcr=0x%08x mode=%u madr=0x%08x qwc=0x%x tadr=0x%08x\n",
+                                 channelBase, n, value, (value >> 2) & 3u, madr, qwc,
+                                 m_ioRegisters[channelBase + 0x30]);
+                }
+                if ((s_un5KickTotal % 3000) == 0)
+                {
+                    std::fprintf(stderr, "[UN5 dma] totais VIF0=%llu VIF1=%llu GIF=%llu IPU_FROM=%llu IPU_TO=%llu SIF=%llu SPR=%llu outro=%llu\n",
+                                 s_un5Kicks[0], s_un5Kicks[1], s_un5Kicks[2], s_un5Kicks[3], s_un5Kicks[4], s_un5Kicks[5], s_un5Kicks[6], s_un5Kicks[7]);
+                }
+            }
+
             if (tryProcessScratchpadDma(channelBase, value))
             {
                 return true;
@@ -1404,6 +1426,9 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
 
                     int tagsProcessed = 0;
                     uint32_t lastTagUpper = (chcr >> 16) & 0xFFFFu;
+                    // MADR no fim da cadeia = fim dos dados da ultima tag (como no hardware).
+                    // O handler DMAC do UN5 (0x108d10) usa MADR-0x10 para achar o pacote da tag END.
+                    uint32_t lastMadr = m_ioRegisters[channelBase + 0x10];
 
                     while (tagsProcessed < kMaxChainTags)
                     {
@@ -1515,12 +1540,16 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
 
                         if (hasPayload)
                             appendData(dataAddr, tagQwc);
+                        if (id <= 7u)
+                            lastMadr = dataAddr + static_cast<uint32_t>(tagQwc) * 16u;
                         if (irq && tieEnabled)
                             endChain = true;
                         if (endChain)
                             break;
                     }
 
+                    m_ioRegisters[channelBase + 0x10] = lastMadr;
+                    m_ioRegisters[channelBase + 0x20] = 0u;
                     m_ioRegisters[channelBase + 0x30] = tagAddr;
                     m_ioRegisters[channelBase + 0x40] = asr0;
                     m_ioRegisters[channelBase + 0x50] = asr1;
@@ -1947,6 +1976,60 @@ void PS2Memory::submitGifPacket(GifPathId pathId, const uint8_t *data, uint32_t 
 {
     if (!data || sizeBytes < 16)
         return;
+
+    // [UN5 diag] De onde vem cada pacote GIF (PATH1=VU1 XGKICK, PATH2=VIF1 DIRECT, PATH3=DMA GIF).
+    {
+        static uint64_t s_total = 0;
+        static uint64_t s_perPath[4] = {};
+        static uint32_t s_dumped[4] = {};
+        const uint32_t pathIdx = static_cast<uint32_t>(pathId) & 3u;
+        ++s_total;
+        ++s_perPath[pathIdx];
+        if ((s_total % 2000u) == 0u)
+        {
+            std::fprintf(stderr, "[UN5 gifsrc] total=%llu path1(VU1)=%llu path2(VIF1)=%llu path3(GIF)=%llu\n",
+                         static_cast<unsigned long long>(s_total),
+                         static_cast<unsigned long long>(s_perPath[1]),
+                         static_cast<unsigned long long>(s_perPath[2]),
+                         static_cast<unsigned long long>(s_perPath[3]));
+        }
+        // Pacote com GIF tag PACKED de varios registradores mas REGS (64 bits altos) = 0:
+        // todos viram escrita em PRIM. Nenhum jogo faz isso de proposito.
+        {
+            uint64_t tlo = 0, thi = 0;
+            std::memcpy(&tlo, data, 8);
+            std::memcpy(&thi, data + 8, 8);
+            const uint32_t tflg = static_cast<uint32_t>((tlo >> 58) & 3u);
+            const uint32_t tnreg = static_cast<uint32_t>((tlo >> 60) & 15u);
+            static uint32_t s_badRegsDumps = 0;
+            if (tflg == 0u && tnreg >= 2u && thi == 0u && s_badRegsDumps < 8u)
+            {
+                ++s_badRegsDumps;
+                std::fprintf(stderr, "[UN5 gifsrc] TAG SEM REGS path%u size=%u:", pathIdx, sizeBytes);
+                for (uint32_t off = 0; off + 16u <= sizeBytes && off < 16u * 10u; off += 16u)
+                {
+                    uint64_t lo = 0, hi = 0;
+                    std::memcpy(&lo, data + off, 8);
+                    std::memcpy(&hi, data + off + 8, 8);
+                    std::fprintf(stderr, " %016llx_%016llx", static_cast<unsigned long long>(hi), static_cast<unsigned long long>(lo));
+                }
+                std::fprintf(stderr, "\n");
+            }
+        }
+        if (false && s_total > 3000u && s_dumped[pathIdx] < 6u)
+        {
+            ++s_dumped[pathIdx];
+            std::fprintf(stderr, "[UN5 gifsrc] amostra path%u size=%u:", pathIdx, sizeBytes);
+            for (uint32_t off = 0; off + 16u <= sizeBytes && off < 16u * 10u; off += 16u)
+            {
+                uint64_t lo = 0, hi = 0;
+                std::memcpy(&lo, data + off, 8);
+                std::memcpy(&hi, data + off + 8, 8);
+                std::fprintf(stderr, " %016llx_%016llx", static_cast<unsigned long long>(hi), static_cast<unsigned long long>(lo));
+            }
+            std::fprintf(stderr, "\n");
+        }
+    }
 
     if (pathId == GifPathId::Path3)
     {

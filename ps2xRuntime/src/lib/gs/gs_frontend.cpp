@@ -638,11 +638,20 @@ bool GS::copyLatchedHostPresentationFrame(std::vector<uint8_t> &outPixels,
     return true;
 }
 
+// [UN5 diag] pacote GIF em processamento e caminho de origem (setado pelo GifArbiter::drain).
+int g_un5CurGifPath = -1;
+static const uint8_t *s_un5CurPkt = nullptr;
+static uint32_t s_un5CurPktSize = 0;
+static uint64_t s_un5PktSeq = 0;
+
 void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
 {
     std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
     if (!data || sizeBytes < 16 || !m_backend)
         return;
+    s_un5CurPkt = data;
+    s_un5CurPktSize = sizeBytes;
+    ++s_un5PktSeq;
 
     if (tryProcessNativeImageUploadPacket(data, sizeBytes))
         return;
@@ -684,6 +693,21 @@ void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
             nreg = 16;
 
         recordGifTagDebugEventUnlocked(sizeBytes, nloop, flg, nreg);
+        {
+            // [UN5 diag] tag PACKED cujos 2 primeiros registradores sao PRIM (lista zerada?)
+            static uint32_t s_un5ZeroRegs = 0;
+            if (flg == GIF_FMT_PACKED && nreg >= 2u && (tagHi & 0xFFu) == 0u && s_un5ZeroRegs < 8u)
+            {
+                ++s_un5ZeroRegs;
+                std::fprintf(stderr, "[UN5 gs] TAG REGS=0 path%d off=%u size=%u:", g_un5CurGifPath, offset - 16u, sizeBytes);
+                const uint32_t from = (offset >= 48u) ? offset - 48u : 0u;
+                for (uint32_t o = from; o + 16u <= sizeBytes && o < from + 16u * 10u; o += 16u)
+                    std::fprintf(stderr, "%s%016llx_%016llx", (o == offset - 16u) ? " >>" : " ",
+                                 static_cast<unsigned long long>(loadLE64(data + o + 8)),
+                                 static_cast<unsigned long long>(loadLE64(data + o)));
+                std::fprintf(stderr, "\n");
+            }
+        }
 
         bool pre = ((tagLo >> 46) & 1) != 0;
         if (pre)
@@ -1528,6 +1552,27 @@ void GS::vertexKick(bool drawing)
 {
     ++m_vtxCount;
     ++m_vtxIndex;
+
+    // [UN5 diag] desenho de POINT: mostra de qual caminho veio e o pacote cru (poucas vezes).
+    if (drawing && m_prim.type == 0 && s_un5CurPkt)
+    {
+        static uint64_t s_lastDumpedSeq = 0;
+        static uint32_t s_dumps = 0;
+        if (s_lastDumpedSeq != s_un5PktSeq && s_dumps < 8u)
+        {
+            s_lastDumpedSeq = s_un5PktSeq;
+            ++s_dumps;
+            std::fprintf(stderr, "[UN5 gs] POINT vindo do path%d pacote#%llu size=%u:", g_un5CurGifPath,
+                         static_cast<unsigned long long>(s_un5PktSeq), s_un5CurPktSize);
+            for (uint32_t off = 0; off + 16u <= s_un5CurPktSize && off < 16u * 12u; off += 16u)
+            {
+                std::fprintf(stderr, " %016llx_%016llx",
+                             static_cast<unsigned long long>(loadLE64(s_un5CurPkt + off + 8)),
+                             static_cast<unsigned long long>(loadLE64(s_un5CurPkt + off)));
+            }
+            std::fprintf(stderr, "\n");
+        }
+    }
 
     PS2_IF_AGRESSIVE_LOGS({
         const uint32_t debugIndex = s_debugGsVertexKickCount.fetch_add(1, std::memory_order_relaxed);

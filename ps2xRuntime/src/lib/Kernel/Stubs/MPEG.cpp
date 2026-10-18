@@ -16,10 +16,38 @@ extern "C"
 }
 #endif
 
+#include <cstdio>
+#include <cstdarg>
 #include <deque>
 #include <memory>
 
 #include "Syscalls/Helpers/State.h"
+#include <atomic>
+
+// Relogio do audio do PSS em microssegundos (escrito pelos overrides do jogo; -1 = sem audio).
+// Com audio tocando, o GetPicture descarta quadros atrasados para o video seguir o som.
+std::atomic<int64_t> g_un5MpegAudioClockUs{-1};
+extern std::atomic<uint32_t> g_ps2VBlankPeriodUs; // EeScheduler.cpp: 16667 (60 Hz) ou 20000 (50 Hz, PAL)
+std::atomic<uint32_t> g_un5MpegSyncDropped{0};
+// UN5 diag: chamadas do GetPicture, esperas pelo som e o ultimo quadro/som vistos.
+std::atomic<uint32_t> g_un5GetPicCalls{0};
+std::atomic<uint32_t> g_un5GetPicAudioWaits{0};
+std::atomic<int64_t> g_un5GetPicFrontMs{0};
+std::atomic<int64_t> g_un5GetPicAudioMs{0};
+std::atomic<uint32_t> g_un5GetPicQueued{0};
+// UN5: diagnostico em arquivo (un5_som.txt). Os overrides do jogo ligam este ponteiro.
+void (*g_un5DiagLog)(const char *line) = nullptr;
+void un5Diag(const char *fmt, ...)
+{
+    if (!g_un5DiagLog)
+        return;
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    g_un5DiagLog(buf);
+}
 
 namespace ps2_stubs
 {
@@ -482,7 +510,7 @@ namespace ps2_stubs
         // NTSC-style fields at ~59.94 Hz to keep MPEG timing yet (29.97 fps).
         constexpr uint64_t kDefaultPictureIntervalQ32 = 2ull * kPictureClockOne;
         constexpr size_t kMpegTimingScanLimit = 4096u;
-        constexpr size_t kMaxDecodedPicturesAhead = 8u;
+        constexpr size_t kMaxDecodedPicturesAhead = 32u; // UN5: com 8 o demux parava antes do audio pre-carregar e o video nunca comecava
 
         struct MpegPlaybackState
         {
@@ -601,8 +629,14 @@ namespace ps2_stubs
 
             const uint64_t extensionNumerator = static_cast<uint64_t>(frameRateExtensionN) + 1u;
             const uint64_t extensionDenominator = static_cast<uint64_t>(frameRateExtensionD) + 1u;
-            const uint64_t denominator = 1001u * frameRateNumerator * extensionNumerator;
-            const uint64_t numerator = (60000u * frameRateDenominator * extensionDenominator) << 32u;
+            uint64_t denominator = 1001u * frameRateNumerator * extensionNumerator;
+            uint64_t numerator = (60000u * frameRateDenominator * extensionDenominator) << 32u;
+            if (g_ps2VBlankPeriodUs.load(std::memory_order_relaxed) == 20000u)
+            {
+                // PAL: 50 vsyncs por segundo (25 fps = 2 vsyncs por quadro).
+                denominator = frameRateNumerator * extensionNumerator;
+                numerator = (50u * frameRateDenominator * extensionDenominator) << 32u;
+            }
             return std::max(kPictureClockOne, (numerator + denominator / 2u) / denominator);
         }
 
@@ -734,7 +768,10 @@ namespace ps2_stubs
         {
             // 90 kHz MPEG clock -> NTSC field clock (60000/1001 Hz):
             // fields = pts * 60000 / (90000 * 1001) = pts * 2 / 3003.
-            constexpr uint64_t kPtsDivisor = 3003u;
+            // UN5 (PAL, 50 Hz): fields = pts * 50 / 90000 = pts * 2 / 3600. Com a conta de NTSC o
+            // alvo do quadro andava 20% mais rapido que os vsyncs reais e, no fim da abertura,
+            // ficava ~16 s no futuro: o GetPicture esperava esse tempo todo (o congelamento).
+            const uint64_t kPtsDivisor = g_ps2VBlankPeriodUs.load(std::memory_order_relaxed) >= 20000u ? 3600u : 3003u;
             const uint64_t whole = delta90k / kPtsDivisor;
             const uint64_t remainder = delta90k % kPtsDivisor;
             const uint64_t wholeQ32 = whole * 2u * kPictureClockOne;
@@ -1585,39 +1622,71 @@ namespace ps2_stubs
                                          const MpegStreamCallbackEvent &event,
                                          const MpegRegisteredCallback &callback)
         {
+            {
+                static uint32_t s_un5CbLogs = 0u;
+                if (s_un5CbLogs < 48u)
+                {
+                    ++s_un5CbLogs;
+                    std::fprintf(stderr, "[UN5 mpegcb] tipo=%u func=0x%x existe=%d dados=0x%x len=%u\n", event.streamType, callback.func,
+                                 (runtime && callback.func) ? (runtime->hasFunction(callback.func) ? 1 : 0) : -1, event.dataAddr, event.len);
+                }
+            }
             if (!rdram || !callerCtx || !runtime || callback.func == 0u || !runtime->hasFunction(callback.func))
             {
                 return;
             }
 
-            const uint32_t cbDataAddr = runtime->guestMalloc(kMpegCallbackDataSize, 16u);
-            if (cbDataAddr == 0u)
-            {
-                return;
-            }
+            // UN5: guestMalloc falhava aqui (voltava 0) e o callback era descartado sem log.
+            // O sceMpegCbDataStr fica na pilha do chamador, como na libmpeg real.
+            const uint32_t cbDataAddr = (getRegU32(callerCtx, 29) - 0x100u) & ~0xFu;
             if (!writeMpegCallbackData(rdram, cbDataAddr, event))
             {
-                runtime->guestFree(cbDataAddr);
+                std::fprintf(stderr, "[UN5 mpegcb] nao conseguiu escrever cbdata em 0x%x\n", cbDataAddr);
                 return;
             }
 
+            // UN5: a libmpeg real chama os callbacks de stream dentro do sceMpegDemuxPssRing, na
+            // thread de quem chamou. Enfileirar como invocacao fazia os callbacks nunca rodarem
+            // (o audio do PSS nunca pre-carregava e o video nao comecava). Agora roda na hora,
+            // numa pilha abaixo da do chamador, repetindo o despacho ate o callback voltar (pc=0).
             R5900Context callbackCtx = *callerCtx;
             SET_GPR_U32(&callbackCtx, 4, event.mpegAddr);
             SET_GPR_U32(&callbackCtx, 5, cbDataAddr);
             SET_GPR_U32(&callbackCtx, 6, callback.data);
             SET_GPR_U32(&callbackCtx, 7, 0u);
-            SET_GPR_U32(&callbackCtx, 29, 0u);
+            SET_GPR_U32(&callbackCtx, 29, (getRegU32(callerCtx, 29) - 0x1000u) & ~0xFu);
             SET_GPR_U32(&callbackCtx, 31, 0u);
             callbackCtx.pc = callback.func;
 
-            GuestInvocation invocation{};
-            invocation.kind = GuestInvocationKind::RpcCallback;
-            invocation.context = callbackCtx;
-            invocation.onComplete = [runtime, cbDataAddr](const R5900Context &, R5900Context &)
+            static uint32_t s_un5DoneLogs = 0u;
+            bool ok = true;
+            uint32_t steps = 0u;
+            try
             {
-                runtime->guestFree(cbDataAddr);
-            };
-            runtime->eeScheduler().queueInvocation(std::move(invocation));
+                while (callbackCtx.pc != 0u && steps < 100000u)
+                {
+                    ++steps;
+                    if (!runtime->hasFunction(callbackCtx.pc))
+                    {
+                        std::fprintf(stderr, "[UN5 mpegcb] pc sem funcao 0x%x (callback 0x%x)\n", callbackCtx.pc, callback.func);
+                        ok = false;
+                        break;
+                    }
+                    PS2Runtime::RecompiledFunction fn = runtime->lookupFunction(callbackCtx.pc);
+                    fn(rdram, &callbackCtx, runtime);
+                }
+            }
+            catch (...)
+            {
+                std::fprintf(stderr, "[UN5 mpegcb] callback 0x%x bloqueou/excecao (pc=0x%x)\n", callback.func, callbackCtx.pc);
+                throw;
+            }
+            if (s_un5DoneLogs < 48u)
+            {
+                ++s_un5DoneLogs;
+                std::fprintf(stderr, "[UN5 mpegcb] terminou func=0x%x ok=%d passos=%u v0=%d\n", callback.func, ok ? 1 : 0, steps,
+                             static_cast<int32_t>(getRegU32(&callbackCtx, 2)));
+            }
         }
 
         void dispatchStreamCallbacks(uint8_t *rdram,
@@ -2161,7 +2230,11 @@ namespace ps2_stubs
 
         const uint32_t mpegAddr = getRegU32(ctx, 4);
         const uint32_t dataAddr = getRegU32(ctx, 5);
-        const uint32_t availableBytes = getRegU32(ctx, 6);
+        // Processa no maximo 64 KB por chamada: depois de uma pausa por backpressure o jogo
+        // passa centenas de KB de uma vez, e os callbacks de audio enchiam o anel de som do
+        // jogo (48 KB) antes do alimentador rodar, perdendo audio. O jogo ja lida com consumo
+        // parcial (desconta o retorno e chama de novo).
+        const uint32_t availableBytes = (std::min)(getRegU32(ctx, 6), 0x10000u);
         const uint32_t ringBaseAddr = getRegU32(ctx, 7);
         const uint32_t ringSize = readAbiArg4(rdram, ctx);
 
@@ -2195,6 +2268,8 @@ namespace ps2_stubs
             traceIdx = g_mpeg_stub_state.demuxRingTraceCount++;
         }
 
+        un5Diag("DEMUX avail=%u consumido=%zu quadros=%zu->%zu %s", availableBytes, consumed, decodedBefore, decodedCount,
+                backpressured ? "CHEIO(32 quadros)" : "");
         if (backpressured)
         {
             if (traceIdx < 32u)
@@ -2292,10 +2367,20 @@ namespace ps2_stubs
         {
             std::unique_lock<std::mutex> lock(g_mpeg_stub_mutex);
             MpegPlaybackState &playback = getPlaybackState(mpegAddr);
+            g_un5GetPicCalls.fetch_add(1u, std::memory_order_relaxed);
+            g_un5GetPicQueued.store(static_cast<uint32_t>(playback.decodedFrames.size()), std::memory_order_relaxed);
+            // Sem sceCdSt (UN5): depois do sequence_end_code nao chega mais nada, entao
+            // esvazia o decodificador em vez de esperar quadros para sempre.
+            const bool noCdStreamSeqEnd = playback.sawSequenceEnd; // UN5 com sceCdSt tambem para antes do EOF
+            if (noCdStreamSeqEnd && playback.decodedFrames.empty() && playback.decoder)
+            {
+                playback.decoder->flush(playback.decodedFrames);
+            }
             if (playback.decodedFrames.empty() &&
                 !g_mpeg_stub_state.currentCdStreamEofSeen &&
                 !playback.streamEnded &&
-                !playback.decoderFailed)
+                !playback.decoderFailed &&
+                !noCdStreamSeqEnd)
             {
                 if (g_mpeg_stub_state.getPictureWaitTraceCount < 32u)
                 {
@@ -2307,6 +2392,8 @@ namespace ps2_stubs
                     });
                     ++g_mpeg_stub_state.getPictureWaitTraceCount;
                 }
+                un5Diag("GETPIC esperando quadros (fila vazia) seqEnd=%d eof=%d fim=%d", playback.sawSequenceEnd ? 1 : 0,
+                        g_mpeg_stub_state.currentCdStreamEofSeen ? 1 : 0, playback.streamEnded ? 1 : 0);
                 lock.unlock();
                 runtime->eeScheduler().waitExternal(
                     EeWaitReason::Mpeg,
@@ -2324,6 +2411,85 @@ namespace ps2_stubs
 
             if (!playback.decodedFrames.empty())
             {
+                // Sincroniza pelo audio: se o proximo quadro ja passou do relogio do som,
+                // o atual esta atrasado e e descartado.
+                static int64_t s_firstPts = -1;
+                static int64_t s_baseUs = std::numeric_limits<int64_t>::min();
+                static uint32_t s_dropped = 0u;
+                bool audioPaced = false;
+                if (playback.picturesServed == 0u)
+                {
+                    s_firstPts = -1;
+                    s_baseUs = std::numeric_limits<int64_t>::min();
+                }
+                if (s_firstPts < 0 && playback.decodedFrames.front().pts90k >= 0)
+                    s_firstPts = playback.decodedFrames.front().pts90k;
+                const int64_t audioUs = g_un5MpegAudioClockUs.load(std::memory_order_acquire);
+                if (audioUs < 0)
+                {
+                    s_baseUs = std::numeric_limits<int64_t>::min();
+                }
+                else if (s_firstPts >= 0 && playback.decodedFrames.front().pts90k >= 0)
+                {
+                    auto videoUs = [](int64_t pts, int64_t first) { return (pts - first) * 1000 / 90; };
+                    if (s_baseUs == std::numeric_limits<int64_t>::min())
+                        s_baseUs = videoUs(playback.decodedFrames.front().pts90k, s_firstPts) - audioUs;
+                    {
+                        // Salto no pts (o quadro da frente fica mais de 1 s a frente ou 2 s atras do
+                        // som): recomeca a conta a partir deste quadro. Visto no fim da abertura: o
+                        // GetPicture esperou 17 s por um quadro e o demux e o som pararam juntos.
+                        const int64_t frontNow = videoUs(playback.decodedFrames.front().pts90k, s_firstPts) - s_baseUs;
+                        if (frontNow > audioUs + 1000000 || frontNow < audioUs - 2000000)
+                        {
+                            std::cerr << "[UN5 sync] salto no pts do video: quadro em " << frontNow / 1000 << " ms, som em "
+                                      << audioUs / 1000 << " ms; recomecando a sincronia" << std::endl;
+                            s_baseUs = videoUs(playback.decodedFrames.front().pts90k, s_firstPts) - audioUs;
+                        }
+                    }
+                    while (playback.decodedFrames.size() > 1u &&
+                           playback.decodedFrames[1].pts90k >= 0 &&
+                           videoUs(playback.decodedFrames[1].pts90k, s_firstPts) - s_baseUs <= audioUs)
+                    {
+                        playback.decodedFrames.pop_front();
+                        playback.picturesServed += 1u;
+                        g_un5MpegSyncDropped.fetch_add(1u, std::memory_order_relaxed);
+                        if (++s_dropped % 30u == 1u)
+                            std::cerr << "[UN5 sync] quadros descartados para seguir o audio: " << s_dropped << std::endl;
+                    }
+                    // Com o som tocando, o som e o unico relogio do video. Antes o quadro ainda
+                    // esperava o vsync calculado pelo pts, que comecava em outra hora: o quadro
+                    // esperava, o som andava, e na volta ele era descartado. Quase nada era mostrado.
+                    audioPaced = true;
+                    const int64_t frontUs = videoUs(playback.decodedFrames.front().pts90k, s_firstPts) - s_baseUs;
+                    // Espera so se o quadro ainda nao vence antes do proximo vsync: ele vai para a tela
+                    // no flip seguinte de qualquer jeito. Com 4 ms o jogo gastava ~2,6 vsyncs por
+                    // quadro de 25 fps (2,4 em 60 Hz), ficava para tras e descartava quadros.
+                    if (frontUs > audioUs + 16000)
+                    {
+                        g_un5GetPicAudioWaits.fetch_add(1u, std::memory_order_relaxed);
+                        g_un5GetPicFrontMs.store(frontUs / 1000, std::memory_order_relaxed);
+                        g_un5GetPicAudioMs.store(audioUs / 1000, std::memory_order_relaxed);
+                        if (frontUs > audioUs + 100000)
+                            un5Diag("GETPIC esperando o som: quadro em %lld ms, som em %lld ms", static_cast<long long>(frontUs / 1000),
+                                    static_cast<long long>(audioUs / 1000));
+                        const uint64_t tickNow = runtime->eeScheduler().currentVSyncTick();
+                        lock.unlock();
+                        runtime->eeScheduler().waitVSync(
+                            tickNow,
+                            -1,
+                            [rdram, runtime](R5900Context &resumeContext)
+                            {
+                                if (static_cast<int32_t>(getRegU32(&resumeContext, 2)) < 0)
+                                {
+                                    return;
+                                }
+                                sceMpegGetPicture(rdram, &resumeContext, runtime);
+                            });
+                    }
+                }
+                // Com o som tocando, um quadro sem pts tambem vai direto (sem esperar pelo relogio de vsync).
+                if (audioUs >= 0)
+                    audioPaced = true;
                 const uint64_t currentTick = runtime->eeScheduler().currentVSyncTick();
                 const uint64_t currentTickQ32 = currentTick << 32u;
                 const MpegDecodedFrame &nextFrame = playback.decodedFrames.front();
@@ -2341,7 +2507,26 @@ namespace ps2_stubs
                     playback.nextPictureTickQ32 = currentTickQ32;
                 }
 
-                if (currentTickQ32 < presentationTargetQ32)
+                if (audioPaced)
+                {
+                    // O som e o relogio: ancora a linha do tempo do pts no quadro de agora, para
+                    // que um quadro mostrado depois sem som nunca espere por um alvo antigo.
+                    presentationTargetQ32 = currentTickQ32;
+                    playback.firstPresentedPts90k = nextFrame.pts90k;
+                    playback.ptsPresentationBaseTickQ32 = currentTickQ32;
+                }
+                else if (presentationTargetQ32 > currentTickQ32 + frameIntervalQ32 * 4u)
+                {
+                    // Alvo longe demais (salto de pts): mostra no proximo vsync.
+                    presentationTargetQ32 = currentTickQ32 + frameIntervalQ32;
+                    if (nextFrame.pts90k >= 0)
+                    {
+                        playback.firstPresentedPts90k = nextFrame.pts90k;
+                        playback.ptsPresentationBaseTickQ32 = presentationTargetQ32;
+                    }
+                }
+
+                if (!audioPaced && currentTickQ32 < presentationTargetQ32)
                 {
                     const uint64_t eligibleTick = (presentationTargetQ32 + kPictureClockOne - 1u) >> 32u;
                     lock.unlock();
@@ -2369,7 +2554,7 @@ namespace ps2_stubs
                 playback.nextPictureTickQ32 = presentationTargetQ32 + frameIntervalQ32;
                 playback.presentationEndTickQ32 = playback.nextPictureTickQ32;
                 haveFrame = true;
-                if (g_mpeg_stub_state.pictureTraceCount < 32u)
+                if (g_mpeg_stub_state.pictureTraceCount < 32u || (frameCount % 60u) == 0u)
                 {
                     PS2_IF_AGRESSIVE_LOGS({
                         std::cerr << "[MPEG:GetPicture:FRAME] mpeg=0x" << std::hex << mpegAddr
@@ -2458,11 +2643,25 @@ namespace ps2_stubs
         // Only the producer/demux EOF is authoritative. A sequence_end_code can
         // be observed while more PSS data is still buffered, and a decoder
         // failure before producer EOF may still recover on a later sequence.
+        //
+        // Jogos que leem o PSS pelo proprio streaming (UN5 usa o CRI/ADX, nunca chama
+        // sceCdStStart) nao tem EOF de produtor: ai o fim do stream (0x1B9) ou o
+        // sequence_end_code (0x1B7) decide, como na libmpeg original.
+        // UN5 tambem usa sceCdSt, mas le exatamente o tamanho do PSS e para antes do EOF
+        // do stream; ai o sequence_end_code decide o fim.
+        const bool noCdStream = g_mpeg_stub_state.cdStreamGeneration == 0u;
         const bool producerEnded =
-            g_mpeg_stub_state.currentCdStreamEofSeen &&
-            playback.cdStreamGeneration == g_mpeg_stub_state.cdStreamGeneration;
+            noCdStream || playback.sawSequenceEnd ||
+            (g_mpeg_stub_state.currentCdStreamEofSeen &&
+             playback.cdStreamGeneration == g_mpeg_stub_state.cdStreamGeneration);
+        const bool sequenceDone = playback.streamEnded || playback.sawSequenceEnd;
+        if (playback.sawSequenceEnd && !playback.streamEnded && playback.decodedFrames.empty() && playback.decoder)
+        {
+            // Tira do decodificador os quadros que ainda estao presos na reordenacao.
+            playback.decoder->flush(playback.decodedFrames);
+        }
         const bool ended = producerEnded &&
-                           (playback.streamEnded || (playback.decoderFailed && playback.sawInput));
+                           (sequenceDone || (playback.decoderFailed && playback.sawInput));
         const uint64_t presentationEnd = playback.presentationEndTickQ32;
         const uint64_t currentTickQ32 = runtime != nullptr
                                             ? (runtime->eeScheduler().currentVSyncTick() << 32u)
@@ -2486,7 +2685,18 @@ namespace ps2_stubs
             ++g_mpeg_stub_state.isEndTraceCount;
         }
 
-        setReturnS32(ctx, (ended && playback.decodedFrames.empty() && presentationComplete) ? 1 : 0);
+        const bool isEnd = ended && playback.decodedFrames.empty() && presentationComplete;
+        static uint32_t s_un5EndLogs = 0u;
+        if ((isEnd || playback.sawSequenceEnd || playback.streamEnded) && (s_un5EndLogs < 12u || (isEnd && s_un5EndLogs < 40u)))
+        {
+            ++s_un5EndLogs;
+            std::cerr << "[UN5 mpeg fim] mpeg=0x" << std::hex << mpegAddr << std::dec
+                      << " isEnd=" << isEnd << " seqEnd=" << playback.sawSequenceEnd
+                      << " streamEnded=" << playback.streamEnded << " frames=" << playback.decodedFrames.size()
+                      << " presentationComplete=" << presentationComplete
+                      << " servidos=" << playback.picturesServed << std::endl;
+        }
+        setReturnS32(ctx, isEnd ? 1 : 0);
     }
 
     void sceMpegIsRefBuffEmpty(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)

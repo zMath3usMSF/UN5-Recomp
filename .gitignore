@@ -23,3 +23,18 @@ android/app/.cxx/
 android/local.properties
 android/.gradle/ 
 .idea/
+
+# UN5: logs, dumps, saves e dados do jogo ficam fora do git
+ps2_log.txt
+un5_*.txt
+un5_*.bin
+un5_*.raw
+ps2_debug_dumps/
+mc0/
+mc1/
+imgui.ini
+*.iso
+*.ISO
+*.elf
+SLES_*
+SLUS_*

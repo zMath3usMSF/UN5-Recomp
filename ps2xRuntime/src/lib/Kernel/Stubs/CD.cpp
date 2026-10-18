@@ -3,6 +3,8 @@
 #include "MPEG.h"
 #include "runtime/ee_scheduler.h"
 
+void un5Diag(const char *fmt, ...); // MPEG.cpp: diagnostico do UN5 em arquivo
+
 namespace ps2_stubs
 {
     namespace
@@ -857,6 +859,9 @@ namespace ps2_stubs
         const uint32_t mode = getRegU32(ctx, 6);
         const uint32_t errorAddress = getRegU32(ctx, 7);
 
+        un5Diag("CDSTREAD pede=%u modo=%u lbn=0x%x fim=0x%x prontos=%u ativo=%d pausa=%d", requestedSectors, mode,
+                g_cdStreamingLbn, g_cdStreamingEndLbn, runtime ? readableCdStreamSectors(runtime) : 0u,
+                g_cdStreamTiming.active ? 1 : 0, g_cdStreamTiming.paused ? 1 : 0);
         CdStReadContinuation state{};
         state.requestedSectors = requestedSectors;
         state.buffer = buffer;

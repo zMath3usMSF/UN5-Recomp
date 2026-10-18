@@ -4,10 +4,33 @@
 #include "ps2_runtime_macros.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
 #include <cassert>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
+
+// UN5: periodo do vsync em microssegundos. 16667 (NTSC, 60 Hz) ate o jogo pedir PAL no SetGsCrt;
+// ai vira 20000 (50 Hz), como no PS2/PCSX2. Com 60 Hz o video PAL de 25 fps caia em 2 ou 3
+// vsyncs por quadro e parecia pular quadros. Forcar: PS2_VSYNC_HZ=50 ou 60.
+std::atomic<uint32_t> g_ps2VBlankPeriodUs{[]
+{
+    const char *e = std::getenv("PS2_VSYNC_HZ");
+    return (e && std::atoi(e) == 50) ? 20000u : 16667u;
+}()};
+
+void ps2SetVideoModePal(bool pal)
+{
+    static const uint32_t forcedHz = []
+    {
+        const char *e = std::getenv("PS2_VSYNC_HZ");
+        return e ? static_cast<uint32_t>(std::atoi(e)) : 0u;
+    }();
+    const uint32_t hz = (forcedHz == 50u || forcedHz == 60u) ? forcedHz : (pal ? 50u : 60u);
+    g_ps2VBlankPeriodUs.store(hz == 50u ? 20000u : 16667u, std::memory_order_relaxed);
+}
 
 namespace
 {
@@ -31,7 +54,6 @@ namespace
     constexpr uint32_t WEF_OR = 0x01u;
     constexpr uint32_t WEF_CLEAR = 0x10u;
     constexpr uint32_t WEF_CLEAR_ALL = 0x20u;
-    constexpr auto kVBlankPeriod = std::chrono::microseconds(16667);
     constexpr auto kVBlankDuration = std::chrono::microseconds(500);
     constexpr uint64_t kAlarmTickMicroseconds = 64u;
     constexpr uint32_t kDebugPublishDispatchInterval = 4096u;
@@ -50,9 +72,28 @@ namespace
         return std::chrono::seconds(wholeSeconds) + std::chrono::nanoseconds(remainingNanoseconds);
     }
 
-    constexpr uint64_t kVBlankPeriodCycles = microsecondsToEeCycles(16667u);
+    std::chrono::microseconds vblankPeriod()
+    {
+        return std::chrono::microseconds(g_ps2VBlankPeriodUs.load(std::memory_order_relaxed));
+    }
+    uint64_t vblankPeriodCycles()
+    {
+        return microsecondsToEeCycles(g_ps2VBlankPeriodUs.load(std::memory_order_relaxed));
+    }
     constexpr uint64_t kVBlankDurationCycles = microsecondsToEeCycles(500u);
     constexpr uint64_t kAlarmTickCycles = microsecondsToEeCycles(kAlarmTickMicroseconds);
+
+    // UN5: proximo VBlankStart (ciclo e hora). Quando o EE fica lento (o GS desenha no host
+    // dentro do kick de DMA, e isso nao conta ciclos), a hora do vsync chega antes dos ciclos e o
+    // jogo inteiro (video, som) roda a ~70% da velocidade. Nesse caso o relogio do EE e adiantado
+    // ate o vsync, como se o EE tivesse esperado por ele. Desligar: PS2_VSYNC_CATCHUP=0.
+    std::atomic<uint64_t> g_un5NextVblankCycle{0};
+    std::atomic<int64_t> g_un5NextVblankHostNs{0};
+    const bool g_un5VsyncCatchup = []
+    {
+        const char *e = std::getenv("PS2_VSYNC_CATCHUP");
+        return !(e && e[0] == '0');
+    }();
 
     template <typename Map>
     int allocatePositiveId(int &nextId, const Map &objects)
@@ -146,8 +187,8 @@ void EeScheduler::reset(uint8_t *rdram, const R5900Context &mainContext)
     main.status = EeThreadStatus::Ready;
     m_threads.emplace(main.id, std::move(main));
     m_readyQueues[0].push_back(kMainThreadId);
-    scheduleEvent(m_eeCycle + kVBlankPeriodCycles,
-                  std::chrono::steady_clock::now() + kVBlankPeriod,
+    scheduleEvent(m_eeCycle + vblankPeriodCycles(),
+                  std::chrono::steady_clock::now() + vblankPeriod(),
                   EeEvent{EeEventType::VBlankStart, 0, 0});
     publishSnapshot();
 }
@@ -376,6 +417,29 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
         return false;
     }
 
+    if (g_un5VsyncCatchup)
+    {
+        const uint64_t vblankCycle = g_un5NextVblankCycle.load(std::memory_order_relaxed);
+        if (vblankCycle > m_eeCycle)
+        {
+            const int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                      std::chrono::steady_clock::now().time_since_epoch())
+                                      .count();
+            if (nowNs >= g_un5NextVblankHostNs.load(std::memory_order_relaxed))
+            {
+                uint64_t remaining = vblankCycle - m_eeCycle;
+                while (remaining > 0u)
+                {
+                    const uint32_t step = static_cast<uint32_t>(std::min<uint64_t>(remaining, 0x7FFFFFFFu));
+                    accountCycles(step);
+                    remaining -= step;
+                }
+                m_checkpointPending.store(true, std::memory_order_release);
+                return true;
+            }
+        }
+    }
+
     const GuestThread *running = currentThread();
     if (running != nullptr && hasReadyAtOrAbovePriority(running->currentPriority))
     {
@@ -490,6 +554,10 @@ int EeScheduler::startThread(int id, uint32_t arg, const R5900Context &caller, b
     }
 
     target->context = R5900Context{};
+    // VF0 e constante (0,0,0,1) no hardware. Com o contexto zerado, threads novas ficavam com
+    // vf0 = 0 e toda matriz feita com VU0 (ex.: matriz de tela da camera) saia zerada.
+    target->context.vu0_vf[0] = _mm_set_ps(1.0f, 0.0f, 0.0f, 0.0f);
+    target->context.vu0_q = 1.0f;
     target->context.pc = target->entry;
     target->arg = arg;
     target->suspendCount = 0;
@@ -1847,11 +1915,17 @@ void EeScheduler::processDueDeadlines()
         {
             if (scheduled.event.type == EeEventType::VBlankStart)
             {
+                // Se o vsync atrasou muito (EE lento), nao tenta recuperar o atraso
+                // disparando vsyncs seguidos: o jogo rodaria acelerado depois.
+                auto hostBase = scheduled.hostDeadline;
+                const auto hostNow = std::chrono::steady_clock::now();
+                if (hostNow > hostBase + 2 * vblankPeriod())
+                    hostBase = hostNow;
                 scheduleEvent(scheduled.deadlineCycle + kVBlankDurationCycles,
-                              scheduled.hostDeadline + kVBlankDuration,
+                              hostBase + kVBlankDuration,
                               EeEvent{EeEventType::VBlankEnd, 0, m_vsyncTick + 1u});
-                scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles,
-                              scheduled.hostDeadline + kVBlankPeriod,
+                scheduleEvent(scheduled.deadlineCycle + vblankPeriodCycles(),
+                              hostBase + vblankPeriod(),
                               EeEvent{EeEventType::VBlankStart, 0, 0});
             }
             processEvent(scheduled.event);
@@ -2062,6 +2136,12 @@ void EeScheduler::scheduleEvent(uint64_t deadlineCycle,
         std::lock_guard lock(m_eventMutex);
         m_deadlines.push_back(ScheduledEvent{deadlineCycle, hostDeadline, event, ++m_eventSequence});
         updateNextDeadline();
+        if (event.type == EeEventType::VBlankStart)
+        {
+            g_un5NextVblankHostNs.store(std::chrono::duration_cast<std::chrono::nanoseconds>(hostDeadline.time_since_epoch()).count(),
+                                        std::memory_order_relaxed);
+            g_un5NextVblankCycle.store(deadlineCycle, std::memory_order_relaxed);
+        }
     }
     m_eventCv.notify_one();
 }

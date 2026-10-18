@@ -245,7 +245,10 @@ namespace ps2_stubs
         void fillPadStatus(uint8_t *data, const PadInputState &state, const PadPortState &portState)
         {
             std::memset(data, 0, 32);
-            data[1] = portState.analogMode ? kPadModeDualShock : kPadModeDigital;
+            // Com o modo de pressao ligado (scePadEnterPressMode) o DualShock 2 responde 0x79.
+            // O UN5 confere isso: se vier 0x73 ele refaz a configuracao do controle para sempre.
+            data[1] = (portState.analogMode && portState.pressureEnabled) ? 0x79u
+                      : (portState.analogMode ? kPadModeDualShock : kPadModeDigital);
             data[2] = static_cast<uint8_t>(state.buttons & 0xFFu);
             data[3] = static_cast<uint8_t>((state.buttons >> 8) & 0xFFu);
             data[4] = state.rx;

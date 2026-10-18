@@ -1,6 +1,7 @@
 #include "iop_memory.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace ps2x::iop::detail
@@ -299,7 +300,9 @@ namespace ps2x::iop::detail
             return address;
         }
 
-        uint32_t candidate = alignUp(m_heapCursor, alignment);
+        // First-fit desde o inicio do heap, para reaproveitar blocos liberados
+        // (antes comecava em m_heapCursor, que so cresce, e o heap acabava).
+        uint32_t candidate = alignUp(HeapBase, alignment);
         for (;;)
         {
             bool overlap = false;
@@ -316,7 +319,17 @@ namespace ps2x::iop::detail
                 break;
         }
         if (candidate > HeapLimit || size > HeapLimit - candidate)
+        {
+            uint32_t used = 0u;
+            for (const auto &block : m_allocations)
+                used += block.size;
+            std::fprintf(stderr, "[IOP heap] FALHOU allocate size=0x%x align=0x%x blocos=%zu usado=0x%x heap=0x%x-0x%x\n",
+                         size, alignment, m_allocations.size(), used, HeapBase, HeapLimit);
+            for (const auto &block : m_allocations)
+                if (block.size >= 0x4000u)
+                    std::fprintf(stderr, "[IOP heap]   bloco 0x%06x size=0x%x\n", block.address, block.size);
             return 0u;
+        }
         m_allocations.push_back({candidate, size});
         markOwned(candidate, size);
         m_heapCursor = std::max(m_heapCursor, candidate + size);
