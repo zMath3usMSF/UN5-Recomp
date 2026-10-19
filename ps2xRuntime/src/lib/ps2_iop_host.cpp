@@ -272,6 +272,12 @@ void PS2IopHostAdapter::audioCorePcm(uint32_t core, const int16_t *frames, size_
     m_runtime.audioBackend().pushCorePcm(core, frames, frameCount);
 }
 
+void PS2IopHostAdapter::audioVoicePcm(const int16_t *frames, size_t frameCount)
+{
+    // Stream 2 of the audio backend: the SPU2 voices, separate from the two core inputs.
+    m_runtime.audioBackend().pushCorePcm(2u, frames, frameCount);
+}
+
 bool PS2IopHostAdapter::audioCoreQueuedFrames(uint32_t core, size_t &frames) const
 {
     return m_runtime.audioBackend().coreQueuedFrames(core, frames);

@@ -40,6 +40,7 @@ namespace ps2x::iop::detail
             "libsd",
             "cdvdman",
             "cdvdfsv",
+            "cdvdstm", // EE-side sceCdSt* is HLE; keep the IRX from MODULES.BIN out
             "dev9",
             "usbd",
             "usbhdfsd",

@@ -3,6 +3,7 @@
 #include "iop_service.h"
 #include "iop_module_manager.h"
 #include "emulator/iop_emulator.h"
+#include "emulator/services/iop_module_loader.h"
 #include "module_factories.h"
 #include "ps2x/iop/ps2_path.h"
 
@@ -147,7 +148,36 @@ namespace ps2x::iop
 
     ModuleLoadResult IopSubsystem::loadModuleBuffer(uint32_t guestAddress, const void *arguments, uint32_t argumentSize)
     {
-        return m_impl->emulator.loadModuleBuffer(guestAddress, arguments, argumentSize);
+        // A buffer carries no path, so name it by the library it exports (UN5's MODULES.BIN is
+        // sio2man, padman, mcman, mcserv, libsd, sdrdrv, modmidi, modhsyn, cdvdstm). Modules
+        // we already provide as HLE stay HLE: the physical libsd would drive SPU2 registers
+        // that are not emulated, and the physical pad/memory card stack would replace ours.
+        std::vector<uint8_t> image;
+        std::string name;
+        if (detail::IopModuleLoader::readElfFromGuest(m_impl->host, guestAddress, image))
+            name = detail::IopModuleLoader::exportLibraryName(image);
+        if (!name.empty())
+        {
+            ModuleLoadResult hle = m_impl->moduleManager.loadHle(name);
+            if (hle.moduleId > 0)
+            {
+                m_impl->rebuildRoutes();
+                m_impl->host.log(LogLevel::Info, "[IOP:HLE] module buffer '" + name + "' kept as HLE");
+                return hle;
+            }
+        }
+        ModuleLoadResult physical = m_impl->emulator.loadModuleBuffer(guestAddress, arguments, argumentSize);
+        if (physical.moduleId > 0 && !name.empty())
+        {
+            m_impl->moduleManager.observePhysicalLoad(physical.moduleId, name);
+            m_impl->rebuildRoutes();
+            m_impl->host.log(LogLevel::Info, "[IOP] module buffer '" + name + "' loaded");
+        }
+        else if (physical.moduleId <= 0)
+        {
+            m_impl->host.log(LogLevel::Warning, "[IOP:load-failed] module buffer '" + name + "'");
+        }
+        return physical;
     }
 
     bool IopSubsystem::stopModule(int32_t moduleId, int32_t *result)

@@ -77,8 +77,9 @@ namespace ps2_vag
 
 namespace
 {
-    // One raylib stream per SPU2 core input. raylib callbacks carry no user pointer,
-    // so the rings are static and each core gets its own callback.
+    // One raylib stream per SPU2 core input, plus index 2 for the mixed SPU2 voices
+    // (libsd HLE: sound effects from HD/BD banks). raylib callbacks carry no user pointer,
+    // so the rings are static and each stream gets its own callback.
     struct CoreInputStream
     {
         static constexpr size_t kCapacity = 48000u * 2u; // 1 s of stereo samples
@@ -92,7 +93,8 @@ namespace
         AudioStream stream{};
 #endif
     };
-    std::array<CoreInputStream, 2> g_coreInput;
+    constexpr uint32_t kCoreInputStreams = 3u;
+    std::array<CoreInputStream, kCoreInputStreams> g_coreInput;
 
     // [audio] diagnostico: falta de amostra no callback, amostras descartadas pelo limite de
     // latencia e, com PS2_AUDIO_DUMP=1, o PCM que entra (audio_core0_in.raw) e o que sai
@@ -111,6 +113,7 @@ namespace
     }
     std::FILE *g_dumpIn = audioDumpFile("audio_core0_in.raw");
     std::FILE *g_dumpOut = audioDumpFile("audio_core0_out.raw");
+    std::FILE *g_dumpVoices = audioDumpFile("audio_voices.raw"); // vozes do SPU2 (efeitos HD/BD)
 
     void coreInputCallback(CoreInputStream &in, void *buffer, unsigned int frames)
     {
@@ -148,6 +151,7 @@ namespace
 
     void coreInputCallback0(void *buffer, unsigned int frames) { coreInputCallback(g_coreInput[0], buffer, frames); }
     void coreInputCallback1(void *buffer, unsigned int frames) { coreInputCallback(g_coreInput[1], buffer, frames); }
+    void coreInputCallback2(void *buffer, unsigned int frames) { coreInputCallback(g_coreInput[2], buffer, frames); }
 
     bool ensureCoreInputStream(uint32_t core)
     {
@@ -155,7 +159,7 @@ namespace
         (void)core;
         return false;
 #else
-        CoreInputStream &in = g_coreInput[core & 1u];
+        CoreInputStream &in = g_coreInput[core % kCoreInputStreams];
         if (in.ready)
             return true;
         if (!IsAudioDeviceReady())
@@ -163,7 +167,8 @@ namespace
         in.stream = LoadAudioStream(48000u, 16u, 2u);
         if (!IsAudioStreamValid(in.stream))
             return false;
-        SetAudioStreamCallback(in.stream, (core & 1u) ? &coreInputCallback1 : &coreInputCallback0);
+        static void (*const kCallbacks[kCoreInputStreams])(void *, unsigned int) = {&coreInputCallback0, &coreInputCallback1, &coreInputCallback2};
+        SetAudioStreamCallback(in.stream, kCallbacks[core % kCoreInputStreams]);
         PlayAudioStream(in.stream);
         in.ready = true;
         return true;
@@ -413,12 +418,14 @@ void PS2AudioBackend::pushCorePcm(uint32_t core, const int16_t *frames, size_t f
 {
     if (!m_audioReady || !frames || !ensureCoreInputStream(core))
         return;
-    CoreInputStream &in = g_coreInput[core & 1u];
+    CoreInputStream &in = g_coreInput[core % kCoreInputStreams];
     std::lock_guard<std::mutex> lock(in.mutex);
     // If the guest runs ahead of the device, cap the latency at ~400 ms.
     constexpr size_t kMaxSamples = 48000u * 2u * 4u / 10u;
     if (g_dumpIn && core == 0u)
         std::fwrite(frames, sizeof(int16_t), frameCount * 2u, g_dumpIn);
+    if (g_dumpVoices && core == 2u)
+        std::fwrite(frames, sizeof(int16_t), frameCount * 2u, g_dumpVoices);
     if (in.count > kMaxSamples)
     {
         const size_t drop = in.count - kMaxSamples;
@@ -443,7 +450,7 @@ bool PS2AudioBackend::coreQueuedFrames(uint32_t core, size_t &frames)
     frames = 0u;
     if (!m_audioReady || !ensureCoreInputStream(core))
         return false;
-    CoreInputStream &in = g_coreInput[core & 1u];
+    CoreInputStream &in = g_coreInput[core % kCoreInputStreams];
     std::lock_guard<std::mutex> lock(in.mutex);
     frames = in.count / 2u;
     static auto s_last = std::chrono::steady_clock::now();

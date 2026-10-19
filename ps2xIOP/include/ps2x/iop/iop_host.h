@@ -103,6 +103,12 @@ namespace ps2x::iop
             (void)frames;
             (void)frameCount;
         }
+        // Mixed output of the SPU2 voices (libsd HLE), interleaved L/R frames, 48 kHz 16-bit.
+        virtual void audioVoicePcm(const int16_t *frames, size_t frameCount)
+        {
+            (void)frames;
+            (void)frameCount;
+        }
         // Frames of core input still waiting to be played by the host (diagnostics);
         // false when the host does not play core input.
         virtual bool audioCoreQueuedFrames(uint32_t core, size_t &frames) const

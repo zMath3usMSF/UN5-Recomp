@@ -1,3 +1,5 @@
+#include <cctype>
+#include <functional>
 #include "iop_module_loader.h"
 
 #include "../core/iop_memory.h"
@@ -322,8 +324,47 @@ namespace ps2x::iop::detail
 
     bool IopModuleLoader::readElfFromGuest(IopHost &host, uint32_t guestAddress, std::vector<uint8_t> &bytes)
     {
+        // sceSifLoadModuleBuffer takes an IOP address: the EE sends the image with SIF DMA first
+        // (UN5 does this for MODULES.BIN: libsd, sdrdrv, modmidi, modhsyn...). Fall back to EE
+        // memory for callers that hand over an EE buffer.
+        if (readElfWith([&](uint32_t address, void *destination, size_t size)
+                        { return host.readIopMemory(address, destination, size); },
+                        guestAddress, bytes))
+            return true;
+        return readElfWith([&](uint32_t address, void *destination, size_t size)
+                           { return host.readGuest(address, destination, size); },
+                           guestAddress, bytes);
+    }
+
+    std::string IopModuleLoader::exportLibraryName(std::span<const uint8_t> image)
+    {
+        // struct { u32 magic; u32 next; u16 version; u16 mode; char name[8]; }
+        for (size_t o = 0; o + 20u <= image.size(); o += 4u)
+        {
+            uint32_t magic = 0u;
+            std::memcpy(&magic, image.data() + o, 4u);
+            if (magic != 0x41C00000u)
+                continue;
+            std::string name;
+            for (size_t i = 0; i < 8u; ++i)
+            {
+                const char c = static_cast<char>(image[o + 12u + i]);
+                if (c == '\0')
+                    break;
+                name.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+            }
+            while (!name.empty() && name.back() == ' ')
+                name.pop_back();
+            if (!name.empty())
+                return name;
+        }
+        return {};
+    }
+
+    bool IopModuleLoader::readElfWith(const std::function<bool(uint32_t, void *, size_t)> &read, uint32_t guestAddress, std::vector<uint8_t> &bytes)
+    {
         Elf32Ehdr header{};
-        if (!host.readGuest(guestAddress, &header, sizeof(header)) || !validElfHeader(header))
+        if (!read(guestAddress, &header, sizeof(header)) || !validElfHeader(header))
             return false;
 
         uint64_t required = sizeof(header);
@@ -334,7 +375,7 @@ namespace ps2x::iop::detail
             return false; // Should we log an error here? TODO check later
 
         bytes.resize(static_cast<size_t>(required));
-        if (!host.readGuest(guestAddress, bytes.data(), bytes.size()))
+        if (!read(guestAddress, bytes.data(), bytes.size()))
             return false;
 
         if (header.shnum != 0u && header.shentsize >= sizeof(Elf32Shdr))
@@ -364,7 +405,7 @@ namespace ps2x::iop::detail
             return false;
 
         bytes.resize(static_cast<size_t>(required));
-        return host.readGuest(guestAddress, bytes.data(), bytes.size());
+        return read(guestAddress, bytes.data(), bytes.size());
     }
 
     IopImageLoadResult IopModuleLoader::load(std::span<const uint8_t> image, IopMemory &memory, uint32_t moduleCursor)
