@@ -565,6 +565,16 @@ class StallSim:
         return stall
 
 
+_SLOW = os.environ.get('VU1_FORCE_SLOW')  # depuracao: "lo-hi" (hex) roda esses pares no interpretador
+
+
+def _force_slow(pc):
+    if not _SLOW:
+        return False
+    a, b = (int(x, 16) for x in _SLOW.split('-'))
+    return a <= pc <= b
+
+
 def emit_pair_body(P, pc, out, ind, next_branch_reads, sim):
     """Corpo de um par sem branch. Retorna False se nao da para compilar (bail)."""
     lo, up = P.pair(pc)
@@ -574,13 +584,19 @@ def emit_pair_body(P, pc, out, ind, next_branch_reads, sim):
         out.append(ind + 'J.cyc += %d;' % stall)
     u = emit_upper(up)
     l = ('', None, False) if f['I'] else emit_lower(lo)
-    if u is None or l is None:
+    if _force_slow(pc) or u is None or l is None:
         out.append(ind + 'syncAll(J); J.vu.jitSlowPair(0x%08Xu, 0x%08Xu, 0x%X, J.workClip);' % (up, lo, pc))
         return True
     out.append(ind + '{')
     body_start = len(out)
     ucode, ucommit, uflag = u
     lcode, viw, delays = l
+    # WAITQ para o par inteiro antes de executar: o upper do mesmo par (MULq/ADDq... no
+    # idioma "mulq / waitq") ja le o Q novo, como no interpretador.
+    waitq_first = (not f['I']) and lcode == 'waitQ(J);'
+    if waitq_first:
+        out.append(ind + lcode)
+        lcode = ''
     if ucode:
         out.append(ind + ucode)
     if f['I']:

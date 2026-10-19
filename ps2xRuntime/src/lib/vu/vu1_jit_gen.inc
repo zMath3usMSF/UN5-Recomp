@@ -7470,8 +7470,8 @@ L_1DC8:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -7480,8 +7480,8 @@ L_1DC8:
     }
 L_1DD0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -8132,8 +8132,8 @@ L_2130:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -8142,8 +8142,8 @@ L_2130:
     }
 L_2138:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -9040,8 +9040,8 @@ L_25B8:
     ++J.cyc;
 L_25C0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 16, u_);
     }
     ++J.cyc;
@@ -9334,8 +9334,8 @@ L_2708:
     ++J.cyc;
 L_2710:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         storeVF<12>(J, 11, u_);
     }
     ++J.cyc;
@@ -9639,8 +9639,8 @@ L_2888:
     ++J.cyc;
 L_2890:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 1, u_);
     }
     ++J.cyc;
@@ -11186,8 +11186,8 @@ L_2FF0:
     ++J.cyc;
 L_2FF8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 10, u_);
     }
     ++J.cyc;
@@ -11582,8 +11582,8 @@ L_31E8:
     ++J.cyc;
 L_31F0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -11878,8 +11878,8 @@ L_3328:
     ++J.cyc;
 L_3330:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -12551,8 +12551,8 @@ L_36A8:
     ++J.cyc;
 L_36B0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
@@ -13281,8 +13281,8 @@ L_3A60:
     ++J.cyc;
 L_3A68:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -13450,8 +13450,8 @@ L_3B28:
     ++J.cyc;
 L_3B30:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -13592,8 +13592,8 @@ L_3BD0:
     ++J.cyc;
 L_3BD8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -13870,8 +13870,8 @@ L_3D38:
     ++J.cyc;
 L_3D40:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
@@ -20914,8 +20914,8 @@ L_1DC8:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -20924,8 +20924,8 @@ L_1DC8:
     }
 L_1DD0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -21576,8 +21576,8 @@ L_2130:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -21586,8 +21586,8 @@ L_2130:
     }
 L_2138:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -22484,8 +22484,8 @@ L_25B8:
     ++J.cyc;
 L_25C0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 16, u_);
     }
     ++J.cyc;
@@ -22778,8 +22778,8 @@ L_2708:
     ++J.cyc;
 L_2710:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         storeVF<12>(J, 11, u_);
     }
     ++J.cyc;
@@ -23083,8 +23083,8 @@ L_2888:
     ++J.cyc;
 L_2890:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 1, u_);
     }
     ++J.cyc;
@@ -24630,8 +24630,8 @@ L_2FF0:
     ++J.cyc;
 L_2FF8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 10, u_);
     }
     ++J.cyc;
@@ -25026,8 +25026,8 @@ L_31E8:
     ++J.cyc;
 L_31F0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -25322,8 +25322,8 @@ L_3328:
     ++J.cyc;
 L_3330:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -25995,8 +25995,8 @@ L_36A8:
     ++J.cyc;
 L_36B0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
@@ -26725,8 +26725,8 @@ L_3A60:
     ++J.cyc;
 L_3A68:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -26894,8 +26894,8 @@ L_3B28:
     ++J.cyc;
 L_3B30:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -27036,8 +27036,8 @@ L_3BD0:
     ++J.cyc;
 L_3BD8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -27314,8 +27314,8 @@ L_3D38:
     ++J.cyc;
 L_3D40:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
@@ -35353,8 +35353,8 @@ L_1DC8:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -35363,8 +35363,8 @@ L_1DC8:
     }
 L_1DD0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -36015,8 +36015,8 @@ L_2130:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -36025,8 +36025,8 @@ L_2130:
     }
 L_2138:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -36923,8 +36923,8 @@ L_25B8:
     ++J.cyc;
 L_25C0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 16, u_);
     }
     ++J.cyc;
@@ -37217,8 +37217,8 @@ L_2708:
     ++J.cyc;
 L_2710:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         storeVF<12>(J, 11, u_);
     }
     ++J.cyc;
@@ -37522,8 +37522,8 @@ L_2888:
     ++J.cyc;
 L_2890:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 1, u_);
     }
     ++J.cyc;
@@ -39069,8 +39069,8 @@ L_2FF0:
     ++J.cyc;
 L_2FF8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 10, u_);
     }
     ++J.cyc;
@@ -39465,8 +39465,8 @@ L_31E8:
     ++J.cyc;
 L_31F0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -39761,8 +39761,8 @@ L_3328:
     ++J.cyc;
 L_3330:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -40434,8 +40434,8 @@ L_36A8:
     ++J.cyc;
 L_36B0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
@@ -41164,8 +41164,8 @@ L_3A60:
     ++J.cyc;
 L_3A68:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -41333,8 +41333,8 @@ L_3B28:
     ++J.cyc;
 L_3B30:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -41475,8 +41475,8 @@ L_3BD0:
     ++J.cyc;
 L_3BD8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -41753,8 +41753,8 @@ L_3D38:
     ++J.cyc;
 L_3D40:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
@@ -49766,8 +49766,8 @@ L_1DC8:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -49776,8 +49776,8 @@ L_1DC8:
     }
 L_1DD0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -50428,8 +50428,8 @@ L_2130:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -50438,8 +50438,8 @@ L_2130:
     }
 L_2138:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -51336,8 +51336,8 @@ L_25B8:
     ++J.cyc;
 L_25C0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 16, u_);
     }
     ++J.cyc;
@@ -51630,8 +51630,8 @@ L_2708:
     ++J.cyc;
 L_2710:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         storeVF<12>(J, 11, u_);
     }
     ++J.cyc;
@@ -51935,8 +51935,8 @@ L_2888:
     ++J.cyc;
 L_2890:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 1, u_);
     }
     ++J.cyc;
@@ -53482,8 +53482,8 @@ L_2FF0:
     ++J.cyc;
 L_2FF8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 10, u_);
     }
     ++J.cyc;
@@ -53878,8 +53878,8 @@ L_31E8:
     ++J.cyc;
 L_31F0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -54174,8 +54174,8 @@ L_3328:
     ++J.cyc;
 L_3330:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -54847,8 +54847,8 @@ L_36A8:
     ++J.cyc;
 L_36B0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
@@ -55577,8 +55577,8 @@ L_3A60:
     ++J.cyc;
 L_3A68:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -55746,8 +55746,8 @@ L_3B28:
     ++J.cyc;
 L_3B30:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -55888,8 +55888,8 @@ L_3BD0:
     ++J.cyc;
 L_3BD8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -56166,8 +56166,8 @@ L_3D38:
     ++J.cyc;
 L_3D40:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
@@ -64180,8 +64180,8 @@ L_1DC8:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -64190,8 +64190,8 @@ L_1DC8:
     }
 L_1DD0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -64842,8 +64842,8 @@ L_2130:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -64852,8 +64852,8 @@ L_2130:
     }
 L_2138:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -65750,8 +65750,8 @@ L_25B8:
     ++J.cyc;
 L_25C0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 16, u_);
     }
     ++J.cyc;
@@ -66044,8 +66044,8 @@ L_2708:
     ++J.cyc;
 L_2710:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         storeVF<12>(J, 11, u_);
     }
     ++J.cyc;
@@ -66349,8 +66349,8 @@ L_2888:
     ++J.cyc;
 L_2890:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 1, u_);
     }
     ++J.cyc;
@@ -67896,8 +67896,8 @@ L_2FF0:
     ++J.cyc;
 L_2FF8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 10, u_);
     }
     ++J.cyc;
@@ -68292,8 +68292,8 @@ L_31E8:
     ++J.cyc;
 L_31F0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -68588,8 +68588,8 @@ L_3328:
     ++J.cyc;
 L_3330:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -69261,8 +69261,8 @@ L_36A8:
     ++J.cyc;
 L_36B0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
@@ -69991,8 +69991,8 @@ L_3A60:
     ++J.cyc;
 L_3A68:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -70160,8 +70160,8 @@ L_3B28:
     ++J.cyc;
 L_3B30:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -70302,8 +70302,8 @@ L_3BD0:
     ++J.cyc;
 L_3BD8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -70580,8 +70580,8 @@ L_3D38:
     ++J.cyc;
 L_3D40:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
@@ -77647,8 +77647,8 @@ L_1DC8:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -77657,8 +77657,8 @@ L_1DC8:
     }
 L_1DD0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -78309,8 +78309,8 @@ L_2130:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -78319,8 +78319,8 @@ L_2130:
     }
 L_2138:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -79217,8 +79217,8 @@ L_25B8:
     ++J.cyc;
 L_25C0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 16, u_);
     }
     ++J.cyc;
@@ -79511,8 +79511,8 @@ L_2708:
     ++J.cyc;
 L_2710:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         storeVF<12>(J, 11, u_);
     }
     ++J.cyc;
@@ -79816,8 +79816,8 @@ L_2888:
     ++J.cyc;
 L_2890:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 1, u_);
     }
     ++J.cyc;
@@ -81363,8 +81363,8 @@ L_2FF0:
     ++J.cyc;
 L_2FF8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 10, u_);
     }
     ++J.cyc;
@@ -81759,8 +81759,8 @@ L_31E8:
     ++J.cyc;
 L_31F0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -82055,8 +82055,8 @@ L_3328:
     ++J.cyc;
 L_3330:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -82728,8 +82728,8 @@ L_36A8:
     ++J.cyc;
 L_36B0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
@@ -83458,8 +83458,8 @@ L_3A60:
     ++J.cyc;
 L_3A68:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -83627,8 +83627,8 @@ L_3B28:
     ++J.cyc;
 L_3B30:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -83769,8 +83769,8 @@ L_3BD0:
     ++J.cyc;
 L_3BD8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -84047,8 +84047,8 @@ L_3D38:
     ++J.cyc;
 L_3D40:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
@@ -86819,8 +86819,8 @@ L_00D0:
     ++J.cyc;
 L_00D8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,10), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,10), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 9, u_);
     }
     ++J.cyc;
@@ -92097,8 +92097,8 @@ L_1DC8:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -92107,8 +92107,8 @@ L_1DC8:
     }
 L_1DD0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -92759,8 +92759,8 @@ L_2130:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -92769,8 +92769,8 @@ L_2130:
     }
 L_2138:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -93667,8 +93667,8 @@ L_25B8:
     ++J.cyc;
 L_25C0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 16, u_);
     }
     ++J.cyc;
@@ -93961,8 +93961,8 @@ L_2708:
     ++J.cyc;
 L_2710:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         storeVF<12>(J, 11, u_);
     }
     ++J.cyc;
@@ -94266,8 +94266,8 @@ L_2888:
     ++J.cyc;
 L_2890:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 1, u_);
     }
     ++J.cyc;
@@ -95813,8 +95813,8 @@ L_2FF0:
     ++J.cyc;
 L_2FF8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 10, u_);
     }
     ++J.cyc;
@@ -96209,8 +96209,8 @@ L_31E8:
     ++J.cyc;
 L_31F0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -96505,8 +96505,8 @@ L_3328:
     ++J.cyc;
 L_3330:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -97178,8 +97178,8 @@ L_36A8:
     ++J.cyc;
 L_36B0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
@@ -97908,8 +97908,8 @@ L_3A60:
     ++J.cyc;
 L_3A68:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -98077,8 +98077,8 @@ L_3B28:
     ++J.cyc;
 L_3B30:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -98219,8 +98219,8 @@ L_3BD0:
     ++J.cyc;
 L_3BD8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -98497,8 +98497,8 @@ L_3D38:
     ++J.cyc;
 L_3D40:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
@@ -106475,8 +106475,8 @@ L_1DC8:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -106485,8 +106485,8 @@ L_1DC8:
     }
 L_1DD0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -107137,8 +107137,8 @@ L_2130:
         const bool taken_ = (int16_t)rb(J,0) == (int16_t)rb(J,1);
         ++J.cyc; J.bkReg = -1;
         {
-            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             waitQ(J);
+            resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
             storeVF<14>(J, 15, u_);
         }
         ++J.cyc;
@@ -107147,8 +107147,8 @@ L_2130:
     }
 L_2138:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,15), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 15, u_);
     }
     ++J.cyc;
@@ -108045,8 +108045,8 @@ L_25B8:
     ++J.cyc;
 L_25C0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 16, u_);
     }
     ++J.cyc;
@@ -108339,8 +108339,8 @@ L_2708:
     ++J.cyc;
 L_2710:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,14), bc<0>(V(J,8)));
         storeVF<12>(J, 11, u_);
     }
     ++J.cyc;
@@ -108644,8 +108644,8 @@ L_2888:
     ++J.cyc;
 L_2890:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 1, u_);
     }
     ++J.cyc;
@@ -110191,8 +110191,8 @@ L_2FF0:
     ++J.cyc;
 L_2FF8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 10, u_);
     }
     ++J.cyc;
@@ -110587,8 +110587,8 @@ L_31E8:
     ++J.cyc;
 L_31F0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -110883,8 +110883,8 @@ L_3328:
     ++J.cyc;
 L_3330:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,28), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -111556,8 +111556,8 @@ L_36A8:
     ++J.cyc;
 L_36B0:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
@@ -112286,8 +112286,8 @@ L_3A60:
     ++J.cyc;
 L_3A68:
     {
-        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         waitQ(J);
+        const __m128 u_ = _mm_mul_ps(V(J,26), bc<0>(V(J,17)));
         storeVF<12>(J, 23, u_);
         pushMac(J, macOf<12>(u_));
     }
@@ -112455,8 +112455,8 @@ L_3B28:
     ++J.cyc;
 L_3B30:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -112597,8 +112597,8 @@ L_3BD0:
     ++J.cyc;
 L_3BD8:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,25), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 26, u_);
     }
     ++J.cyc;
@@ -112875,8 +112875,8 @@ L_3D38:
     ++J.cyc;
 L_3D40:
     {
-        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         waitQ(J);
+        resolveQ(J); const __m128 u_ = _mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q));
         storeVF<14>(J, 24, u_);
     }
     ++J.cyc;
