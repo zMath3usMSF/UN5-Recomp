@@ -2,6 +2,10 @@
 #include "runtime/ps2_memory.h"
 #include "ps2_host_backend.h"
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <array>
 #include <cstring>
 #include <vector>
@@ -90,6 +94,24 @@ namespace
     };
     std::array<CoreInputStream, 2> g_coreInput;
 
+    // [audio] diagnostico: falta de amostra no callback, amostras descartadas pelo limite de
+    // latencia e, com PS2_AUDIO_DUMP=1, o PCM que entra (audio_core0_in.raw) e o que sai
+    // para o dispositivo (audio_core0_out.raw), 48 kHz estereo s16.
+    std::atomic<uint64_t> g_audioUnderruns{0}, g_audioUnderrunSamples{0}, g_audioLatencyDrops{0};
+    std::FILE *audioDumpFile(const char *name)
+    {
+        static const bool s_on = []
+        {
+            const char *e = std::getenv("PS2_AUDIO_DUMP");
+            return e && e[0] == '1';
+        }();
+        if (!s_on)
+            return nullptr;
+        return std::fopen(name, "wb");
+    }
+    std::FILE *g_dumpIn = audioDumpFile("audio_core0_in.raw");
+    std::FILE *g_dumpOut = audioDumpFile("audio_core0_out.raw");
+
     void coreInputCallback(CoreInputStream &in, void *buffer, unsigned int frames)
     {
         // The guest produces at its own pace (48 kHz of IOP time). Keep ~60 ms in
@@ -105,7 +127,12 @@ namespace
                 in.buffering = false;
             got = in.buffering ? 0u : (std::min)(want, in.count);
             if (!in.buffering && got < want)
+            {
                 in.buffering = true;
+                ++g_audioUnderruns;
+            }
+            if (got < want && in.ready)
+                g_audioUnderrunSamples += want - got;
             for (size_t i = 0; i < got; ++i)
             {
                 out[i] = in.ring[in.readPos];
@@ -115,6 +142,8 @@ namespace
         }
         for (size_t i = got; i < want; ++i)
             out[i] = 0;
+        if (g_dumpOut && &in == &g_coreInput[0])
+            std::fwrite(out, sizeof(int16_t), want, g_dumpOut);
     }
 
     void coreInputCallback0(void *buffer, unsigned int frames) { coreInputCallback(g_coreInput[0], buffer, frames); }
@@ -388,9 +417,12 @@ void PS2AudioBackend::pushCorePcm(uint32_t core, const int16_t *frames, size_t f
     std::lock_guard<std::mutex> lock(in.mutex);
     // If the guest runs ahead of the device, cap the latency at ~250 ms.
     constexpr size_t kMaxSamples = 48000u * 2u / 4u;
+    if (g_dumpIn && core == 0u)
+        std::fwrite(frames, sizeof(int16_t), frameCount * 2u, g_dumpIn);
     if (in.count > kMaxSamples)
     {
         const size_t drop = in.count - kMaxSamples;
+        g_audioLatencyDrops += drop;
         in.readPos = (in.readPos + drop) % CoreInputStream::kCapacity;
         in.count -= drop;
     }
@@ -414,6 +446,16 @@ bool PS2AudioBackend::coreQueuedFrames(uint32_t core, size_t &frames)
     CoreInputStream &in = g_coreInput[core & 1u];
     std::lock_guard<std::mutex> lock(in.mutex);
     frames = in.count / 2u;
+    static auto s_last = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    if (core == 0u && now - s_last >= std::chrono::seconds(5))
+    {
+        s_last = now;
+        std::fprintf(stderr, "[audio] core0: fila=%zu quadros, faltas=%llu (%llu amostras de silencio), descartadas por latencia=%llu\n",
+                     frames, static_cast<unsigned long long>(g_audioUnderruns.exchange(0)),
+                     static_cast<unsigned long long>(g_audioUnderrunSamples.exchange(0)),
+                     static_cast<unsigned long long>(g_audioLatencyDrops.exchange(0)));
+    }
     return true;
 }
 

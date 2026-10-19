@@ -65,6 +65,7 @@ namespace ps2x::iop::detail
         std::array<Handler, 2> m_transHandler{};
         std::array<bool, 2> m_voiceTransPending{};
         std::array<uint32_t, 2> m_blocksPlayed{};
+        std::array<uint32_t, 2> m_skippedBlocks{};
         std::array<int, 2> m_peak{};
         std::array<size_t, 2> m_minQueued{SIZE_MAX, SIZE_MAX};
         std::unordered_map<uint32_t, uint32_t> m_params;

@@ -244,8 +244,9 @@ namespace ps2x::iop::detail
         if ((++m_blocksPlayed[core] % 1875u) == 0u)
         {
             char text[160];
-            std::snprintf(text, sizeof(text), "[libsd] core %u input: %u blocks, peak %d, host queue min %u frames",
-                          core, m_blocksPlayed[core], m_peak[core], static_cast<unsigned>(m_minQueued[core]));
+            std::snprintf(text, sizeof(text), "[libsd] core %u input: %u blocks, peak %d, host queue min %u frames, blocos pulados %u",
+                          core, m_blocksPlayed[core], m_peak[core], static_cast<unsigned>(m_minQueued[core]), m_skippedBlocks[core]);
+            m_skippedBlocks[core] = 0u;
             m_host.log(LogLevel::Info, text);
             m_peak[core] = 0;
             m_minQueued[core] = SIZE_MAX;
@@ -296,8 +297,10 @@ namespace ps2x::iop::detail
                 if (currentCycle < block.nextCycle)
                     break;
                 const uint64_t catchUp = kCyclesPerBlock * kMaxBlocksPerService;
-                block.nextCycle = std::max(block.nextCycle + kCyclesPerBlock,
-                                           currentCycle > catchUp ? currentCycle - catchUp : 0u);
+                const uint64_t floorCycle = currentCycle > catchUp ? currentCycle - catchUp : 0u;
+                if (block.nextCycle + kCyclesPerBlock < floorCycle)
+                    m_skippedBlocks[core] += static_cast<uint32_t>((floorCycle - block.nextCycle) / kCyclesPerBlock);
+                block.nextCycle = std::max(block.nextCycle + kCyclesPerBlock, floorCycle);
                 size_t queued = 0u;
                 if (m_host.audioCoreQueuedFrames(core, queued))
                     m_minQueued[core] = std::min(m_minQueued[core], queued);

@@ -1023,8 +1023,26 @@ namespace
         int endianBias = 0; // blocos seguidos que pareceram deslocados 1 byte (ver un5PssAudioPush)
         bool streamReady = false;
         AudioStream stream{};
+        // Taxa do PCM do PSS (SShd do primeiro pacote de audio do video). O stream do host e
+        // sempre 48 kHz: com 44,1 kHz (NARUTO10.PSS) o PCM e reamostrado ao entrar no anel.
+        std::atomic<uint32_t> sourceRate{48000u};
+        double resamplePhase = 0.0; // posicao entre a amostra anterior e a atual (0..1)
+        int16_t resamplePrevL = 0;
+        int16_t resamplePrevR = 0;
+        bool resampleHasPrev = false;
     };
     Un5PssAudio g_pssAudio;
+
+    // PS2_AUDIO_DUMP=1: grava a saida do stream do PSS (audio_pss_out.raw, 48 kHz estereo s16).
+    std::FILE *un5PssOutDump()
+    {
+        static std::FILE *f = []() -> std::FILE *
+        {
+            const char *e = std::getenv("PS2_AUDIO_DUMP");
+            return (e && e[0] == '1') ? std::fopen("audio_pss_out.raw", "wb") : nullptr;
+        }();
+        return f;
+    }
 
     void un5PssAudioCallback(void *buffer, unsigned int frames)
     {
@@ -1065,6 +1083,8 @@ namespace
         }
         for (size_t i = got; i < want; ++i)
             out[i] = 0;
+        if (std::FILE *dump = un5PssOutDump())
+            std::fwrite(out, sizeof(int16_t), want, dump);
         if (!started)
             return;
         if (g_pssAudio.playing.load(std::memory_order_acquire))
@@ -1204,12 +1224,8 @@ namespace
                 }
             }
             const bool bigEndian = false;
-            for (uint32_t k = 0; k < 256u; ++k)
+            auto pushFrame = [&](int16_t l, int16_t r)
             {
-                const int16_t l = bigEndian ? static_cast<int16_t>((blk[k * 2u] << 8) | blk[k * 2u + 1u])
-                                            : static_cast<int16_t>(blk[k * 2u] | (blk[k * 2u + 1u] << 8));
-                const int16_t r = bigEndian ? static_cast<int16_t>((blk[512u + k * 2u] << 8) | blk[512u + k * 2u + 1u])
-                                            : static_cast<int16_t>(blk[512u + k * 2u] | (blk[512u + k * 2u + 1u] << 8));
                 if (g_pssAudio.count + 2u > cap) // cheio: descarta o mais velho
                 {
                     g_pssAudio.readPos = (g_pssAudio.readPos + 2u) % cap;
@@ -1219,6 +1235,38 @@ namespace
                 g_pssAudio.ring[w] = l;
                 g_pssAudio.ring[(w + 1u) % cap] = r;
                 g_pssAudio.count += 2u;
+            };
+            const uint32_t srcRate = g_pssAudio.sourceRate.load(std::memory_order_relaxed);
+            const double step = static_cast<double>(srcRate) / 48000.0;
+            for (uint32_t k = 0; k < 256u; ++k)
+            {
+                const int16_t l = bigEndian ? static_cast<int16_t>((blk[k * 2u] << 8) | blk[k * 2u + 1u])
+                                            : static_cast<int16_t>(blk[k * 2u] | (blk[k * 2u + 1u] << 8));
+                const int16_t r = bigEndian ? static_cast<int16_t>((blk[512u + k * 2u] << 8) | blk[512u + k * 2u + 1u])
+                                            : static_cast<int16_t>(blk[512u + k * 2u] | (blk[512u + k * 2u + 1u] << 8));
+                if (srcRate == 48000u)
+                {
+                    pushFrame(l, r);
+                    continue;
+                }
+                // Interpolacao linear entre a amostra anterior e esta, a 48 kHz.
+                if (!g_pssAudio.resampleHasPrev)
+                {
+                    g_pssAudio.resamplePrevL = l;
+                    g_pssAudio.resamplePrevR = r;
+                    g_pssAudio.resampleHasPrev = true;
+                    g_pssAudio.resamplePhase = 0.0;
+                }
+                while (g_pssAudio.resamplePhase < 1.0)
+                {
+                    const double t = g_pssAudio.resamplePhase;
+                    pushFrame(static_cast<int16_t>(std::lround(g_pssAudio.resamplePrevL + (l - g_pssAudio.resamplePrevL) * t)),
+                              static_cast<int16_t>(std::lround(g_pssAudio.resamplePrevR + (r - g_pssAudio.resamplePrevR) * t)));
+                    g_pssAudio.resamplePhase += step;
+                }
+                g_pssAudio.resamplePhase -= 1.0;
+                g_pssAudio.resamplePrevL = l;
+                g_pssAudio.resamplePrevR = r;
             }
             done += 1024u;
         }
@@ -1235,6 +1283,8 @@ namespace
         g_pssAudio.prerolled = false;
         g_pssAudio.rebuffering = false;
         g_pssAudio.endianBias = 0;
+        g_pssAudio.resamplePhase = 0.0;
+        g_pssAudio.resampleHasPrev = false;
         g_un5AudioRetry.clear();
     }
 
@@ -1757,6 +1807,25 @@ namespace
         const uint32_t len = cbData ? rdU32(rdram, cbData + 0xCu) : 0u;
         const uint32_t dataAddr = cbData ? rdU32(rdram, cbData + 8u) : 0u;
         const bool usable = obj != 0u && ringBase != 0u && len > 4u && len < 0x10000u;
+        if (usable && len >= 28u)
+        {
+            // Primeiro pacote do video: 4 bytes de cabecalho + "SShd" tamanho tipo taxa canais.
+            uint8_t head[28];
+            un5RingRead(rdram, dataAddr, ringBase, rdU32(rdram, ringBase + 0x60008u), head, sizeof(head));
+            if (std::memcmp(head + 4, "SShd", 4) == 0)
+            {
+                uint32_t rate = 0u, channels = 0u;
+                std::memcpy(&rate, head + 16, 4);
+                std::memcpy(&channels, head + 20, 4);
+                if (rate >= 8000u && rate <= 96000u)
+                {
+                    g_pssAudio.sourceRate.store(rate, std::memory_order_relaxed);
+                    std::fprintf(stderr, "[UN5 som] audio do PSS: %u Hz, %u canais%s\n", rate, channels,
+                                 rate != 48000u ? " (reamostrado para 48 kHz)" : "");
+                    un5SomTxt("SSHD taxa=%u canais=%u", rate, channels);
+                }
+            }
+        }
         auto keepPacket = [&]()
         {
             std::vector<uint8_t> raw(len);
