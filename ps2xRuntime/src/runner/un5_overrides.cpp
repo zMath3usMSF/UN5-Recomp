@@ -1669,6 +1669,33 @@ namespace
 
     PS2Runtime::RecompiledFunction g_origMovAudioReady = nullptr;
     PS2Runtime::RecompiledFunction g_origMovAudioCb = nullptr;
+
+    // ADXB_EndDecode (0x127108)(adxb): o anel de PCM do ADX (24 kHz) e [L: n][extra L][R: n][extra R],
+    // R em buf+offR (offR = n + 96). Quem le o anel para mandar ao IOP le alem do fim do canal R
+    // (as 96 amostras da area extra) em vez de voltar ao inicio; a area extra so e atualizada
+    // quando o decodificador transborda (ADXB_CopyExtraBufSte), o que no UN5 quase nunca acontece
+    // (ele para exatamente no fim). Ficava congelada com um pedaco antigo, e a cada 8192 amostras
+    // (341 ms) o canal direito tocava ~4 ms velhos: as pipocadas da tela de titulo.
+    // Depois de cada decodificacao, o inicio de cada canal e espelhado na area extra dele.
+    PS2Runtime::RecompiledFunction g_origAdxEndDecode = nullptr;
+    void un5AdxEndDecode(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t obj = getRegU32(ctx, 4);
+        g_origAdxEndDecode(rdram, ctx, runtime);
+        if (obj == 0u || obj + 0x60u >= PS2_RAM_SIZE)
+            return;
+        const uint32_t buf = rdU32(rdram, obj + 0x5Cu); // 0x14(adxb+0x48): anel de PCM
+        const uint32_t n = rdU32(rdram, obj + 0x40u);    // amostras por canal
+        const uint32_t offR = rdU32(rdram, obj + 0x44u); // inicio do canal R
+        if (buf == 0u || n == 0u || n > 0x10000u || offR < n || offR - n > 0x400u)
+            return;
+        const uint32_t extra = offR - n;
+        if (static_cast<uint64_t>(buf) + 2ull * (static_cast<uint64_t>(offR) + n + extra) > PS2_RAM_SIZE)
+            return;
+        uint8_t *base = rdram + buf;
+        std::memmove(base + 2u * n, base, 2u * extra);                         // extra L <- inicio L
+        std::memmove(base + 2u * (offR + n), base + 2u * offR, 2u * extra);    // extra R <- inicio R
+    }
     uint32_t g_movAudioCbCalls = 0u;
     uint32_t g_movAudioReadyLogs = 0u;
 
@@ -1946,6 +1973,9 @@ namespace
         runtime.replaceFunction(0x00104430u, &loggedMovAudioReady);
         g_origMovAudioCb = runtime.lookupFunction(0x001046A0u);
         runtime.replaceFunction(0x001046A0u, &loggedMovAudioCb);
+        g_origAdxEndDecode = runtime.lookupFunction(0x00127108u);
+        if (g_origAdxEndDecode)
+            runtime.replaceFunction(0x00127108u, &un5AdxEndDecode);
         g_origMovYield = runtime.lookupFunction(0x001007D0u);
         if (g_origMovYield)
             runtime.replaceFunction(0x001007D0u, &un5MovYield);

@@ -114,10 +114,10 @@ namespace
 
     void coreInputCallback(CoreInputStream &in, void *buffer, unsigned int frames)
     {
-        // The guest produces at its own pace (48 kHz of IOP time). Keep ~60 ms in
-        // hand: start, and restart after running dry, only once that much is queued,
-        // instead of playing scattered fragments with gaps between them.
-        constexpr size_t kStartSamples = 48000u * 2u * 6u / 100u;
+        // The guest produces at its own pace (48 kHz of IOP time), in bursts when a heavy
+        // frame holds the EE: keep ~150 ms in hand (60 ms ran dry in the UN5 3D intro and
+        // played gaps). Start, and restart after running dry, only once that much is queued.
+        constexpr size_t kStartSamples = 48000u * 2u * 15u / 100u;
         int16_t *out = static_cast<int16_t *>(buffer);
         const size_t want = static_cast<size_t>(frames) * 2u;
         size_t got = 0u;
@@ -415,8 +415,8 @@ void PS2AudioBackend::pushCorePcm(uint32_t core, const int16_t *frames, size_t f
         return;
     CoreInputStream &in = g_coreInput[core & 1u];
     std::lock_guard<std::mutex> lock(in.mutex);
-    // If the guest runs ahead of the device, cap the latency at ~250 ms.
-    constexpr size_t kMaxSamples = 48000u * 2u / 4u;
+    // If the guest runs ahead of the device, cap the latency at ~400 ms.
+    constexpr size_t kMaxSamples = 48000u * 2u * 4u / 10u;
     if (g_dumpIn && core == 0u)
         std::fwrite(frames, sizeof(int16_t), frameCount * 2u, g_dumpIn);
     if (in.count > kMaxSamples)
