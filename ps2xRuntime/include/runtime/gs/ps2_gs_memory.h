@@ -235,7 +235,10 @@ namespace GSMem
 
 		using BlockLookupTableT = LookupTable<u8, BlockExtent().x, BlockExtent().y>;
 		using ColumnLookupTableT = LookupTable<u16, ColumnExtent().x, ColumnExtent().y>;
-		using PageLookupTableT = std::array<LookupTable<u16, PageExtent().x, PageExtent().y>, BlocksPerPage()>;
+		// Offset of each pixel inside a page for block 0. The address is linear in the starting
+		// block ((block + BlockId) * PixelsPerBlock + ColumnId), so one page is enough: the old
+		// 32-page table (128 KB to 1 MB per format) missed the CPU cache on almost every pixel.
+		using PageLookupTableT = LookupTable<u16, PageExtent().x, PageExtent().y>;
 
 		// calculates the column offset
 		static constexpr usz ColumnId(const ColumnLookupTableT& table, u32 x, u32 y);
@@ -413,14 +416,12 @@ namespace GSMem
 		constexpr auto pixels_per_block = PixelsPerBlock();
 		constexpr auto blocks_per_page = BlocksPerPage();
 
-		for (usz block = 0; block < blocks_per_page; ++block)
+		(void)blocks_per_page;
+		for (usz y = 0; y < page_extent.y; ++y)
 		{
-			for (usz y = 0; y < page_extent.y; ++y)
+			for (usz x = 0; x < page_extent.x; ++x)
 			{
-				for (usz x = 0; x < page_extent.x; ++x)
-				{
-					table[block][y][x] = ((block + BlockId(block_table, x, y)) * PixelsPerBlock()) + ColumnId(column_table, x, y);
-				}
+				table[y][x] = static_cast<u16>((BlockId(block_table, x, y) * pixels_per_block) + ColumnId(column_table, x, y));
 			}
 		}
 	}
@@ -438,7 +439,7 @@ namespace GSMem
 		y = y % page_extent.y;
 		x = x % page_extent.x;
 
-		return (page * PixelsPerPage()) + table[block][y][x];
+		return (page * PixelsPerPage()) + block * PixelsPerBlock() + table[y][x];
 	}
 
 	template<PixelStorageMode psm>
@@ -539,6 +540,11 @@ namespace GSMem
 	}
 
 	void InitLookupTables();
+
+	// Tabelas de offset dentro da pagina (bloco 0), [y][x] em ordem de linha:
+	// P8 = 64 linhas x 128, P4 = 128 linhas x 128. Para leituras inline no rasterizador.
+	const u16* PageTableP8Data();
+	const u16* PageTableP4Data();
 
     // Shares swizzle, VRAM wrapping, and lane extraction with the direct reads.
     u32 ReadTexture(TexturePageCache& cache, const u8* data, u32 psm, u32 bp, u32 bw, u32 x, u32 y);

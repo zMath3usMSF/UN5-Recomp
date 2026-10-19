@@ -220,6 +220,16 @@ namespace GSMem
         PixelStorageTraits<P4>::InitPageLookupTable(PageTableP4, BlockTableP4, ColumnTable4);
     }
 
+    const u16* PageTableP8Data()
+    {
+        return &PageTableP8[0][0];
+    }
+
+    const u16* PageTableP4Data()
+    {
+        return &PageTableP4[0][0];
+    }
+
     u32 ReadTexture(TexturePageCache& cache, const u8* data, u32 psm, u32 bp, u32 bw, u32 x, u32 y)
     {
         switch (static_cast<PixelStorageMode>(psm & 0x3Fu))

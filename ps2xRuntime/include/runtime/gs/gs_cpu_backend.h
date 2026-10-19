@@ -7,6 +7,66 @@
 #include <mutex>
 #include <vector>
 
+// Estado de amostragem de textura decodificado uma vez por primitiva (ver PrepareSampler).
+struct GSTexSampler
+{
+    int texW = 1;
+    int texH = 1;
+    float texWf = 1.0f;
+    float texHf = 1.0f;
+    uint8_t wrapU = 0;
+    uint8_t wrapV = 0;
+    uint16_t minU = 0;
+    uint16_t maxU = 0;
+    uint16_t minV = 0;
+    uint16_t maxV = 0;
+    uint8_t psm = 0;
+    uint8_t kind = 0;
+    uint32_t tbp = 0;
+    uint32_t tbw = 0;
+    bool fst = false;
+    bool linear = false;
+    GSTexaReg texa{};
+    const uint32_t *palette = nullptr;
+    const uint16_t *indexTable = nullptr;
+};
+
+// Estado de escrita de pixel (scissor, fog, fb/Z, testes, blend) decodificado uma vez por
+// primitiva (ver PreparePixelPipe), em vez de em cada pixel.
+struct GSPixelPipe
+{
+    int scissorX0 = 0;
+    int scissorX1 = 0;
+    int scissorY0 = 0;
+    int scissorY1 = 0;
+    uint32_t fbp = 0;
+    uint32_t fbw = 1;
+    uint32_t fpsm = 0;
+    uint32_t zbp = 0;
+    uint32_t zpsm = 0;
+    uint32_t fbmsk = 0;
+    uint64_t test = 0;
+    bool fge = false;
+    bool fb16 = false;
+    bool fb32 = false;
+    bool z32 = false;
+    bool zTestEnabled = false;
+    bool dateNeedsRead = false;
+    bool abe = false;
+    bool pabe = false;
+    bool fbaOr = false;
+    bool zmask = false;
+    uint8_t ztestMethod = 1;
+    uint8_t asel = 0;
+    uint8_t bsel = 0;
+    uint8_t csel = 0;
+    uint8_t dsel = 0;
+    uint8_t fix = 0;
+    uint8_t fogR = 0;
+    uint8_t fogG = 0;
+    uint8_t fogB = 0;
+};
+
 class GSCpuBackend final : public GSRasterBackend
 {
 public:
@@ -45,7 +105,13 @@ private:
     void DrawTriangle(const GSPrimitiveBatch &batch);
     void DrawLine(const GSPrimitiveBatch &batch);
     void WritePixel(const GSDrawState &state, int x, int y, int z, uint8_t r, uint8_t g, uint8_t b, uint8_t a, uint8_t fog);
-    uint32_t SampleTexture(const GSDrawState &state, float s, float t, float q, uint16_t u, uint16_t v);
+    void PreparePixelPipe(const GSDrawState &state, GSPixelPipe &out) const;
+    bool EarlyZPass(const GSPixelPipe &pipe, int x, int y, uint32_t z) const;
+    void WritePixel(const GSPixelPipe &pipe, int x, int y, int z, uint8_t r, uint8_t g, uint8_t b, uint8_t a, uint8_t fog);
+    void PrepareSampler(const GSDrawState &state, GSTexSampler &out);
+    uint32_t SampleTexture(const GSTexSampler &sampler, float s, float t, float q, uint16_t u, uint16_t v);
+    uint32_t SamplePoint(const GSTexSampler &sampler, int u, int v);
+    uint32_t ReadIndexedTexel(const GSTexSampler &sampler, uint32_t u, uint32_t v) const;
     uint32_t LookupCLUT(const GSDrawState &state, uint8_t index, uint8_t cpsm, uint8_t csm, uint8_t csa, uint8_t sourcePsm);
 
     void PerformLocalToLocalTransfer();
@@ -73,6 +139,11 @@ private:
     std::array<uint16_t, 512> m_clut{};
     std::array<uint32_t, 2> m_clutCbp{};
     GSMem::TexturePageCache m_texturePageCache;
+    // Paleta (CLUT ja convertida para RGBA8888 com TEXA) da ultima primitiva indexada.
+    // Valida enquanto m_paletteKey bater e a CLUT nao for recarregada.
+    std::array<uint32_t, 256> m_palette{};
+    uint64_t m_paletteKey = 0;
+    bool m_paletteValid = false;
 
     GSTransferCommand m_transfer{};
     GSTransferSnapshot m_transferState{};
