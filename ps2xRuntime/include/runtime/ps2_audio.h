@@ -25,6 +25,11 @@ public:
     void stopAll();
     void setAudioReady(bool ready) { m_audioReady = ready; }
 
+    // SPU2 core input fed by the IOP's libsd (sceSdBlockTrans): 48 kHz stereo frames.
+    void pushCorePcm(uint32_t core, const int16_t *frames, size_t frameCount);
+    // False when no host stream can play core input (libsd then paces by IOP cycles).
+    bool coreQueuedFrames(uint32_t core, size_t &frames);
+
 private:
     struct DecodedSample
     {

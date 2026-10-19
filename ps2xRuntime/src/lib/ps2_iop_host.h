@@ -60,6 +60,8 @@ public:
                       uint32_t function,
                       ps2x::iop::GuestBuffer send,
                       ps2x::iop::GuestBuffer receive) override;
+    void audioCorePcm(uint32_t core, const int16_t *frames, size_t frameCount) override;
+    bool audioCoreQueuedFrames(uint32_t core, size_t &frames) const override;
 
     std::string hostPath(ps2x::iop::HostPathKind kind) const override;
     std::string translateGuestPath(std::string_view path) const override;

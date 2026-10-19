@@ -5,6 +5,7 @@
 #include "imports/iop_imports.h"
 #include "imports/iop_intrman.h"
 #include "imports/iop_ioman.h"
+#include "imports/iop_libsd.h"
 #include "core/iop_kernel.h"
 #include "imports/iop_loadcore.h"
 #include "core/iop_memory.h"
@@ -106,6 +107,7 @@ namespace ps2x::iop::detail
               intrman(memory),
               timrman(),
               ioman(memory),
+              libsd(host, memory),
               cpuCore(memory),
               imports(memory),
               loadcore(memory, imports)
@@ -124,6 +126,7 @@ namespace ps2x::iop::detail
             intrman.reset();
             timrman.reset();
             ioman.reset();
+            libsd.reset();
             pendingDmaInterrupts.clear();
             pendingGuestCallbacks.clear();
             nextModuleId = 1;
@@ -350,6 +353,10 @@ namespace ps2x::iop::detail
                 return ImportDisposition::JumpToGuest;
             }
 
+            // A physical libsd IRX, when loaded, wins through the export table above.
+            if (iequals(call.library, "libsd") && libsd.dispatchImport(call.ordinal, cpu, totalCycles))
+                return ImportDisposition::Handled;
+
             std::ostringstream out;
             out << "[IOP] unhandled import " << call.library << ':' << call.ordinal
                 << " version=0x" << std::hex << call.version << " pc=0x" << cpu.pc;
@@ -563,6 +570,7 @@ namespace ps2x::iop::detail
                     servicePendingDmaInterrupts();
                     servicePendingGuestCallbacks();
                     timrman.serviceDue(totalCycles, *this);
+                    libsd.service(totalCycles, *this);
                     IopThread *next = kernel.beginNextReady(totalCycles);
                     if (!next)
                     {
@@ -572,6 +580,7 @@ namespace ps2x::iop::detail
                         if (!pendingGuestCallbacks.empty())
                             nextWake = std::min(nextWake, pendingGuestCallbacks.begin()->first);
                         nextWake = timrman.nextEventCycle(nextWake);
+                        nextWake = libsd.nextEventCycle(nextWake);
                         totalCycles = std::max(totalCycles + 1u, std::min(target, nextWake));
                         continue;
                     }
@@ -691,6 +700,7 @@ namespace ps2x::iop::detail
         IopIntrman intrman;
         IopTimrman timrman;
         IopIoman ioman;
+        IopLibSd libsd;
         IopCpuCore cpuCore;
         IopImportRegistry imports;
         IopLoadcore loadcore;

@@ -96,6 +96,22 @@ namespace ps2x::iop
 
         virtual void audioCommand(uint32_t sid, uint32_t function, GuestBuffer send, GuestBuffer receive) = 0;
 
+        // SPU2 core input (libsd sceSdBlockTrans): interleaved L/R frames, 48 kHz 16-bit.
+        virtual void audioCorePcm(uint32_t core, const int16_t *frames, size_t frameCount)
+        {
+            (void)core;
+            (void)frames;
+            (void)frameCount;
+        }
+        // Frames of core input still waiting to be played by the host (diagnostics);
+        // false when the host does not play core input.
+        virtual bool audioCoreQueuedFrames(uint32_t core, size_t &frames) const
+        {
+            (void)core;
+            frames = 0u;
+            return false;
+        }
+
         virtual std::string hostPath(HostPathKind kind) const = 0;
         virtual std::string translateGuestPath(std::string_view path) const = 0;
         virtual uint64_t openHostFile(std::string_view path) = 0;

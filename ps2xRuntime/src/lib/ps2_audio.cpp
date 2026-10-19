@@ -1,6 +1,8 @@
 #include "runtime/ps2_audio.h"
 #include "runtime/ps2_memory.h"
 #include "ps2_host_backend.h"
+#include <algorithm>
+#include <array>
 #include <cstring>
 #include <vector>
 
@@ -67,6 +69,77 @@ namespace ps2_vag
 {
     bool decode(const uint8_t *data, uint32_t sizeBytes,
                 std::vector<int16_t> &outPcm, uint32_t &outSampleRate);
+}
+
+namespace
+{
+    // One raylib stream per SPU2 core input. raylib callbacks carry no user pointer,
+    // so the rings are static and each core gets its own callback.
+    struct CoreInputStream
+    {
+        static constexpr size_t kCapacity = 48000u * 2u; // 1 s of stereo samples
+        std::mutex mutex;
+        std::vector<int16_t> ring = std::vector<int16_t>(kCapacity);
+        size_t readPos = 0u;
+        size_t count = 0u; // samples (L and R count separately)
+        bool buffering = true; // waiting for enough audio before (re)starting playback
+        bool ready = false;
+#if !defined(PLATFORM_VITA)
+        AudioStream stream{};
+#endif
+    };
+    std::array<CoreInputStream, 2> g_coreInput;
+
+    void coreInputCallback(CoreInputStream &in, void *buffer, unsigned int frames)
+    {
+        // The guest produces at its own pace (48 kHz of IOP time). Keep ~60 ms in
+        // hand: start, and restart after running dry, only once that much is queued,
+        // instead of playing scattered fragments with gaps between them.
+        constexpr size_t kStartSamples = 48000u * 2u * 6u / 100u;
+        int16_t *out = static_cast<int16_t *>(buffer);
+        const size_t want = static_cast<size_t>(frames) * 2u;
+        size_t got = 0u;
+        {
+            std::lock_guard<std::mutex> lock(in.mutex);
+            if (in.buffering && in.count >= (std::max)(kStartSamples, want))
+                in.buffering = false;
+            got = in.buffering ? 0u : (std::min)(want, in.count);
+            if (!in.buffering && got < want)
+                in.buffering = true;
+            for (size_t i = 0; i < got; ++i)
+            {
+                out[i] = in.ring[in.readPos];
+                in.readPos = (in.readPos + 1u) % CoreInputStream::kCapacity;
+            }
+            in.count -= got;
+        }
+        for (size_t i = got; i < want; ++i)
+            out[i] = 0;
+    }
+
+    void coreInputCallback0(void *buffer, unsigned int frames) { coreInputCallback(g_coreInput[0], buffer, frames); }
+    void coreInputCallback1(void *buffer, unsigned int frames) { coreInputCallback(g_coreInput[1], buffer, frames); }
+
+    bool ensureCoreInputStream(uint32_t core)
+    {
+#if defined(PLATFORM_VITA)
+        (void)core;
+        return false;
+#else
+        CoreInputStream &in = g_coreInput[core & 1u];
+        if (in.ready)
+            return true;
+        if (!IsAudioDeviceReady())
+            return false;
+        in.stream = LoadAudioStream(48000u, 16u, 2u);
+        if (!IsAudioStreamValid(in.stream))
+            return false;
+        SetAudioStreamCallback(in.stream, (core & 1u) ? &coreInputCallback1 : &coreInputCallback0);
+        PlayAudioStream(in.stream);
+        in.ready = true;
+        return true;
+#endif
+    }
 }
 
 struct PS2AudioBackend::Impl
@@ -305,6 +378,43 @@ void PS2AudioBackend::playDecodedSample(uint32_t sampleKey, DecodedSample &sampl
     m_impl->activeSounds.push_back({snd, sampleKey});
     PlaySound(snd);
 #endif
+}
+
+void PS2AudioBackend::pushCorePcm(uint32_t core, const int16_t *frames, size_t frameCount)
+{
+    if (!m_audioReady || !frames || !ensureCoreInputStream(core))
+        return;
+    CoreInputStream &in = g_coreInput[core & 1u];
+    std::lock_guard<std::mutex> lock(in.mutex);
+    // If the guest runs ahead of the device, cap the latency at ~250 ms.
+    constexpr size_t kMaxSamples = 48000u * 2u / 4u;
+    if (in.count > kMaxSamples)
+    {
+        const size_t drop = in.count - kMaxSamples;
+        in.readPos = (in.readPos + drop) % CoreInputStream::kCapacity;
+        in.count -= drop;
+    }
+    for (size_t i = 0; i < frameCount * 2u; ++i)
+    {
+        if (in.count == CoreInputStream::kCapacity) // full: drop the oldest sample
+        {
+            in.readPos = (in.readPos + 1u) % CoreInputStream::kCapacity;
+            --in.count;
+        }
+        in.ring[(in.readPos + in.count) % CoreInputStream::kCapacity] = frames[i];
+        ++in.count;
+    }
+}
+
+bool PS2AudioBackend::coreQueuedFrames(uint32_t core, size_t &frames)
+{
+    frames = 0u;
+    if (!m_audioReady || !ensureCoreInputStream(core))
+        return false;
+    CoreInputStream &in = g_coreInput[core & 1u];
+    std::lock_guard<std::mutex> lock(in.mutex);
+    frames = in.count / 2u;
+    return true;
 }
 
 void PS2AudioBackend::stop(uint32_t voiceId)

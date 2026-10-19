@@ -267,6 +267,16 @@ void PS2IopHostAdapter::audioCommand(uint32_t sid,
                                             receive.size);
 }
 
+void PS2IopHostAdapter::audioCorePcm(uint32_t core, const int16_t *frames, size_t frameCount)
+{
+    m_runtime.audioBackend().pushCorePcm(core, frames, frameCount);
+}
+
+bool PS2IopHostAdapter::audioCoreQueuedFrames(uint32_t core, size_t &frames) const
+{
+    return m_runtime.audioBackend().coreQueuedFrames(core, frames);
+}
+
 std::string PS2IopHostAdapter::hostPath(ps2x::iop::HostPathKind kind) const
 {
     const PS2Runtime::IoPaths &paths = PS2Runtime::getIoPaths();
