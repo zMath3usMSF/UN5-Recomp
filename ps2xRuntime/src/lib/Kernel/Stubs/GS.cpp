@@ -5,6 +5,8 @@
 #include "runtime/gs/ps2_gs_psmct16.h"
 #include "runtime/ee_scheduler.h"
 
+uint32_t ps2ApplyForcedVideoMode(uint32_t requested); // EeScheduler.cpp: PS2_VIDEO_MODE
+
 namespace ps2_stubs
 {
     namespace
@@ -792,6 +794,8 @@ namespace ps2_stubs
 
         if (mode == 0)
         {
+            // PS2_VIDEO_MODE: o GParam (que o jogo le) fica com o modo forcado.
+            omode = ps2ApplyForcedVideoMode(omode);
             if (runtime && !runtime->syncCoreSubsystems())
             {
                 setReturnS32(ctx, -1);

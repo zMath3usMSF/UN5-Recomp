@@ -3,13 +3,14 @@
 
 void un5Diag(const char *fmt, ...);  // MPEG.cpp: diagnostico do UN5 em arquivo
 void ps2SetVideoModePal(bool pal);    // EeScheduler.cpp: vsync 50 Hz (PAL) ou 60 Hz
+uint32_t ps2ApplyForcedVideoMode(uint32_t requested); // EeScheduler.cpp: PS2_VIDEO_MODE
 
 namespace ps2_syscalls
 {
     void GsSetCrt(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         int interlaced = getRegU32(ctx, 4); // $a0 - 0=non-interlaced, 1=interlaced
-        int videoMode = getRegU32(ctx, 5);  // $a1 - 0=NTSC, 1=PAL, 2=VESA, 3=HiVision
+        int videoMode = static_cast<int>(ps2ApplyForcedVideoMode(getRegU32(ctx, 5))); // $a1 (PS2_VIDEO_MODE)
         int frameMode = getRegU32(ctx, 6);  // $a2 - 0=field, 1=frame
         // No PS2 o modo e 2 = NTSC, 3 = PAL. O vsync segue o modo pedido (o UN5 e PAL no jogo e
         // pode trocar para NTSC nos videos).

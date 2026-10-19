@@ -17,7 +17,7 @@
       "configurationType": "RelWithDebInfo",
       "buildRoot": "${projectDir}\\out\\build\\${name}",
       "installRoot": "${projectDir}\\out\\install\\${name}",
-      "cmakeCommandArgs": "",
+      "cmakeCommandArgs": "-DPS2X_ENABLE_AGRESSIVE_LOGS=OFF -DCMAKE_CXX_FLAGS_RELWITHDEBINFO=\"/Zi /O2 /Ob2 /Oi /DNDEBUG\" -DCMAKE_C_FLAGS_RELWITHDEBINFO=\"/Zi /O2 /Ob2 /Oi /DNDEBUG\"",
       "buildCommandArgs": "",
       "ctestCommandArgs": "",
       "inheritEnvironments": [ "msvc_x64_x64" ],

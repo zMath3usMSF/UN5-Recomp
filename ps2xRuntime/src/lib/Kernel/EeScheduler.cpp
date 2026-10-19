@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <cstdlib>
+#include <string>
 #include <cassert>
 #include <cstring>
 #include <limits>
@@ -15,14 +17,49 @@
 // UN5: periodo do vsync em microssegundos. 16667 (NTSC, 60 Hz) ate o jogo pedir PAL no SetGsCrt;
 // ai vira 20000 (50 Hz), como no PS2/PCSX2. Com 60 Hz o video PAL de 25 fps caia em 2 ou 3
 // vsyncs por quadro e parecia pular quadros. Forcar: PS2_VSYNC_HZ=50 ou 60.
+// PS2_VIDEO_MODE=NTSC ou PAL forca o modo de video que o jogo pede ao GS (SetGsCrt /
+// sceGsResetGraph) e o vsync que segue dele; AUTO (ou ausente) usa o que o jogo pedir.
+// Devolve 2 (NTSC), 3 (PAL) ou 0 (sem forcar). Configurado no .vs/launch.vs.json.
+uint32_t ps2ForcedVideoMode()
+{
+    static const uint32_t s_mode = []
+    {
+        const char *e = std::getenv("PS2_VIDEO_MODE");
+        if (!e)
+            return 0u;
+        std::string v(e);
+        for (char &c : v)
+            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        if (v == "NTSC" || v == "60")
+            return 2u;
+        if (v == "PAL" || v == "50")
+            return 3u;
+        return 0u;
+    }();
+    return s_mode;
+}
+
+// Troca o modo pedido pelo jogo (2 = NTSC, 3 = PAL) pelo forcado, se houver.
+uint32_t ps2ApplyForcedVideoMode(uint32_t requested)
+{
+    const uint32_t forced = ps2ForcedVideoMode();
+    if (forced != 0u && (requested == 2u || requested == 3u))
+        return forced;
+    return requested;
+}
+
 std::atomic<uint32_t> g_ps2VBlankPeriodUs{[]
 {
     const char *e = std::getenv("PS2_VSYNC_HZ");
-    return (e && std::atoi(e) == 50) ? 20000u : 16667u;
+    if (e && std::atoi(e) == 50)
+        return 20000u;
+    return ps2ForcedVideoMode() == 3u ? 20000u : 16667u;
 }()};
 
 void ps2SetVideoModePal(bool pal)
 {
+    if (const uint32_t forced = ps2ForcedVideoMode())
+        pal = forced == 3u;
     static const uint32_t forcedHz = []
     {
         const char *e = std::getenv("PS2_VSYNC_HZ");
