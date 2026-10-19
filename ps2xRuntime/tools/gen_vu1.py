@@ -568,6 +568,9 @@ class StallSim:
 _SLOW = os.environ.get('VU1_FORCE_SLOW')  # depuracao: "lo-hi" (hex) roda esses pares no interpretador
 
 
+_DBG_BAIL = os.environ.get('VU1_DBG_BAIL')  # depuracao: gera "if (g_vu1DbgBail == pc) bail" em todo par
+
+
 def _force_slow(pc):
     if not _SLOW:
         return False
@@ -676,6 +679,8 @@ def gen_program(P, h):
         lo, up = P.pair(pc)
         f = P.flags(up)
         out.append('L_%04X:' % pc)
+        if _DBG_BAIL:
+            out.append('    if (g_vu1DbgBail == 0x%X) { syncAll(J); J.st.pc = 0x%X; return kBail; }' % (pc, pc))
         if pc in leaders or prev_pc != pc - 8:
             sim.reset()
         # depois de branch/E-bit o par seguinte ja foi simulado inline (delay slot): recomeca
@@ -809,6 +814,9 @@ def main():
         print('compilado %016x (%d entradas)' % (h, len(entries)))
     with open(dst, 'w', newline='\n') as f:
         f.write('// GERADO por tools/gen_vu1.py -- nao editar. %d programa(s).\n' % len(progs))
+        if _DBG_BAIL:
+            f.write('static const int g_vu1DbgBail = [] { const char *e = std::getenv("VU1_BAIL"); '
+                    'return e ? (int)std::strtol(e, nullptr, 16) : -1; }();\n')
         for h, name, code in progs:
             f.write(code + '\n\n')
         f.write('static const VU1JitProgram kVu1JitPrograms[] = {\n')
