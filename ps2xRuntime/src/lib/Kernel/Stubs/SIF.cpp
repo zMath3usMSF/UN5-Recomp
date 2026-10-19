@@ -632,7 +632,12 @@ namespace ps2_stubs
         const uint32_t count = getRegU32(ctx, 5);
 
         const uint32_t listAddr = getRegU32(ctx, 4);
+        // So as primeiras chamadas: o UN5 chama isto centenas de vezes por segundo e o cerr sem
+        // buffer custava mais da metade do GameThread em WriteFile.
+        static uint32_t s_setDmaLogCount = 0u;
+        if (s_setDmaLogCount < 64u)
         PS2_IF_AGRESSIVE_LOGS({
+            ++s_setDmaLogCount;
             std::cerr << "[sceSifSetDma:CALL] pc=0x" << std::hex << ctx->pc
                       << " ra=0x" << getRegU32(ctx, 31)
                       << " list=0x" << listAddr

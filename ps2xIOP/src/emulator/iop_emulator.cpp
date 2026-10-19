@@ -357,10 +357,20 @@ namespace ps2x::iop::detail
             if (iequals(call.library, "libsd") && libsd.dispatchImport(call.ordinal, cpu, totalCycles))
                 return ImportDisposition::Handled;
 
-            std::ostringstream out;
-            out << "[IOP] unhandled import " << call.library << ':' << call.ordinal
-                << " version=0x" << std::hex << call.version << " pc=0x" << cpu.pc;
-            log(LogLevel::Warning, out.str());
+            // Cada import sem tratamento e avisado so nas primeiras vezes (o UN5 chama modhsyn:5
+            // centenas de vezes por segundo; o log por chamada pesava no GameThread).
+            const std::string key = call.library + ':' + std::to_string(call.ordinal);
+            uint32_t &seen = unhandledImportLogCount[key];
+            if (seen < 4u)
+            {
+                ++seen;
+                std::ostringstream out;
+                out << "[IOP] unhandled import " << call.library << ':' << call.ordinal
+                    << " version=0x" << std::hex << call.version << " pc=0x" << cpu.pc;
+                if (seen == 4u)
+                    out << " (repeticoes seguintes nao serao mostradas)";
+                log(LogLevel::Warning, out.str());
+            }
             setV0(0);
             return ImportDisposition::Missing;
         }
@@ -706,6 +716,7 @@ namespace ps2x::iop::detail
         IopLoadcore loadcore;
         std::map<int, Module> modules;
         std::map<int, uint64_t> pendingDmaInterrupts;
+        std::map<std::string, uint32_t> unhandledImportLogCount;
         std::multimap<uint64_t, ScheduledGuestCallback> pendingGuestCallbacks;
         uint32_t nextModuleId = 1;
         uint32_t moduleCursor = kModuleLoadBase;

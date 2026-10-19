@@ -76,6 +76,8 @@ public:
     void Reset() override;
 
     void Submit(const GSPrimitiveBatch &batch) override;
+    // Varias primitivas seguidas: desenhadas por faixas de linhas em todas as threads do pool.
+    void SubmitMany(const GSPrimitiveBatch *batches, size_t count) override;
     void LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut) override;
     void BeginTransfer(const GSTransferCommand &command) override;
     void UploadImage(const uint8_t *data, uint32_t sizeBytes) override;
@@ -99,6 +101,7 @@ public:
 
 private:
     bool m_presentInPlace = false;
+    uint64_t m_paletteEpoch = 0; // muda quando a CLUT e recarregada (cache de paleta por thread)
     uint64_t m_workSerial = 0; // muda a cada desenho/upload/copia (ver [GS fps] no Present)
     void ResetUnlocked();
     void LoadClutUnlocked(const GSTex0Reg &tex0, const GSTexClutReg &texclut);

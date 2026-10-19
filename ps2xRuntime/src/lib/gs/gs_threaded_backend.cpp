@@ -13,7 +13,7 @@ namespace
 {
     // Um bloco vai para a thread do GS quando junta isto de comandos (ou de bytes de upload), ou
     // antes, se ela estiver parada esperando trabalho.
-    constexpr size_t kPublishCmds = 64;
+    constexpr size_t kPublishCmds = 256;
     constexpr size_t kPublishBytes = 1u << 20;
     // Quantos blocos podem esperar na fila antes de quem chama parar (limita a memoria e o atraso).
     constexpr size_t kMaxQueuedBlocks = 256;
@@ -156,8 +156,26 @@ void GSThreadedBackend::workerLoop()
         m_spaceCv.notify_one();
 
         bool stop = false;
-        for (const Cmd &cmd : block->cmds)
+        const size_t cmdCount = block->cmds.size();
+        for (size_t ci = 0; ci < cmdCount; ++ci)
         {
+            const Cmd &cmd = block->cmds[ci];
+            if (cmd.op == Op::Submit)
+            {
+                // Submits seguidos (indices consecutivos em batches) vao juntos: o backend
+                // desenha o lote por faixas em todas as threads.
+                size_t run = 1;
+                while (ci + run < cmdCount && block->cmds[ci + run].op == Op::Submit &&
+                       block->cmds[ci + run].index == cmd.index + run)
+                    ++run;
+                m_dirty = true;
+                if (run == 1)
+                    m_inner->Submit(block->batches[cmd.index]);
+                else
+                    m_inner->SubmitMany(&block->batches[cmd.index], run);
+                ci += run - 1;
+                continue;
+            }
             if (cmd.op != Op::Flush && cmd.op != Op::Sync && cmd.op != Op::TextureFlush && cmd.op != Op::Call)
                 m_dirty = true;
             switch (cmd.op)

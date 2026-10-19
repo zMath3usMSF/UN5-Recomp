@@ -14,6 +14,12 @@ public:
     virtual void Reset() = 0;
 
     virtual void Submit(const GSPrimitiveBatch &batch) = 0;
+    // Varias primitivas seguidas (na ordem). Padrao: uma por vez.
+    virtual void SubmitMany(const GSPrimitiveBatch *batches, size_t count)
+    {
+        for (size_t i = 0; i < count; ++i)
+            Submit(batches[i]);
+    }
     virtual void LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut) = 0;
 
     virtual void BeginTransfer(const GSTransferCommand &command) = 0;

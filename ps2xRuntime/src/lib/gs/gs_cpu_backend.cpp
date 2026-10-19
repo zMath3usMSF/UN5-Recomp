@@ -561,6 +561,7 @@ void GSCpuBackend::ResetUnlocked()
     m_clut.fill(0u);
     m_clutCbp.fill(0u);
     m_paletteValid = false;
+    ++m_paletteEpoch;
     m_texturePageCache.Invalidate();
     m_transfer = {};
     m_transfer.direction = 3u;
@@ -618,6 +619,7 @@ void GSCpuBackend::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
 void GSCpuBackend::LoadClutUnlocked(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
 {
     m_paletteValid = false;
+    ++m_paletteEpoch;
     const bool fourBit = isFourBitIndexedPsm(tex0.psm);
     const bool sixteenBit = tex0.cpsm == GS_PSM_CT16 || tex0.cpsm == GS_PSM_CT16S;
     const bool thirtyTwoBit = tex0.cpsm == GS_PSM_CT32 || tex0.cpsm == GS_PSM_CT24;
@@ -698,6 +700,20 @@ uint32_t GSCpuBackend::ReadVramUnlocked(uint32_t psm, uint32_t base, uint32_t bw
 namespace
 {
     thread_local GSMem::TexturePageCache *t_un5PageCache = nullptr;
+
+    // Renderizacao por faixas (SubmitMany): a thread de indice t_bandIndex (de t_bandCount) so
+    // desenha as linhas y com (y / 8) % t_bandCount == t_bandIndex. -1 = desenha tudo.
+    thread_local int t_bandIndex = -1;
+    thread_local int t_bandCount = 1;
+    constexpr int kBandRowShift = 3;
+
+    inline bool bandOwnsRow(int y)
+    {
+        return t_bandIndex < 0 ||
+               static_cast<int>(static_cast<uint32_t>(y >> kBandRowShift) % static_cast<uint32_t>(t_bandCount)) == t_bandIndex;
+    }
+    // So uma thread por lote atualiza estatisticas e logs de diagnostico.
+    inline bool bandIsPrimary() { return t_bandIndex <= 0; }
 }
 
 uint32_t GSCpuBackend::ReadTextureVramUnlocked(uint32_t psm, uint32_t base, uint32_t bw, uint32_t x, uint32_t y)
@@ -916,10 +932,11 @@ namespace
 
 void GSCpuBackend::DrawPrimitive(const GSPrimitiveBatch &batch)
 {
-    ++m_workSerial;
     const GSDrawState &state = batch.state;
     const auto &ctx = state.context;
+    if (bandIsPrimary())
     {
+        ++m_workSerial;
         const int nv = (state.prim.type == GS_PRIM_SPRITE) ? 2 : 3;
         float x0 = batch.vertices[0].x, x1 = x0, y0 = batch.vertices[0].y, y1 = y0;
         for (int i = 1; i < nv; ++i)
@@ -1104,7 +1121,8 @@ void GSCpuBackend::DrawPrimitive(const GSPrimitiveBatch &batch)
         const auto &ctx = state.context;
         int px = static_cast<int>(v.x) - (ctx.xyoffset.ofx >> 4);
         int py = static_cast<int>(v.y) - (ctx.xyoffset.ofy >> 4);
-        WritePixel(state, px, py, static_cast<u32>(v.z), v.r, v.g, v.b, v.a, v.fog);
+        if (bandOwnsRow(py))
+            WritePixel(state, px, py, static_cast<u32>(v.z), v.r, v.g, v.b, v.a, v.fog);
         break;
     }
     default:
@@ -1545,15 +1563,26 @@ void GSCpuBackend::PrepareSampler(const GSDrawState &state, GSTexSampler &out)
                              (static_cast<uint64_t>(state.texa.ta0) << 16) |
                              (static_cast<uint64_t>(state.texa.ta1) << 24) |
                              (static_cast<uint64_t>(state.texa.aem ? 1u : 0u) << 32);
-        if (!m_paletteValid || m_paletteKey != key)
+        // Cache por thread (as threads de um lote por faixas preparam primitivas ao mesmo tempo);
+        // m_paletteEpoch muda quando a CLUT e recarregada.
+        struct ThreadPalette
+        {
+            const GSCpuBackend *owner = nullptr;
+            uint64_t epoch = 0;
+            uint64_t key = 0;
+            std::array<uint32_t, 256> colors{};
+        };
+        thread_local ThreadPalette t_palette;
+        if (t_palette.owner != this || t_palette.epoch != m_paletteEpoch || t_palette.key != key)
         {
             const uint32_t count = fourBit ? 16u : 256u;
             for (uint32_t i = 0; i < count; ++i)
-                m_palette[i] = LookupCLUT(state, static_cast<uint8_t>(i), tex.cpsm, tex.csm, tex.csa, tex.psm);
-            m_paletteKey = key;
-            m_paletteValid = true;
+                t_palette.colors[i] = LookupCLUT(state, static_cast<uint8_t>(i), tex.cpsm, tex.csm, tex.csa, tex.psm);
+            t_palette.owner = this;
+            t_palette.epoch = m_paletteEpoch;
+            t_palette.key = key;
         }
-        out.palette = m_palette.data();
+        out.palette = t_palette.colors.data();
         if (tex.psm == GS_PSM_T8)
         {
             out.kind = kTexKindT8;
@@ -1846,6 +1875,19 @@ static void DrawSpriteRowsParallel(int y0, int y1, int width, RowFn &rowFn, long
     const int rows = y1 - y0 + 1;
     if (rows <= 0 || width <= 0)
         return;
+    if (t_bandIndex >= 0)
+    {
+        // Lote por faixas: esta thread desenha so as faixas de 8 linhas dela, sem o pool.
+        const int step = 1 << kBandRowShift;
+        int s = y0 >= 0 ? (y0 & ~(step - 1)) : -((-y0 + step - 1) & ~(step - 1));
+        for (; s <= y1; s += step)
+        {
+            if (!bandOwnsRow(s))
+                continue;
+            rowFn(std::max(s, y0), std::min(s + step - 1, y1));
+        }
+        return;
+    }
     Un5SpritePool *pool = un5SpritePool();
     // Sprites pequenos nao compensam o custo de acordar as threads: no Windows acordar e esperar
     // o pool custa dezenas a centenas de us por sprite, mais que desenhar 30 mil pixels direto
@@ -1878,6 +1920,228 @@ static void DrawSpriteRowsParallel(int y0, int y1, int width, RowFn &rowFn, long
 }
 
 
+namespace
+{
+    // Faixa de blocos de 256 bytes (meio-aberta) que uma superficie pode tocar. Conservador:
+    // largura inteira do buffer e altura ate o fim do scissor / da textura, 4 bytes por pixel
+    // para formatos de 32 bits e +1 pagina de folga.
+    struct BlockRange
+    {
+        uint32_t begin = 0;
+        uint32_t end = 0;
+        bool overlaps(const BlockRange &o) const { return begin < o.end && o.begin < end; }
+    };
+
+    uint32_t bitsPerPixel(uint32_t psm)
+    {
+        switch (psm & 0x3Fu)
+        {
+        case GS_PSM_CT16:
+        case GS_PSM_CT16S:
+        case GS_PSM_Z16:
+        case GS_PSM_Z16S:
+            return 16u;
+        case GS_PSM_T8:
+            return 8u;
+        case GS_PSM_T4:
+            return 4u;
+        default:
+            return 32u; // CT32/CT24/Z32/Z24 e T8H/T4HL/T4HH (que moram em blocos de 32 bits)
+        }
+    }
+
+    BlockRange surfaceBlocks(uint32_t baseBlock, uint32_t widthPx, uint32_t heightPx, uint32_t psm)
+    {
+        const uint64_t bytes = static_cast<uint64_t>(std::max<uint32_t>(widthPx, 64u)) * heightPx * bitsPerPixel(psm) / 8u;
+        const uint64_t blocks = (bytes + 255u) / 256u + 32u;
+        BlockRange r;
+        r.begin = baseBlock;
+        r.end = static_cast<uint32_t>(std::min<uint64_t>(static_cast<uint64_t>(baseBlock) + blocks, 0xFFFFFFFFull));
+        return r;
+    }
+
+    struct PrimFootprint
+    {
+        BlockRange writes[2];
+        int writeCount = 0;
+        BlockRange read;
+        bool readsTexture = false;
+        uint64_t area = 0;
+    };
+
+    PrimFootprint primFootprint(const GSPrimitiveBatch &batch)
+    {
+        PrimFootprint fp;
+        const auto &ctx = batch.state.context;
+        const uint32_t fbw = std::max<uint32_t>(ctx.frame.fbw, 1u) * 64u;
+        const uint32_t rows = static_cast<uint32_t>(std::max(static_cast<int>(ctx.scissor.y1), 0)) + 1u;
+        fp.writes[fp.writeCount++] = surfaceBlocks(GSInternal::framePageBaseToBlock(ctx.frame.fbp), fbw, rows, ctx.frame.psm);
+        if (((ctx.test >> 16) & 1u) != 0u)
+            fp.writes[fp.writeCount++] = surfaceBlocks(GSInternal::framePageBaseToBlock(ctx.zbuf.zbp), fbw, rows, ctx.zbuf.psm);
+        if (batch.state.prim.tme)
+        {
+            fp.readsTexture = true;
+            const uint32_t tw = std::max<uint32_t>(ctx.tex0.tbw, 1u) * 64u;
+            const uint32_t th = 1u << std::min<uint32_t>(ctx.tex0.th, 10u);
+            fp.read = surfaceBlocks(ctx.tex0.tbp0, tw, th, ctx.tex0.psm);
+        }
+        const int nv = batch.state.prim.type == GS_PRIM_SPRITE ? 2 : (batch.state.prim.type <= GS_PRIM_LINESTRIP ? 2 : 3);
+        float x0 = batch.vertices[0].x, x1 = x0, y0 = batch.vertices[0].y, y1 = y0;
+        for (int i = 1; i < nv && i < 3; ++i)
+        {
+            x0 = std::min(x0, batch.vertices[i].x);
+            x1 = std::max(x1, batch.vertices[i].x);
+            y0 = std::min(y0, batch.vertices[i].y);
+            y1 = std::max(y1, batch.vertices[i].y);
+        }
+        fp.area = static_cast<uint64_t>(std::max(1.0f, x1 - x0 + 1.0f)) * static_cast<uint64_t>(std::max(1.0f, y1 - y0 + 1.0f));
+        return fp;
+    }
+
+    bool bandsEnabled()
+    {
+        static const bool s_on = []
+        {
+            const char *e = std::getenv("PS2_GS_BANDS");
+            return !(e && e[0] == '0');
+        }();
+        return s_on;
+    }
+    bool bandCheckEnabled()
+    {
+        static const bool s_on = []
+        {
+            const char *e = std::getenv("PS2_GS_BANDCHECK");
+            return e && e[0] == '1';
+        }();
+        return s_on;
+    }
+}
+
+void GSCpuBackend::SubmitMany(const GSPrimitiveBatch *batches, size_t count)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_vram || count == 0u)
+        return;
+    Un5SpritePool *pool = un5SpritePool();
+    if (!pool || !bandsEnabled() || count < 2u)
+    {
+        for (size_t i = 0; i < count; ++i)
+            if (batches[i].vertexCount != 0u)
+                DrawPrimitive(batches[i]);
+        return;
+    }
+
+    // Corta a lista em trechos sem dependencia de memoria entre primitivas: nenhuma le textura
+    // de onde outra do trecho escreve (nem escreve onde outra le). Dentro de um trecho cada
+    // pixel e desenhado por uma thread so, na ordem das primitivas: o resultado e o mesmo do
+    // desenho em sequencia. Primitiva que le o proprio framebuffer vai pelo caminho normal.
+    size_t i = 0;
+    while (i < count)
+    {
+        std::vector<BlockRange> written;
+        std::vector<BlockRange> read;
+        size_t end = i;
+        size_t soloAt = SIZE_MAX;
+        uint64_t area = 0;
+        while (end < count)
+        {
+            const GSPrimitiveBatch &b = batches[end];
+            if (b.vertexCount == 0u)
+            {
+                ++end;
+                continue;
+            }
+            const PrimFootprint fp = primFootprint(b);
+            bool selfOverlap = false;
+            bool conflict = false;
+            if (fp.readsTexture)
+            {
+                for (int w = 0; w < fp.writeCount; ++w)
+                    selfOverlap = selfOverlap || fp.read.overlaps(fp.writes[w]);
+                for (const BlockRange &r : written)
+                    conflict = conflict || fp.read.overlaps(r);
+            }
+            for (int w = 0; w < fp.writeCount; ++w)
+                for (const BlockRange &r : read)
+                    conflict = conflict || fp.writes[w].overlaps(r);
+            if (selfOverlap)
+            {
+                if (end == i)
+                    soloAt = end; // sozinha, pelo caminho normal
+                break;
+            }
+            if (conflict)
+                break;
+            for (int w = 0; w < fp.writeCount; ++w)
+                written.push_back(fp.writes[w]);
+            if (fp.readsTexture)
+                read.push_back(fp.read);
+            area += fp.area;
+            ++end;
+        }
+        if (soloAt != SIZE_MAX)
+        {
+            DrawPrimitive(batches[soloAt]);
+            i = soloAt + 1;
+            continue;
+        }
+        const size_t runBegin = i;
+        const size_t runCount = end - i;
+        i = end;
+        // Trecho pequeno: o custo de sincronizar as threads nao compensa.
+        if (runCount < 2u || area < 16384u)
+        {
+            for (size_t k = runBegin; k < runBegin + runCount; ++k)
+                if (batches[k].vertexCount != 0u)
+                    DrawPrimitive(batches[k]);
+            continue;
+        }
+
+        const int bands = pool->workers() + 1;
+        const std::function<void(int)> job = [&](int band)
+        {
+            static thread_local GSMem::TexturePageCache s_cache;
+            s_cache.Invalidate();
+            GSMem::TexturePageCache *previousCache = t_un5PageCache;
+            t_un5PageCache = &s_cache;
+            t_bandIndex = band;
+            t_bandCount = bands;
+            for (size_t k = runBegin; k < runBegin + runCount; ++k)
+                if (batches[k].vertexCount != 0u)
+                    DrawPrimitive(batches[k]);
+            t_bandIndex = -1;
+            t_bandCount = 1;
+            t_un5PageCache = previousCache;
+        };
+
+        if (!bandCheckEnabled())
+        {
+            pool->run(bands, job);
+            continue;
+        }
+        // PS2_GS_BANDCHECK=1: desenha por faixas, guarda, desfaz, desenha em sequencia e compara.
+        static uint64_t s_checkedRuns = 0, s_badRuns = 0;
+        std::vector<uint8_t> before(m_vram, m_vram + m_vramSize);
+        pool->run(bands, job);
+        std::vector<uint8_t> banded(m_vram, m_vram + m_vramSize);
+        std::memcpy(m_vram, before.data(), m_vramSize);
+        for (size_t k = runBegin; k < runBegin + runCount; ++k)
+            if (batches[k].vertexCount != 0u)
+                DrawPrimitive(batches[k]);
+        size_t diffBytes = 0;
+        for (size_t b = 0; b < m_vramSize; ++b)
+            diffBytes += banded[b] != m_vram[b];
+        ++s_checkedRuns;
+        if (diffBytes != 0u)
+            ++s_badRuns;
+        if (diffBytes != 0u || (s_checkedRuns % 2000u) == 0u)
+            std::fprintf(stderr, "[GS bandcheck] trechos=%llu diferentes=%llu (este: %zu prims, %zu bytes diferentes)\n",
+                         static_cast<unsigned long long>(s_checkedRuns), static_cast<unsigned long long>(s_badRuns),
+                         runCount, diffBytes);
+    }
+}
+
 void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
 {
     const GSDrawState &state = batch.state;
@@ -1893,7 +2157,7 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
         static int s_ofsLogs = 0;
         const int c = state.prim.ctxt ? 1 : 0;
         const uint32_t key = (static_cast<uint32_t>(ctx.xyoffset.ofx) << 16) ^ static_cast<uint32_t>(ctx.xyoffset.ofy) ^ (static_cast<uint32_t>(ctx.frame.fbp) << 26);
-        if (key != s_lastOfs[c] && s_ofsLogs < 80)
+        if (bandIsPrimary() && key != s_lastOfs[c] && s_ofsLogs < 80)
         {
             s_lastOfs[c] = key;
             ++s_ofsLogs;
@@ -1930,7 +2194,8 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
     const int drawX1 = clampInt(unclippedX1, ctx.scissor.x0, ctx.scissor.x1);
     const int drawY1 = clampInt(unclippedY1, ctx.scissor.y0, ctx.scissor.y1);
     const uint64_t un5Area = static_cast<uint64_t>(drawX1 - drawX0 + 1) * static_cast<uint64_t>(drawY1 - drawY0 + 1);
-    un5PrimStat(2, state, un5Area);
+    if (bandIsPrimary())
+        un5PrimStat(2, state, un5Area);
 
     const uint64_t alphaReg = ctx.alpha;
     const uint8_t alphaMode = static_cast<uint8_t>(alphaReg & 0xFFu);
@@ -2376,7 +2641,7 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
     if (std::fabs(denom) < 0.001f)
         return;
 
-    if (maxX >= minX && maxY >= minY)
+    if (maxX >= minX && maxY >= minY && bandIsPrimary())
         un5PrimStat(1, state, static_cast<uint64_t>(std::fabs(denom) * 0.5f));
     const float winding = (denom < 0.0f) ? -1.0f : 1.0f;
     const float invAbsDenom = 1.0f / std::fabs(denom);
@@ -2588,7 +2853,8 @@ void GSCpuBackend::DrawLine(const GSPrimitiveBatch &batch)
 
         double z = (v0.z + (v1.z - v0.z) * t);
         const uint8_t fog = clampU8(static_cast<int>(v0.fog + (v1.fog - v0.fog) * t));
-        WritePixel(pipe, x0, y0, static_cast<u32>(z), r, g, b, a, fog);
+        if (bandOwnsRow(y0))
+            WritePixel(pipe, x0, y0, static_cast<u32>(z), r, g, b, a, fog);
 
         if (x0 == x1 && y0 == y1)
             break;
