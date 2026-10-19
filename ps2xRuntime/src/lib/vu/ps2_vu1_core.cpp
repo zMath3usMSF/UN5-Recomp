@@ -1957,7 +1957,8 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
                          static_cast<unsigned long long>(d.runs), un5StartPc, m_state.pc,
                          static_cast<unsigned long long>(m_cycle - un5StartCycle), how,
                          static_cast<unsigned long long>(d.xgStart - un5XgBefore), m_state.top, m_state.itop);
-        if (d.runs - d.lastPrintRuns >= 300u)
+        static const bool s_diag = [] { const char *e = std::getenv("PS2_UN5_DIAG"); return e && e[0] == '1'; }(); // PS2_UN5_DIAG=1 liga
+        if (s_diag && d.runs - d.lastPrintRuns >= 300u)
         {
             d.lastPrintRuns = d.runs;
             std::fprintf(stderr, "[UN5 vu1] runs=%llu fimE=%llu estourou=%llu parou=%llu pcFora=%llu ciclos=%llu | xgkick inicio=%llu enviados=%llu perdidosPorOutro=%llu perdidosNoMscal=%llu\n",

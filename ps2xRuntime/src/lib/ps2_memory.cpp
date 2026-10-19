@@ -1985,7 +1985,8 @@ void PS2Memory::submitGifPacket(GifPathId pathId, const uint8_t *data, uint32_t 
         const uint32_t pathIdx = static_cast<uint32_t>(pathId) & 3u;
         ++s_total;
         ++s_perPath[pathIdx];
-        if ((s_total % 2000u) == 0u)
+        static const bool s_diag = [] { const char *e = std::getenv("PS2_UN5_DIAG"); return e && e[0] == '1'; }(); // PS2_UN5_DIAG=1 liga
+        if (s_diag && (s_total % 2000u) == 0u)
         {
             std::fprintf(stderr, "[UN5 gifsrc] total=%llu path1(VU1)=%llu path2(VIF1)=%llu path3(GIF)=%llu\n",
                          static_cast<unsigned long long>(s_total),

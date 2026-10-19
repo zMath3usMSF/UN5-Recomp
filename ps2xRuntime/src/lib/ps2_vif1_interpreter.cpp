@@ -468,7 +468,8 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
             if (s_un5VifTotal >= 20000u && s_un5VifTotal < 20400u)
                 std::fprintf(stderr, "[UN5 vifseq] #%llu cmd=0x%08x pos=%u/%u\n",
                              static_cast<unsigned long long>(s_un5VifTotal), cmd, pos - 4u, sizeBytes);
-            if ((++s_un5VifTotal % 5000u) == 0u)
+            static const bool s_diag = [] { const char *e = std::getenv("PS2_UN5_DIAG"); return e && e[0] == '1'; }(); // PS2_UN5_DIAG=1 liga
+            if ((++s_un5VifTotal % 5000u) == 0u && s_diag)
             {
                 uint64_t unpack = 0;
                 for (uint32_t k = 0x60; k < 0x80; ++k)
