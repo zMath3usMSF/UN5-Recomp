@@ -1,6 +1,8 @@
 #include "Common.h"
 #include "Pad.h"
 
+#include <chrono>
+
 namespace ps2_stubs
 {
     namespace
@@ -138,6 +140,43 @@ namespace ps2_stubs
             setButton(state, kPadBtnStart, IsGamepadButtonDown(gamepad, GAMEPAD_BUTTON_MIDDLE_RIGHT));
         }
 
+        void applyAutoPad(PadInputState &state)
+        {
+            // PS2_AUTOPAD="12:S,20:X,25.5:D": aperta o botao por 0,2 s nesse segundo desde o inicio
+            // (S=Start X C V Z U D L R). Para testes sem ninguem no controle.
+            static const std::vector<std::pair<double, char>> s_auto = []
+            {
+                std::vector<std::pair<double, char>> v;
+                const char *e = std::getenv("PS2_AUTOPAD");
+                for (const char *p = e; p && *p;)
+                {
+                    char *end = nullptr;
+                    const double t = std::strtod(p, &end);
+                    if (end == p || *end != ':' || !end[1])
+                        break;
+                    v.push_back({t, end[1]});
+                    p = end + 2;
+                    while (*p == ',' || *p == ' ')
+                        ++p;
+                }
+                return v;
+            }();
+            if (!s_auto.empty())
+            {
+                static const auto s_t0 = std::chrono::steady_clock::now();
+                const double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - s_t0).count();
+                for (const auto &[t, k] : s_auto)
+                {
+                    if (now < t || now >= t + 0.2)
+                        continue;
+                    const uint16_t bit = k == 'S' ? kPadBtnStart : k == 'X' ? kPadBtnCross : k == 'C' ? kPadBtnCircle
+                                       : k == 'V' ? kPadBtnTriangle : k == 'Z' ? kPadBtnSquare : k == 'U' ? kPadBtnUp
+                                       : k == 'D' ? kPadBtnDown : k == 'L' ? kPadBtnLeft : k == 'R' ? kPadBtnRight : 0;
+                    setButton(state, bit, true);
+                }
+            }
+        }
+
         void applyKeyboardState(PadInputState &state, bool allowAnalog)
         {
             if (!IsWindowReady())
@@ -166,6 +205,7 @@ namespace ps2_stubs
 
             setButton(state, kPadBtnStart, IsKeyDown(KEY_ENTER));
             setButton(state, kPadBtnSelect, IsKeyDown(KEY_RIGHT_SHIFT));
+
             setButton(state, kPadBtnL3, IsKeyDown(KEY_LEFT_CONTROL));
             setButton(state, kPadBtnR3, IsKeyDown(KEY_RIGHT_CONTROL));
 
@@ -318,6 +358,7 @@ namespace ps2_stubs
                 }
             }
 
+            applyAutoPad(state);
             fillPadStatus(outData, state, portState);
 
             {
