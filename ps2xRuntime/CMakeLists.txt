@@ -444,6 +444,12 @@ file(GLOB RUNNER_SRC_FILES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runner/*.cpp"
 )
 
+# Overlays recompilados separadamente (tools/overlays/build_overlay.py), um por pasta.
+file(GLOB_RECURSE OVERLAY_SRC_FILES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/overlays/*.cpp"
+)
+list(APPEND RUNNER_SRC_FILES ${OVERLAY_SRC_FILES})
+
 set(RUNNER_MAIN_CPP "${CMAKE_CURRENT_SOURCE_DIR}/src/runner/main.cpp")
 set(ROOT_MAIN_CPP "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
 
