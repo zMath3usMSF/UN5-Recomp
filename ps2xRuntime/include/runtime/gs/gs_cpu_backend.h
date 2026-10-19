@@ -93,7 +93,13 @@ public:
     void SnapshotVram(std::vector<uint8_t> &out) const override;
     GSTransferSnapshot GetTransferSnapshot() const override;
 
+    // Ligado quando so uma thread usa o backend (GSThreadedBackend): o Present converte direto
+    // da VRAM em vez de tirar uma copia de 4 MB para nao segurar o lock de quem desenha.
+    void SetPresentInPlace(bool inPlace) { m_presentInPlace = inPlace; }
+
 private:
+    bool m_presentInPlace = false;
+    uint64_t m_workSerial = 0; // muda a cada desenho/upload/copia (ver [GS fps] no Present)
     void ResetUnlocked();
     void LoadClutUnlocked(const GSTex0Reg &tex0, const GSTexClutReg &texclut);
     uint32_t ReadVramUnlocked(uint32_t psm, uint32_t base, uint32_t bw, uint32_t x, uint32_t y) const;

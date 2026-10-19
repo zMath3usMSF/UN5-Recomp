@@ -1,5 +1,6 @@
 #include "runtime/gs/gs_frontend.h"
 #include "runtime/gs/gs_cpu_backend.h"
+#include "runtime/gs/gs_threaded_backend.h"
 #include "ps2_log.h"
 #include "runtime/ps2_memory.h"
 #include <atomic>
@@ -105,8 +106,23 @@ namespace
 }
 
 
+namespace
+{
+    // Rasterizador por software numa thread propria (PS2_GS_ASYNC=0 roda direto em quem chama).
+    std::unique_ptr<GSRasterBackend> makeDefaultBackend()
+    {
+        if (GSThreadedBackend::EnabledByEnvironment())
+        {
+            auto cpu = std::make_unique<GSCpuBackend>();
+            cpu->SetPresentInPlace(true);
+            return std::make_unique<GSThreadedBackend>(std::move(cpu));
+        }
+        return std::make_unique<GSCpuBackend>();
+    }
+}
+
 GS::GS()
-    : m_backend(std::make_unique<GSCpuBackend>())
+    : m_backend(makeDefaultBackend())
 {
     reset();
 }
@@ -117,7 +133,7 @@ void GS::init(uint8_t *vram, uint32_t vramSize, GSRegisters *privRegs)
     m_localMemorySize = vramSize;
     m_privRegs = privRegs;
     if (!m_backend)
-        m_backend = std::make_unique<GSCpuBackend>();
+        m_backend = makeDefaultBackend();
     m_backend->Initialize(vram, vramSize);
     reset();
 }

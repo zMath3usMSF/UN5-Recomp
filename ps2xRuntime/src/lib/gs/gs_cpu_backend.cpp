@@ -7,6 +7,9 @@
 #include "runtime/gs/ps2_gs_memory.h"
 #include "ps2_log.h"
 #include <atomic>
+#if defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__)
+#include <immintrin.h>
+#endif
 #include <chrono>
 #include <algorithm>
 #include <cmath>
@@ -913,6 +916,7 @@ namespace
 
 void GSCpuBackend::DrawPrimitive(const GSPrimitiveBatch &batch)
 {
+    ++m_workSerial;
     const GSDrawState &state = batch.state;
     const auto &ctx = state.context;
     {
@@ -1717,70 +1721,110 @@ namespace
 
         int workers() const { return static_cast<int>(m_threads.size()); }
 
-        // Roda job(i) para i em [0, count) e espera todos terminarem. O chamador roda o 0.
+        // Roda job(i) para i em [0, count) e espera todos terminarem. O chamador tambem pega itens.
+        //
+        // Os itens saem de uma palavra atomica (geracao | count | proximo indice) por CAS, sem
+        // mutex por item, e os workers giram um pouco antes de dormir: no Windows acordar uma
+        // thread pela condition_variable custava dezenas de us por triangulo, e a thread do GS
+        // passava ~20% do tempo esperando o join.
         void run(int count, const std::function<void(int)> &job)
         {
+            m_job.store(&job, std::memory_order_relaxed);
+            m_pending.store(count, std::memory_order_relaxed);
+            m_generation = (m_generation + 1u) & kGenMask;
+            m_word.store((m_generation << kGenShift) | (static_cast<uint64_t>(count) << kCountShift), std::memory_order_seq_cst);
+            if (m_sleepers.load(std::memory_order_seq_cst) > 0)
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
-                m_job = &job;
-                m_next = 1;
-                m_count = count;
-                m_pending = count - 1;
-                ++m_generation;
+                m_cv.notify_all();
             }
-            m_cv.notify_all();
-            job(0);
-            for (;;)
+            while (claimAndRun())
             {
-                int index;
-                {
-                    std::lock_guard<std::mutex> lock(m_mutex);
-                    if (m_next >= m_count)
-                        break;
-                    index = m_next++;
-                }
-                job(index);
-                std::lock_guard<std::mutex> lock(m_mutex);
-                if (--m_pending == 0)
-                    m_doneCv.notify_all();
             }
-            std::unique_lock<std::mutex> lock(m_mutex);
-            m_doneCv.wait(lock, [this] { return m_pending == 0; });
-            m_job = nullptr;
+            for (uint32_t spin = 0; m_pending.load(std::memory_order_acquire) != 0; ++spin)
+            {
+                if (spin < 4096u)
+                    cpuRelax();
+                else
+                    std::this_thread::yield();
+            }
         }
 
     private:
-        void workerLoop()
+        static constexpr uint64_t kIndexMask = (1ull << 20) - 1ull;
+        static constexpr uint32_t kCountShift = 20;
+        static constexpr uint32_t kGenShift = 40;
+        static constexpr uint64_t kGenMask = (1ull << 24) - 1ull;
+
+        static void cpuRelax()
         {
-            uint64_t seen = 0;
+#if defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__)
+            _mm_pause();
+#else
+            std::this_thread::yield();
+#endif
+        }
+
+        bool hasWork() const
+        {
+            const uint64_t v = m_word.load(std::memory_order_acquire);
+            return (v & kIndexMask) < ((v >> kCountShift) & kIndexMask);
+        }
+
+        // Pega um item da geracao atual e roda. Um CAS que deu certo garante que a geracao nao
+        // terminou (o item ainda nao foi feito), entao m_job ainda e o job dela.
+        bool claimAndRun()
+        {
+            uint64_t v = m_word.load(std::memory_order_acquire);
             for (;;)
             {
-                const std::function<void(int)> *job = nullptr;
-                int index = 0;
+                const uint64_t index = v & kIndexMask;
+                if (index >= ((v >> kCountShift) & kIndexMask))
+                    return false;
+                if (m_word.compare_exchange_weak(v, v + 1u, std::memory_order_acq_rel, std::memory_order_acquire))
                 {
-                    std::unique_lock<std::mutex> lock(m_mutex);
-                    m_cv.wait(lock, [&] { return m_generation != seen && m_job != nullptr && m_next < m_count; });
-                    job = m_job;
-                    index = m_next++;
-                    if (m_next >= m_count)
-                        seen = m_generation;
+                    const std::function<void(int)> *job = m_job.load(std::memory_order_relaxed);
+                    (*job)(static_cast<int>(index));
+                    m_pending.fetch_sub(1, std::memory_order_acq_rel);
+                    return true;
                 }
-                (*job)(index);
-                std::lock_guard<std::mutex> lock(m_mutex);
-                if (--m_pending == 0)
-                    m_doneCv.notify_all();
+            }
+        }
+
+        void workerLoop()
+        {
+            for (;;)
+            {
+                if (claimAndRun())
+                    continue;
+                // Uns 50-100 us girando antes de dormir: os triangulos grandes chegam em sequencia.
+                bool found = false;
+                for (uint32_t spin = 0; spin < 2000u; ++spin)
+                {
+                    if (hasWork())
+                    {
+                        found = true;
+                        break;
+                    }
+                    cpuRelax();
+                }
+                if (found)
+                    continue;
+                std::unique_lock<std::mutex> lock(m_mutex);
+                m_sleepers.fetch_add(1, std::memory_order_seq_cst);
+                m_cv.wait(lock, [this] { return hasWork(); });
+                m_sleepers.fetch_sub(1, std::memory_order_seq_cst);
             }
         }
 
         std::vector<std::thread> m_threads;
         std::mutex m_mutex;
         std::condition_variable m_cv;
-        std::condition_variable m_doneCv;
-        const std::function<void(int)> *m_job = nullptr;
-        int m_next = 0;
-        int m_count = 0;
-        int m_pending = 0;
-        uint64_t m_generation = 0;
+        std::atomic<const std::function<void(int)> *> m_job{nullptr};
+        std::atomic<uint64_t> m_word{0};
+        std::atomic<int> m_pending{0};
+        std::atomic<int> m_sleepers{0};
+        uint64_t m_generation = 0; // so o chamador (uma thread por vez) mexe
     };
 
     Un5SpritePool *un5SpritePool()
@@ -1807,7 +1851,10 @@ static void DrawSpriteRowsParallel(int y0, int y1, int width, RowFn &rowFn, long
     // o pool custa dezenas a centenas de us por sprite, mais que desenhar 30 mil pixels direto
     // (o video do UN5 tem ~25 sprites assim por quadro).
     const long long area = static_cast<long long>(rows) * width;
-    const int chunks = (pool && area >= minArea && rows >= 16) ? std::min(pool->workers() + 1, rows / 8) : 1;
+    // Faixas menores que o numero de threads (4 por thread, minimo 8 linhas), tiradas da fila
+    // por quem estiver livre: num triangulo as faixas tem area muito diferente, e com uma faixa
+    // por thread o chamador ficava esperando a mais cheia (workers ~85% parados no profiler).
+    const int chunks = (pool && area >= minArea && rows >= 16) ? std::min((pool->workers() + 1) * 4, rows / 8) : 1;
     if (chunks <= 1)
     {
         rowFn(y0, y1);
@@ -2593,6 +2640,7 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
 {
     Un5GsTimer un5Timer(kUn5TUpload);
     std::lock_guard<std::mutex> lock(m_mutex);
+    ++m_workSerial;
     if (!data || sizeBytes == 0u || !m_vram || m_transferState.direction != 0u)
         return;
     if (m_transfer.trxreg.rrw == 0u || m_transfer.trxreg.rrh == 0u || m_transferState.totalPixels == 0u)
@@ -2648,8 +2696,11 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
                 const uint32_t run = std::min<uint32_t>(std::min<uint32_t>(rowLeft, (sizeBytes - offset) / 4u),
                                                         m_transferState.totalPixels - m_transferState.copiedPixels);
                 const uint32_t ty = m_transferState.y;
+                const uint32_t tx = m_transferState.x;
+                // Parte da linha uma vez (mesmo endereco do un5C32Byte, ver un5C32RowBytes).
+                const uint32_t rowBytes = un5C32RowBytes(dbp, dbw, ty);
                 for (uint32_t i = 0; i < run; ++i)
-                    std::memcpy(m_vram + un5C32Byte(dbp, dbw, m_transferState.x + i, ty), data + offset + i * 4u, 4u);
+                    std::memcpy(m_vram + ((rowBytes + un5C32ColBytes(tx + i)) & kUn5VramMask4), data + offset + i * 4u, 4u);
                 offset += run * 4u;
                 advancePixel(run);
                 break;
@@ -2708,8 +2759,25 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
             const uint32_t run = uploadRun(1u);
             const uint32_t tx = m_transferState.x;
             const uint32_t ty = m_transferState.y;
-            for (uint32_t i = 0; i < run; ++i)
-                writeFn(m_vram, dbp, dbw, tx + i, ty, data[offset + i]);
+            if (dpsm == GS_PSM_T8 && m_vramSize >= 0x400000u)
+            {
+                // Mesmo endereco do readT8Inline/WriteP8, com a parte da linha calculada uma vez
+                // (o WriteP8 por pixel era ~7% do GameThread na tela de titulo).
+                const uint16_t *table = GSMem::PageTableP8Data() + (ty & 63u) * 128u;
+                const uint32_t rowPage = (dbp >> 5u) + (ty >> 6u) * ((dbw * 64u) / 128u);
+                const uint32_t blockBase = (dbp & 31u) * 256u;
+                for (uint32_t i = 0; i < run; ++i)
+                {
+                    const uint32_t x = tx + i;
+                    const uint32_t pixel = (rowPage + (x >> 7u)) * 8192u + blockBase + table[x & 127u];
+                    m_vram[pixel & (0x400000u - 1u)] = data[offset + i];
+                }
+            }
+            else
+            {
+                for (uint32_t i = 0; i < run; ++i)
+                    writeFn(m_vram, dbp, dbw, tx + i, ty, data[offset + i]);
+            }
             offset += run;
             advancePixel(run);
             break;
@@ -2718,6 +2786,35 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
         case GS_PSM_T4HL:
         case GS_PSM_T4HH:
         {
+            if (dpsm == GS_PSM_T4 && m_vramSize >= 0x400000u && (m_transferState.copiedPixels & 1u) == 0u)
+            {
+                // Trecho par ate o fim da linha: dois pixels por byte, sem divisao/modulo por pixel.
+                // Endereco igual ao readT4Inline/WriteP4.
+                const uint32_t rowLeft = rrw - (m_transferState.copiedPixels % rrw);
+                uint32_t run = std::min<uint32_t>(std::min<uint32_t>(rowLeft, (sizeBytes - offset) * 2u),
+                                                  m_transferState.totalPixels - m_transferState.copiedPixels);
+                run &= ~1u;
+                if (run != 0u)
+                {
+                    const uint32_t tx = m_transferState.x;
+                    const uint32_t ty = m_transferState.y;
+                    const uint16_t *table = GSMem::PageTableP4Data() + (ty & 127u) * 128u;
+                    const uint32_t rowPage = (dbp >> 5u) + (ty >> 7u) * ((dbw * 64u) / 128u);
+                    const uint32_t blockBase = (dbp & 31u) * 512u;
+                    for (uint32_t i = 0; i < run; ++i)
+                    {
+                        const uint32_t x = tx + i;
+                        const uint32_t pixel = (rowPage + (x >> 7u)) * 16384u + blockBase + table[x & 127u];
+                        const uint32_t value = (data[offset + (i >> 1u)] >> ((i & 1u) * 4u)) & 0x0Fu;
+                        uint8_t &dst = m_vram[(pixel >> 1u) & (0x400000u - 1u)];
+                        const uint32_t shift = (pixel & 1u) * 4u;
+                        dst = static_cast<uint8_t>((dst & ~(0x0Fu << shift)) | (value << shift));
+                    }
+                    offset += run / 2u;
+                    advancePixel(run);
+                    break;
+                }
+            }
             const uint8_t packed = data[offset++];
             const uint32_t firstPixel = m_transferState.copiedPixels;
             WriteVramUnlocked(dpsm, dbp, dbw,
@@ -2744,6 +2841,7 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
 void GSCpuBackend::PerformLocalToLocalTransfer()
 {
     Un5GsTimer un5Timer(kUn5TLocal);
+    ++m_workSerial;
     if (!m_vram)
         return;
 
@@ -2867,6 +2965,7 @@ uint32_t GSCpuBackend::ConsumeLocalToHostBytes(uint8_t *dst, uint32_t maxBytes)
 bool GSCpuBackend::ClearFramebuffer(const GSContext &context, uint32_t rgba)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    ++m_workSerial;
     if (!m_vram || context.frame.fbw == 0u)
         return false;
     m_texturePageCache.Invalidate();
@@ -3035,6 +3134,27 @@ bool GSCpuBackend::CopyFrameToHostRgba(const GSFrameReg &frame,
 PresentationFrame GSCpuBackend::Present(const GSPresentationRequest &request)
 {
     Un5GsTimer un5Timer(kUn5TPresent);
+    {
+        // [GS fps] quadros com desenho novo desde o present anterior, por segundo: e o fps que
+        // aparece na tela (o host apresenta a cada vsync, mesmo sem quadro novo do jogo).
+        static uint64_t s_lastSerial = ~0ull;
+        static uint32_t s_newFrames = 0u;
+        static auto s_start = std::chrono::steady_clock::now();
+        const uint64_t serial = m_workSerial;
+        if (serial != s_lastSerial)
+        {
+            s_lastSerial = serial;
+            ++s_newFrames;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        const double seconds = std::chrono::duration<double>(now - s_start).count();
+        if (seconds >= 2.0)
+        {
+            std::fprintf(stderr, "[GS fps] quadros novos=%.1f/s\n", s_newFrames / seconds);
+            s_newFrames = 0u;
+            s_start = now;
+        }
+    }
     // Snapshot local memory under the backend lock, then perform the expensive
     // display conversion without holding the producer-side raster lock.
     {
@@ -3050,13 +3170,26 @@ PresentationFrame GSCpuBackend::Present(const GSPresentationRequest &request)
                   g_un5FrameTexPrims.exchange(0u), static_cast<unsigned long long>(g_un5FrameTexArea.exchange(0u)));
     }
     thread_local std::vector<uint8_t> snapshot;
-    SnapshotVram(snapshot);
-    if (snapshot.empty())
-        return {};
-
-    thread_local GSCpuBackend snapshotBackend;
-    snapshotBackend.Initialize(snapshot.data(), static_cast<uint32_t>(snapshot.size()));
-    PresentationFrame presented = snapshotBackend.PresentFromLocalMemory(request);
+    thread_local GSCpuBackend snapshotCopy;
+    PresentationFrame presented;
+    const GSCpuBackend *source = this;
+    if (m_presentInPlace)
+    {
+        // So a thread do GS mexe na VRAM (GSThreadedBackend): converte direto, sem copiar 4 MB.
+        if (!m_vram || m_vramSize == 0u)
+            return {};
+        presented = PresentFromLocalMemory(request);
+    }
+    else
+    {
+        SnapshotVram(snapshot);
+        if (snapshot.empty())
+            return {};
+        snapshotCopy.Initialize(snapshot.data(), static_cast<uint32_t>(snapshot.size()));
+        presented = snapshotCopy.PresentFromLocalMemory(request);
+        source = &snapshotCopy;
+    }
+    const GSCpuBackend &snapshotBackend = *source;
 
     // [UN5 diag] Uma vez so (no present 300): salva fb0, fb112, a textura em 15360 (indices T8)
     // e a imagem apresentada em ps2_debug_dumps/*.ppm para ver onde a imagem some.
@@ -3097,7 +3230,9 @@ PresentationFrame GSCpuBackend::Present(const GSPresentationRequest &request)
                      static_cast<unsigned long long>(request.smode2), centroid(0u), centroid(112u * 32u), cp,
                      presented.width, presented.height);
     }
-    if (++s_un5PresentCount == 300)
+    // PS2_UN5_DUMP_PRESENT=N troca o present do dump (padrao 300).
+    static const int s_un5DumpAt = [] { const char *e = std::getenv("PS2_UN5_DUMP_PRESENT"); return e ? std::atoi(e) : 300; }();
+    if (++s_un5PresentCount == s_un5DumpAt)
     {
         auto writePpm = [](const char *path, uint32_t w, uint32_t h, auto &&pixelAt)
         {

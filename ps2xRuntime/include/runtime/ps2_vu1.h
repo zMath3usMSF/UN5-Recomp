@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
 
 class GS;
 class PS2Memory;
@@ -203,6 +204,10 @@ private:
     Unit m_unit;
     VU1State m_state;
     std::array<DecodedInstructionPair, kMaxDecodedPairs> m_decodedCodeCache{};
+    // Entrada i do cache vale se m_decodedStamp[i] == m_decodedStampCurrent (decodificada sob demanda).
+    std::array<uint32_t, kMaxDecodedPairs> m_decodedStamp{};
+    uint32_t m_decodedStampCurrent = 0;
+    DecodedInstructionPair m_uncachedDecoded{};
     const uint8_t *m_cachedVuCode = nullptr;
     const PS2Memory *m_cachedMemory = nullptr;
     uint32_t m_cachedCodeSize = 0;
@@ -223,6 +228,16 @@ private:
     std::array<std::array<uint64_t, 4>, 32> m_vfLatestWrite{};
     std::array<uint64_t, 16> m_viLatestWrite{};
     std::array<uint64_t, 4> m_accLatestWrite{};
+
+    static constexpr uint64_t kNoCommit = ~0ull;
+    // Menor readyCycle entre as entradas validas dos pipelines (kNoCommit se nenhuma).
+    uint64_t m_nextCommitCycle = kNoCommit;
+    void noteCommit(uint64_t readyCycle)
+    {
+        if (readyCycle < m_nextCommitCycle)
+            m_nextCommitCycle = readyCycle;
+    }
+    void resetXgkick();
 
     uint64_t m_cycle = 0;
     uint64_t m_nextWriteSequence = 0;
@@ -250,7 +265,7 @@ private:
     static void addVfWrite(InstructionUsage &usage, uint8_t reg, uint8_t lanes);
     static uint8_t vfReadLanes(const InstructionUsage &usage, uint8_t reg);
     DecodedInstructionPair decodeInstructionPair(const uint8_t *vuCode, uint32_t pc) const;
-    DecodedInstructionPair getDecodedInstructionPairForPc(const uint8_t *vuCode, uint32_t codeSize, PS2Memory *memory, uint32_t pc);
+    const DecodedInstructionPair &getDecodedInstructionPairForPc(const uint8_t *vuCode, uint32_t codeSize, PS2Memory *memory, uint32_t pc);
     void rebuildDecodedCodeCache(const uint8_t *vuCode, uint32_t codeSize, const PS2Memory *memory, uint64_t generation);
 
     void execUpper(uint32_t instr);
@@ -287,8 +302,50 @@ private:
     void markPairWrites(const DecodedInstructionPair &decoded);
     bool pipelinesPending() const;
 
-    float normalizeOperand(float value) const;
-    float normalizeResult(float value, uint32_t &laneFlags) const;
+    // Inline: chamadas em todo operando de FMAC, a partir dos tres arquivos da VU.
+    float normalizeOperand(float value) const
+    {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &value, sizeof(bits));
+        const uint32_t exponent = (bits >> 23) & 0xFFu;
+        if (exponent == 0u)
+        {
+            bits &= 0x80000000u;
+        }
+        else if (exponent == 0xFFu)
+        {
+            bits = (bits & 0x80000000u) | 0x7F7FFFFFu;
+        }
+        std::memcpy(&value, &bits, sizeof(value));
+        return value;
+    }
+    float normalizeResult(float value, uint32_t &laneFlags) const
+    {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &value, sizeof(bits));
+        const uint32_t sign = bits & 0x80000000u;
+        const uint32_t magnitude = bits & 0x7FFFFFFFu;
+        const uint32_t exponent = (bits >> 23) & 0xFFu;
+
+        laneFlags = sign != 0u ? 0x2u : 0u;
+        if (magnitude == 0u)
+        {
+            laneFlags |= 0x1u;
+        }
+        else if (exponent == 0u)
+        {
+            laneFlags |= 0x5u;
+            bits = sign;
+        }
+        else if (exponent == 0xFFu)
+        {
+            laneFlags |= 0x8u;
+            bits = sign | 0x7F7FFFFFu;
+        }
+
+        std::memcpy(&value, &bits, sizeof(value));
+        return value;
+    }
     uint32_t microAddressMask() const;
     int32_t readBranchVi(uint8_t reg) const;
     void recordViWriteForBranch(uint8_t reg, int32_t oldValue);
