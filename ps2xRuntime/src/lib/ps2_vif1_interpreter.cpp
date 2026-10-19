@@ -1,3 +1,4 @@
+#include <vector>
 // Based on Blackline Interactive implementation
 #include "runtime/ps2_memory.h"
 #include <cstring>
@@ -348,6 +349,13 @@ namespace
 // PROXIMO(S) DIRECT/DIRECTHL (o VIF continua lendo codigos VIF normalmente). O runtime antes
 // lia os bytes seguintes crus (incluindo o codigo VIF), desalinhava tudo e desenhava lixo.
 static uint32_t s_un5DirectRemainQw = 0u;
+// Resto de um MPG que nao coube no bloco de DMA atual (continua no proximo bloco).
+static uint32_t s_vif1MpgRemainBytes = 0u;
+static uint32_t s_vif1MpgDest = 0u;
+// UNPACK cujos dados atravessam o fim do bloco de DMA: junta o comando e os dados ate
+// completar e entao processa como um UNPACK inteiro.
+static std::vector<uint8_t> s_vif1PendingUnpack;
+static uint32_t s_vif1PendingUnpackNeed = 0u;
 static bool s_un5DirectRemainHl = false;
 
 void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
@@ -396,6 +404,42 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
 
     while (pos + 4 <= sizeBytes)
     {
+        if (s_vif1PendingUnpackNeed != 0u)
+        {
+            const uint32_t take = std::min<uint32_t>(s_vif1PendingUnpackNeed, sizeBytes - pos);
+            if (take == 0u)
+                break;
+            s_vif1PendingUnpack.insert(s_vif1PendingUnpack.end(), data + pos, data + pos + take);
+            s_vif1PendingUnpackNeed -= take;
+            pos += take;
+            if (s_vif1PendingUnpackNeed == 0u)
+            {
+                std::vector<uint8_t> assembled;
+                assembled.swap(s_vif1PendingUnpack);
+                processVIF1Data(assembled.data(), static_cast<uint32_t>(assembled.size()));
+            }
+            continue;
+        }
+
+        // Resto de um MPG que atravessou o fim do bloco de DMA anterior: o microcodigo
+        // continua no inicio deste bloco, sem codigo VIF na frente.
+        if (s_vif1MpgRemainBytes != 0u)
+        {
+            const uint32_t chunk = std::min<uint32_t>(s_vif1MpgRemainBytes, sizeBytes - pos);
+            if (chunk == 0u)
+                break;
+            if (m_vu1Code && s_vif1MpgDest < PS2_VU1_CODE_SIZE)
+            {
+                const uint32_t copy = std::min<uint32_t>(chunk, PS2_VU1_CODE_SIZE - s_vif1MpgDest);
+                std::memcpy(m_vu1Code + s_vif1MpgDest, data + pos, copy);
+                markVU1CodeModified();
+            }
+            s_vif1MpgDest += chunk;
+            s_vif1MpgRemainBytes -= chunk;
+            pos += chunk;
+            continue;
+        }
+
         // [UN5 fix] Resto de um DIRECT/DIRECTHL que nao coube neste bloco de DMA:
         // os dados continuam no inicio do proximo bloco, sem codigo VIF na frente.
         if (s_un5DirectRemainQw != 0u)
@@ -574,20 +618,24 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
             uint32_t destAddr = (uint32_t)imm * 8u;
             const uint32_t instructionCount = (num == 0u) ? 256u : static_cast<uint32_t>(num);
             const uint32_t mpgBytes = instructionCount * 8u;
-            if (m_vu1Code && destAddr < PS2_VU1_CODE_SIZE && mpgBytes > 0)
+            // O microcodigo pode atravessar o fim deste bloco de DMA (cadeias com REF):
+            // copia o que ha aqui e guarda o resto para o inicio do proximo bloco.
+            const uint32_t available = sizeBytes - pos;
+            const uint32_t here = std::min<uint32_t>(mpgBytes, available);
+            if (m_vu1Code && destAddr < PS2_VU1_CODE_SIZE && here > 0u)
             {
-                uint32_t copyBytes = mpgBytes;
-                if (destAddr + copyBytes > PS2_VU1_CODE_SIZE)
-                    copyBytes = PS2_VU1_CODE_SIZE - destAddr;
-                if (pos + copyBytes <= sizeBytes)
-                {
-                    std::memcpy(m_vu1Code + destAddr, data + pos, copyBytes);
-                    markVU1CodeModified();
-                }
+                const uint32_t copyBytes = std::min<uint32_t>(here, PS2_VU1_CODE_SIZE - destAddr);
+                std::memcpy(m_vu1Code + destAddr, data + pos, copyBytes);
+                markVU1CodeModified();
+            }
+            if (here < mpgBytes)
+            {
+                s_vif1MpgRemainBytes = mpgBytes - here;
+                s_vif1MpgDest = destAddr + here;
+                pos = sizeBytes;
+                break;
             }
             pos += mpgBytes;
-            if (pos > sizeBytes)
-                break;
             continue;
         }
         else if (opcode == VIF_DIRECT || opcode == VIF_DIRECTHL)
@@ -675,6 +723,17 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
                 vuAddr = (vuAddr + (vif1_regs.tops & 0x3FFu)) & 0x3FFu;
 
             const bool zeroExtend = (imm & 0x4000u) != 0u;
+
+            if (totalBytes > 0u && pos + totalBytes > sizeBytes)
+            {
+                // Os dados continuam no proximo bloco de DMA: guarda comando + dados.
+                s_vif1PendingUnpack.resize(4u);
+                std::memcpy(s_vif1PendingUnpack.data(), &cmd, 4u);
+                s_vif1PendingUnpack.insert(s_vif1PendingUnpack.end(), data + pos, data + sizeBytes);
+                s_vif1PendingUnpackNeed = totalBytes - (sizeBytes - pos);
+                pos = sizeBytes;
+                break;
+            }
 
             if (m_vu1Data && totalBytes > 0 && pos + totalBytes <= sizeBytes)
             {
