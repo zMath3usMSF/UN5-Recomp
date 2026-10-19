@@ -1707,7 +1707,12 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
         }
     }
     bool programEnded = false;
-    while (m_cycle < budgetEnd && !m_stopRequested)
+    // Microprograma recompilado (ps2_vu1_jit.cpp): 0 = terminou, 1 = limite de ciclos,
+    // 2 = o interpretador continua de m_state.pc, -1 = nao ha programa compilado.
+    const int jitResult = jitTryRun(vuCode, codeSize, vuData, dataSize, memory, budgetEnd);
+    if (jitResult == 0)
+        programEnded = true;
+    while (jitResult != 0 && jitResult != 1 && m_cycle < budgetEnd && !m_stopRequested)
     {
         commitReadyPipelines();
         if (m_state.pc + 8u > codeSize)

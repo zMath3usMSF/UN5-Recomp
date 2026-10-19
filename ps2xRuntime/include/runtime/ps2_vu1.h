@@ -7,6 +7,7 @@
 
 class GS;
 class PS2Memory;
+struct VU1JitCtx;
 
 struct VU1State
 {
@@ -62,6 +63,10 @@ public:
 
     VU1State &state() { return m_state; }
     const VU1State &state() const { return m_state; }
+
+    // Usados pelo codigo do recompilador (ps2_vu1_jit.cpp / vu1_jit_gen.inc).
+    void jitSlowPair(uint32_t upper, uint32_t lower, uint32_t pc, uint32_t &workClip);
+    void jitXgkick(uint32_t qwordAddress);
 
 private:
     enum Pipeline : uint8_t
@@ -254,6 +259,16 @@ private:
     bool m_stopRequested = false;
     bool m_pendingHaltD = false;
     bool m_pendingHaltT = false;
+
+    // Roda o microprograma compilado, se houver. -1 = sem programa (interpretador);
+    // 0 = terminou (E-bit); 1 = estourou o limite de ciclos; 2 = interpretador continua em pc.
+    int jitTryRun(const uint8_t *vuCode, uint32_t codeSize, uint8_t *vuData, uint32_t dataSize,
+                  PS2Memory *memory, uint64_t budgetEnd);
+    uint64_t m_jitHash = 0;
+    uint64_t m_jitGeneration = ~0ull;
+    const uint8_t *m_jitCode = nullptr;
+    int (*m_jitFn)(VU1JitCtx &, uint32_t) = nullptr;
+    bool m_jitHashValid = false;
 
     void run(uint8_t *vuCode, uint32_t codeSize,
              uint8_t *vuData, uint32_t dataSize,
