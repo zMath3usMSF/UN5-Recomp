@@ -1693,6 +1693,8 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
     const uint64_t un5XgBefore = g_un5Vu1.xgStart;
     const bool trace = m_unit == Unit::VU1 && GsTrace::on();
     const auto traceStart = trace ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    if (trace)
+        GsTrace::vu1Begin();
     // [UN5 vu1] dump: primeira execucao de cada PC inicial (codigo + dados antes/depois).
     static uint32_t s_dumpPcs[16] = {};
     static uint32_t s_dumpCount = 0u;

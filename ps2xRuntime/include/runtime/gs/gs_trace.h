@@ -54,6 +54,9 @@ namespace GsTrace
     // O EE ficou parado esperando a fila da thread da GS esvaziar (a GS nao da conta).
     void gsQueueWait(uint64_t ns);
 
+    // Inicio de uma execucao do VU1 (para separar o tempo do microcodigo do tempo dos pacotes do XGKICK).
+    void vu1Begin();
+
     // Fim de uma execucao do VU1. how: "fim", "ciclos", "parou", "pcfora". jit: 1 = recompilado,
     // 0 = interpretado. ns = tempo de parede (inclui os pacotes do XGKICK processados dentro).
     void vu1Run(uint32_t startPc, uint32_t endPc, uint64_t cycles, uint32_t xgkicks, const char *how,

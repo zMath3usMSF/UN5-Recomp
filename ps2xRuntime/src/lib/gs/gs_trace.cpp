@@ -179,7 +179,7 @@ namespace GsTrace
             uint64_t imageBytes = 0;
             uint32_t cluts = 0, texFlushes = 0;
             uint32_t vuRuns = 0, vuJit = 0, vuInterp = 0, vuXgkick = 0;
-            uint64_t vuCycles = 0, vuNs = 0, gifNs = 0, queueWaitNs = 0;
+            uint64_t vuCycles = 0, vuNs = 0, vuNetNs = 0, gifNs = 0, queueWaitNs = 0;
             uint32_t queueWaits = 0;
             uint32_t dmaChains = 0, dmaTagsMax = 0;
             uint32_t reorders = 0, path3Masked = 0, issues = 0;
@@ -244,7 +244,7 @@ namespace GsTrace
             uint32_t secFrames = 0;
             uint64_t secPrims = 0, secVuRuns = 0, secVuNs = 0, secGifNs = 0, secVuInterp = 0;
             uint32_t secFlicker = 0;
-            uint64_t secQueueNs = 0;
+            uint64_t secQueueNs = 0, secVuNetNs = 0;
         };
 
         State &S()
@@ -436,7 +436,7 @@ namespace GsTrace
                 std::fprintf(s.framesFile,
                              "q=%llu t=%.3fs dur=%.1fms vs=%llu fim=%s | pac p1=%u p2=%u p3=%u p3n=%u ?=%u (%lluKB) tags P%u R%u I%u D%u | "
                              "prims=%u [pt%u ln%u ls%u tri%u str%u fan%u spr%u] tex=%u abe=%u area=%llu | xfer=%u (h2l%u l2h%u l2l%u, %lluKB) "
-                             "clut=%u tflush=%u | vu1 runs=%u jit=%u int=%u ciclos=%lluk xg=%u %.2fms [%s ] | gif %.2fms | fila GS cheia %ux %.2fms | dma cadeias=%u maxTags=%u | reord=%u p3mask=%u "
+                             "clut=%u tflush=%u | vu1 runs=%u jit=%u int=%u ciclos=%lluk xg=%u %.2fms (so microcodigo %.2fms) [%s ] | gif %.2fms | fila GS cheia %ux %.2fms | dma cadeias=%u maxTags=%u | reord=%u p3mask=%u "
                              "naoTrat=%u piscadas=%u | alvos%s\n",
                              static_cast<unsigned long long>(s.frameIndex), nowSecs(s), ms,
                              static_cast<unsigned long long>(s.vsyncNow - f.vsyncStart), why, f.packets[1], f.packets[2], f.packets[3],
@@ -445,7 +445,7 @@ namespace GsTrace
                              f.prims[0], f.prims[1], f.prims[2], f.prims[3], f.prims[4], f.prims[5], f.prims[6], f.texPrims, f.abePrims,
                              static_cast<unsigned long long>(f.area), f.xfers, f.xferDir[0], f.xferDir[1], f.xferDir[2],
                              static_cast<unsigned long long>(f.imageBytes / 1024u), f.cluts, f.texFlushes, f.vuRuns, f.vuJit, f.vuInterp,
-                             static_cast<unsigned long long>(f.vuCycles / 1000u), f.vuXgkick, f.vuNs / 1e6, vu.c_str(), f.gifNs / 1e6,
+                             static_cast<unsigned long long>(f.vuCycles / 1000u), f.vuXgkick, f.vuNs / 1e6, f.vuNetNs / 1e6, vu.c_str(), f.gifNs / 1e6,
                              f.queueWaits, f.queueWaitNs / 1e6, f.dmaChains, f.dmaTagsMax, f.reorders, f.path3Masked, f.issues, flicker, targets.c_str());
             }
 
@@ -459,6 +459,7 @@ namespace GsTrace
                 s.secPrims += f.prims[i];
             s.secVuRuns += f.vuRuns;
             s.secVuNs += f.vuNs;
+            s.secVuNetNs += f.vuNetNs;
             s.secGifNs += f.gifNs;
             s.secVuInterp += f.vuInterp;
             s.secFlicker += flicker;
@@ -467,12 +468,13 @@ namespace GsTrace
             if (secs >= 1.0)
             {
                 std::fprintf(stderr, "[GS trace] %.1fs: quadros do jogo=%.1f/s prims/quadro=%.0f vu1/quadro=%.0f (interp %.0f) "
-                                     "vu1=%.1fms/s gif=%.1fms/s espera fila GS=%.1fms/s piscadas=%u naoTratados=%zu\n",
+                                     "vu1=%.1fms/s (microcodigo %.1fms/s) gif=%.1fms/s espera fila GS=%.1fms/s piscadas=%u naoTratados=%zu\n",
                              nowSecs(s), s.secFrames / secs, s.secFrames ? double(s.secPrims) / s.secFrames : 0.0,
                              s.secFrames ? double(s.secVuRuns) / s.secFrames : 0.0, s.secFrames ? double(s.secVuInterp) / s.secFrames : 0.0,
-                             s.secVuNs / 1e6 / secs, s.secGifNs / 1e6 / secs, s.secQueueNs / 1e6 / secs, s.secFlicker, s.issues.size());
+                             s.secVuNs / 1e6 / secs, s.secVuNetNs / 1e6 / secs, s.secGifNs / 1e6 / secs, s.secQueueNs / 1e6 / secs, s.secFlicker, s.issues.size());
                 s.secStart = now;
                 s.secQueueNs = 0;
+                s.secVuNetNs = 0;
                 s.secFrames = 0;
                 s.secPrims = s.secVuRuns = s.secVuNs = s.secGifNs = s.secVuInterp = 0;
                 s.secFlicker = 0;
@@ -534,6 +536,10 @@ namespace GsTrace
 #endif
         }
 
+        // execucao do VU1 em andamento nesta thread e o tempo dos pacotes GIF processados dentro dela
+        thread_local bool t_inVu1 = false;
+        thread_local uint64_t t_vu1NestedGifNs = 0;
+
         int pathSlot(int path)
         {
             return (path >= 1 && path <= kPathNative) ? path : 0;
@@ -584,7 +590,12 @@ namespace GsTrace
         if (s.packetDepth == 0u)
             return;
         if (--s.packetDepth == 0u)
-            s.frame.gifNs += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - s.packetStart).count());
+        {
+            const uint64_t ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - s.packetStart).count());
+            s.frame.gifNs += ns;
+            if (t_inVu1)
+                t_vu1NestedGifNs += ns;
+        }
         s.path = -1;
     }
 
@@ -915,6 +926,12 @@ namespace GsTrace
         cap(s, "FILA GS CHEIA: EE esperou %.3fms\n", ns / 1e6);
     }
 
+    void vu1Begin()
+    {
+        t_inVu1 = true;
+        t_vu1NestedGifNs = 0;
+    }
+
     void vu1Run(uint32_t startPc, uint32_t endPc, uint64_t cycles, uint32_t xgkicks, const char *how, int jit, uint64_t hash,
                 uint64_t ns, uint32_t top, uint32_t itop)
     {
@@ -926,6 +943,9 @@ namespace GsTrace
         f.vuCycles += cycles;
         f.vuXgkick += xgkicks;
         f.vuNs += ns;
+        const uint64_t nested = t_inVu1 ? std::min(t_vu1NestedGifNs, ns) : 0u;
+        f.vuNetNs += ns - nested;
+        t_inVu1 = false;
         if (jit)
             ++f.vuJit;
         else
