@@ -5,8 +5,8 @@ nao-zero, vai ate um 'jr ra' (mais o delay slot) depois do qual nenhum branch do
 bloco aponta, e o resto do vao (padding de zeros) e pulado. Blocos com cara de dado
 (ponteiros para dentro do overlay, branch para fora do bloco, sem 'jr ra') sao descartados.
 
-Uso: python tools/overlays/find_gap_functions.py BTL [--csv out/overlays/BTL/BTL.csv]
-Imprime os inicios separados por virgula (para o --extra do build_overlay.py).
+Uso: python tools/overlays/find_gap_functions.py BTL [--csv <CSV do Ghidra do overlay>]
+O build_overlay.py ja chama find_functions(); rodar sozinho so lista o que achou.
 """
 import argparse
 import csv
@@ -15,6 +15,7 @@ import struct
 import sys
 
 DEFAULT_GAME_DIR = "C:/Users/zMath3usMSF/Desktop/UN5Decomp"
+DEFAULT_MAIN_CSV = "C:/Users/zMath3usMSF/Desktop/config.csv"
 JR_RA = 0x03E00008
 
 
@@ -74,6 +75,35 @@ def split_gap(w, g0, g1, lo, hi):
     return found
 
 
+def find_functions(data, csv_path):
+    """[(inicio, fim)] das funcoes nos vaos do CSV, dentro da faixa do overlay."""
+    base = struct.unpack_from("<I", data, 8)[0]
+    hi = base + len(data)
+
+    def w(a):
+        return struct.unpack_from("<I", data, a - base)[0]
+
+    rows = []
+    for r in csv.reader(open(csv_path)):
+        if len(r) < 3 or not r[1].lower().startswith("0x"):
+            continue
+        s, e = int(r[1], 16), min(int(r[2], 16), hi)
+        if not base <= s < hi:
+            continue
+        if e - s < 8 or (e & 3):
+            e = s  # Fim invalido do Ghidra (Inicio+1): o corpo entra na varredura
+        rows.append((s, e))
+    rows.sort()
+    found = []
+    if not rows:
+        return found
+    first_code = rows[0][0]
+    for (s0, e0), (s1, _) in zip(rows, rows[1:]):
+        if s1 > e0:
+            found += split_gap(w, e0, s1, first_code, hi)
+    return found
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("name")
@@ -82,22 +112,10 @@ def main():
     ap.add_argument("--game", default=DEFAULT_GAME_DIR)
     args = ap.parse_args()
     name = args.name.upper()
-    repo = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-    csv_path = args.csv or os.path.join(repo, "out", "overlays", name, name + ".csv")
+    # o CSV de origem do Ghidra (nao o out/overlays/<NOME>/<NOME>.csv, que ja traz os extras)
+    csv_path = args.csv or DEFAULT_MAIN_CSV
     data = open(args.bin or os.path.join(args.game, "PRG", name + ".BIN"), "rb").read()
-    base = struct.unpack_from("<I", data, 8)[0]
-    hi = base + len(data)
-
-    def w(a):
-        return struct.unpack_from("<I", data, a - base)[0]
-
-    rows = sorted((int(r[1], 16), int(r[2], 16)) for r in csv.reader(open(csv_path))
-                  if len(r) > 2 and r[1].lower().startswith("0x"))
-    found = []
-    first_code = rows[0][0]
-    for (s0, e0), (s1, _) in zip(rows, rows[1:]):
-        if s1 > e0:
-            found += split_gap(w, e0, s1, first_code, hi)
+    found = find_functions(data, csv_path)
     for s, e in found:
         print("  0x%x - 0x%x (%d bytes)" % (s, e, e - s), file=sys.stderr)
     print("%d funcoes novas" % len(found), file=sys.stderr)

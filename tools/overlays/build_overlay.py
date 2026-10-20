@@ -18,6 +18,8 @@ Passos:
 Uso (na raiz do repo):
   python tools/overlays/build_overlay.py BTL
   python tools/overlays/build_overlay.py ADV --csv C:/caminho/ADV.csv
+As funcoes nos vaos do CSV (find_gap_functions.py) e as do descritor do modulo
+(header +0x18) entram sozinhas; --extra so para casos que escaparem disso.
 """
 import argparse
 import csv
@@ -27,6 +29,9 @@ import shutil
 import struct
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import find_gap_functions  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEFAULT_GAME_DIR = "C:/Users/zMath3usMSF/Desktop/UN5Decomp"
@@ -84,6 +89,10 @@ def write_csv(path, src_csv, lo, hi, extra_starts):
             start = int(r[1], 16)
             if lo <= start < hi and start not in seen:
                 end = min(int(r[2], 16), hi)
+                if end - start < 8 or (end & 3):
+                    # o Ghidra grava Fim = Inicio+1 em funcoes que nao analisou;
+                    # sem fim valido, a funcao vai ate o inicio da proxima
+                    end = 0
                 rows.append((r[0], start, end))
                 seen.add(start)
     for start in extra_starts:
@@ -241,9 +250,20 @@ def main():
     elf = os.path.join(work, name + ".elf")
     build_elf(elf, base, data)
 
+    src_csv = args.csv or DEFAULT_MAIN_CSV
     extra = [int(x, 0) for x in args.extra.split(",") if x.strip()]
+    # descritor do modulo (header +0x18): ponteiros para init/funcoes do overlay
+    desc = struct.unpack_from("<I", data, 0x18)[0]
+    if base <= desc < hi - 16:
+        for i in range(4):
+            p = struct.unpack_from("<I", data, desc - base + 4 * i)[0]
+            if base <= p < hi and (p & 3) == 0:
+                extra.append(p)
+    gaps = find_gap_functions.find_functions(data, src_csv)
+    print("vaos do CSV: %d funcoes novas" % len(gaps))
+    extra += [s for s, _ in gaps]
     csv_path = os.path.join(work, name + ".csv")
-    n = write_csv(csv_path, args.csv or DEFAULT_MAIN_CSV, base, hi, extra)
+    n = write_csv(csv_path, src_csv, base, hi, extra)
     print("CSV: %d funcoes" % n)
     toml_path = os.path.join(work, "config.toml")
     write_toml(toml_path, elf, stage, csv_path)
