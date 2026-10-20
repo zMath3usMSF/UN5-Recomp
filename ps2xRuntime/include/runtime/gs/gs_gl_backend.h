@@ -1,6 +1,6 @@
 #pragma once
 
-// Backend da GS que desenha com OpenGL 3.3 (PS2_GS_RENDERER=gl).
+// Backend da GS que desenha com OpenGL 3.3 (padrao; PS2_GS_RENDERER=cpu volta para o rasterizador de CPU).
 //
 // A VRAM continua na CPU, dentro de um GSCpuBackend: transferencias, CLUT, leituras da VRAM e a montagem
 // da imagem do Present usam o codigo de sempre. So as primitivas vao para a GPU. Cada FRAME/ZBUF vira uma
@@ -23,7 +23,7 @@ public:
     explicit GSGLBackend(std::unique_ptr<GSCpuBackend> memory);
     ~GSGLBackend() override;
 
-    // PS2_GS_RENDERER=gl
+    // Ligado por padrao; PS2_GS_RENDERER=cpu (ou sw) desliga.
     static bool EnabledByEnvironment();
 
     void Initialize(uint8_t *vram, uint32_t vramSize) override;

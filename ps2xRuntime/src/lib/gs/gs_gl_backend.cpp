@@ -705,7 +705,7 @@ struct GSGLBackend::Impl
         const GLenum err = glGetError();
         if (err != GL_NO_ERROR)
             std::fprintf(stderr, "[GS gl] erro OpenGL 0x%x na inicializacao\n", err);
-        std::fprintf(stderr, "[GS gl] desenhando pela GPU (PS2_GS_RENDERER=gl)\n");
+        std::fprintf(stderr, "[GS gl] desenhando pela GPU (PS2_GS_RENDERER=cpu volta para a CPU)\n");
         return ok = true;
     }
 
@@ -1488,8 +1488,11 @@ GSGLBackend::~GSGLBackend() = default;
 
 bool GSGLBackend::EnabledByEnvironment()
 {
+    // Padrao: OpenGL. PS2_GS_RENDERER=cpu (ou sw) volta para o rasterizador de CPU.
     const char *e = std::getenv("PS2_GS_RENDERER");
-    return e && (e[0] == 'g' || e[0] == 'G') && (e[1] == 'l' || e[1] == 'L');
+    if (!e || !e[0])
+        return true;
+    return !((e[0] == 'c' || e[0] == 'C' || e[0] == 's' || e[0] == 'S'));
 }
 
 void GSGLBackend::Initialize(uint8_t *vram, uint32_t vramSize)

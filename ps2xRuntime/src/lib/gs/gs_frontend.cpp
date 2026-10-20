@@ -113,7 +113,7 @@ namespace
     // Rasterizador por software numa thread propria (PS2_GS_ASYNC=0 roda direto em quem chama).
     std::unique_ptr<GSRasterBackend> makeDefaultBackend()
     {
-        // PS2_GS_RENDERER=gl: desenha pela GPU. Sempre na thread propria (o contexto OpenGL vive nela).
+        // Padrao: desenha pela GPU (PS2_GS_RENDERER=cpu desliga). Sempre na thread propria (o contexto OpenGL vive nela).
         if (GSGLBackend::EnabledByEnvironment())
         {
             auto cpu = std::make_unique<GSCpuBackend>();
