@@ -172,7 +172,10 @@ namespace ps2x::iop::detail
             return true;
         case 17: // sceSdVoiceTrans(chan, mode, iopaddr, spuaddr, size)
         {
-            const uint32_t size = m_memory.read32(cpu.gpr[29] + 16u);
+            // O DMA da SPU2 anda em blocos de 64 bytes e a libsd real devolve o tamanho arredondado;
+            // o sceHSyn_VoiceTrans do modhsyn compara com esse valor (senao "sceHSyn_VoisTrans Error"
+            // no SNDBASE ao carregar o SNDDATA.BIN da luta).
+            const uint32_t size = (m_memory.read32(cpu.gpr[29] + 16u) + 63u) & ~63u;
             const uint32_t spuAddr = std::min(a3, kSpuRamSize);
             const uint32_t length = std::min(size, kSpuRamSize - spuAddr);
             const uint32_t mode = a1 & kTransModeMask;
