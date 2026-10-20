@@ -106,7 +106,7 @@ namespace ps2x::iop::detail
               heaplib(memory),
               intrman(memory),
               timrman(),
-              ioman(memory),
+              ioman(host, memory),
               libsd(host, memory),
               cpuCore(memory),
               imports(memory),
