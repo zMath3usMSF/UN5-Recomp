@@ -16,7 +16,7 @@ namespace
     constexpr size_t kPublishCmds = 256;
     constexpr size_t kPublishBytes = 1u << 20;
     // Quantos blocos podem esperar na fila antes de quem chama parar (limita a memoria e o atraso).
-    constexpr size_t kMaxQueuedBlocks = 256;
+    constexpr size_t kMaxQueuedBlocks = 16;
 
     bool sameFrame(const GSFrameReg &a, const GSFrameReg &b)
     {

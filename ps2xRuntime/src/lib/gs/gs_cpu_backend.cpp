@@ -37,6 +37,8 @@ using namespace GSInternal;
 
 namespace
 {
+    // lotes do SubmitMany: [0]=trechos por faixas [1]=prims neles [2]=prims em sequencia [3]=ns por faixas [4]=ns em sequencia
+    std::atomic<uint64_t> g_un5Batch[5];
     float fabsQ(float q)
     {
         return (std::fabs(q) > 1.0e-8f) ? q : 1.0f;
@@ -576,7 +578,10 @@ void GSCpuBackend::Submit(const GSPrimitiveBatch &batch)
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!m_vram || batch.vertexCount == 0u)
         return;
+    const auto t0 = std::chrono::steady_clock::now();
     DrawPrimitive(batch);
+    g_un5Batch[2].fetch_add(1u, std::memory_order_relaxed);
+    g_un5Batch[4].fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()), std::memory_order_relaxed);
 }
 
 void GSCpuBackend::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
@@ -851,8 +856,12 @@ namespace
     void un5PrimStatFlush(uint32_t frame)
     {
         std::lock_guard<std::mutex> lock(g_un5PrimStatMutex);
-        if ((frame % 120u) != 0u || g_un5PrimStatLogs >= 30u)
+        // A cada ~4 s (antes: a cada 120 presents, so os 30 primeiros; nao pegava a lentidao do menu).
+        (void)frame;
+        static auto s_lastFlush = std::chrono::steady_clock::now();
+        if (std::chrono::steady_clock::now() - s_lastFlush < std::chrono::seconds(4) || g_un5PrimStatLogs >= 2000u)
             return;
+        s_lastFlush = std::chrono::steady_clock::now();
         ++g_un5PrimStatLogs;
         std::sort(g_un5PrimStats.begin(), g_un5PrimStats.end(),
                   [](const auto &a, const auto &b) { return a.second.area > b.second.area; });
@@ -883,6 +892,12 @@ namespace
                                  (unsigned long long)(px / 1000u), static_cast<double>(ns) / static_cast<double>(px));
             }
             std::fprintf(stderr, "\n");
+            uint64_t bt[5];
+            for (int i = 0; i < 5; ++i)
+                bt[i] = g_un5Batch[i].exchange(0u, std::memory_order_relaxed);
+            std::fprintf(stderr, "[UN5 perf] lotes: faixas=%llu trechos/%llu prims em %llu ms | sequencia=%llu prims em %llu ms\n",
+                         (unsigned long long)bt[0], (unsigned long long)bt[1], (unsigned long long)(bt[3] / 1000000u),
+                         (unsigned long long)bt[2], (unsigned long long)(bt[4] / 1000000u));
             s_last = now;
         }
         std::fprintf(stderr, "[UN5 perf] 120 quadros, primitivas por area (top 8):\n");
@@ -2092,11 +2107,26 @@ void GSCpuBackend::SubmitMany(const GSPrimitiveBatch *batches, size_t count)
         // Trecho pequeno: o custo de sincronizar as threads nao compensa.
         if (runCount < 2u || area < 16384u)
         {
+            const auto t0 = std::chrono::steady_clock::now();
             for (size_t k = runBegin; k < runBegin + runCount; ++k)
                 if (batches[k].vertexCount != 0u)
                     DrawPrimitive(batches[k]);
+            g_un5Batch[2].fetch_add(runCount, std::memory_order_relaxed);
+            g_un5Batch[4].fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()), std::memory_order_relaxed);
             continue;
         }
+        const auto un5BandT0 = std::chrono::steady_clock::now();
+        struct Un5BandTimer
+        {
+            std::chrono::steady_clock::time_point t0;
+            size_t n;
+            ~Un5BandTimer()
+            {
+                g_un5Batch[0].fetch_add(1u, std::memory_order_relaxed);
+                g_un5Batch[1].fetch_add(n, std::memory_order_relaxed);
+                g_un5Batch[3].fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()), std::memory_order_relaxed);
+            }
+        } un5BandTimer{un5BandT0, runCount};
 
         const int bands = pool->workers() + 1;
         const std::function<void(int)> job = [&](int band)
@@ -3498,7 +3528,31 @@ PresentationFrame GSCpuBackend::Present(const GSPresentationRequest &request)
     }
     // PS2_UN5_DUMP_PRESENT=N troca o present do dump (padrao 300).
     static const int s_un5DumpAt = [] { const char *e = std::getenv("PS2_UN5_DUMP_PRESENT"); return e ? std::atoi(e) : 300; }();
-    if (++s_un5PresentCount == s_un5DumpAt)
+    // PS2_UN5_DUMP_SECS=a,b,c: tambem grava nesses segundos desde o primeiro present.
+    static const std::vector<double> s_un5DumpSecs = []
+    {
+        std::vector<double> v;
+        for (const char *p = std::getenv("PS2_UN5_DUMP_SECS"); p && *p;)
+        {
+            char *end = nullptr;
+            const double t = std::strtod(p, &end);
+            if (end == p)
+                break;
+            v.push_back(t);
+            p = (*end == ',') ? end + 1 : end;
+        }
+        return v;
+    }();
+    static const auto s_un5FirstPresent = std::chrono::steady_clock::now();
+    static size_t s_un5NextDumpSec = 0u;
+    bool un5DumpNow = (++s_un5PresentCount == s_un5DumpAt);
+    if (s_un5NextDumpSec < s_un5DumpSecs.size() &&
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - s_un5FirstPresent).count() >= s_un5DumpSecs[s_un5NextDumpSec])
+    {
+        ++s_un5NextDumpSec;
+        un5DumpNow = true;
+    }
+    if (un5DumpNow)
     {
         auto writePpm = [](const char *path, uint32_t w, uint32_t h, auto &&pixelAt)
         {
@@ -3521,7 +3575,12 @@ PresentationFrame GSCpuBackend::Present(const GSPresentationRequest &request)
             std::fclose(f);
             std::fprintf(stderr, "[UN5 vram] salvo %s (%ux%u)\n", path, w, h);
         };
-        writePpm("C:/Users/zMath3usMSF/PS2Recomp/ps2_debug_dumps/un5_fb0.ppm", 512u, 512u, [&](uint32_t x, uint32_t y)
+        char un5Fb0Path[160];
+        if (s_un5NextDumpSec > 0u && !s_un5DumpSecs.empty())
+            std::snprintf(un5Fb0Path, sizeof(un5Fb0Path), "C:/Users/zMath3usMSF/PS2Recomp/ps2_debug_dumps/un5_fb0_%05.1f.ppm", s_un5DumpSecs[s_un5NextDumpSec - 1u]);
+        else
+            std::snprintf(un5Fb0Path, sizeof(un5Fb0Path), "C:/Users/zMath3usMSF/PS2Recomp/ps2_debug_dumps/un5_fb0.ppm");
+        writePpm(un5Fb0Path, 512u, 512u, [&](uint32_t x, uint32_t y)
                  { return snapshotBackend.ReadVram(0x00u, 0u * 32u, 8u, x, y); });
         writePpm("C:/Users/zMath3usMSF/PS2Recomp/ps2_debug_dumps/un5_fb112.ppm", 512u, 512u, [&](uint32_t x, uint32_t y)
                  { return snapshotBackend.ReadVram(0x00u, 112u * 32u, 8u, x, y); });
