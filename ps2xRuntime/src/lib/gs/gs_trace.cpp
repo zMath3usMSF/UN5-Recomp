@@ -291,7 +291,7 @@ namespace GsTrace
                              "# ou troca de DISPFB). pac=pacotes por caminho (p1 VU1, p2 VIF1, p3 GIF, p3n GIF sem arbitro),\n"
                              "# prims por tipo, vu1 por programa (pc:execucoes/ciclos/xgkick, i=interpretado), alvos FRAME.fbp:prims.\n");
             s.frame.start = Clock::now();
-            std::fprintf(stderr, "[GS trace] ligado: saida em %s/ (F10 grava %u quadros completos)\n", s.dir.c_str(), s.captureFrames);
+            std::fprintf(stderr, "[GS trace] ligado: saida em %s/ (F11 grava %u quadros completos)\n", s.dir.c_str(), s.captureFrames);
         }
 
         void cap(State &s, const char *fmt, ...)
@@ -522,11 +522,11 @@ namespace GsTrace
             if (ms - s.lastKeyPollMs >= 50)
             {
                 s.lastKeyPollMs = ms;
-                const bool down = (GetAsyncKeyState(VK_F10) & 0x8000) != 0;
+                const bool down = (GetAsyncKeyState(VK_F11) & 0x8000) != 0;
                 if (down && !s.keyWasDown && !s.capture)
                 {
                     s.captureArmed = true;
-                    std::fprintf(stderr, "[GS trace] F10: captura no proximo quadro\n");
+                    std::fprintf(stderr, "[GS trace] F11: captura no proximo quadro\n");
                 }
                 s.keyWasDown = down;
             }
