@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <array>
 #include <cstring>
+#include <cmath>
 #include <vector>
 
 namespace
@@ -88,6 +89,8 @@ namespace
         size_t readPos = 0u;
         size_t count = 0u; // samples (L and R count separately)
         bool buffering = true; // waiting for enough audio before (re)starting playback
+        double frac = 0.0;      // posicao fracionaria de leitura (quadros) entre callbacks
+        double avgCount = -1.0; // fila media (amostras), para a velocidade de reproducao
         bool ready = false;
 #if !defined(PLATFORM_VITA)
         AudioStream stream{};
@@ -100,6 +103,7 @@ namespace
     // latencia e, com PS2_AUDIO_DUMP=1, o PCM que entra (audio_core0_in.raw) e o que sai
     // para o dispositivo (audio_core0_out.raw), 48 kHz estereo s16.
     std::atomic<uint64_t> g_audioUnderruns{0}, g_audioUnderrunSamples{0}, g_audioLatencyDrops{0};
+    std::atomic<int32_t> g_audioRatePpm{0}; // velocidade atual do core 0, em partes por milhao
     std::FILE *audioDumpFile(const char *name)
     {
         static const bool s_on = []
@@ -121,6 +125,7 @@ namespace
         // frame holds the EE: keep ~150 ms in hand (60 ms ran dry in the UN5 3D intro and
         // played gaps). Start, and restart after running dry, only once that much is queued.
         constexpr size_t kStartSamples = 48000u * 2u * 15u / 100u;
+        constexpr size_t kCap = CoreInputStream::kCapacity;
         int16_t *out = static_cast<int16_t *>(buffer);
         const size_t want = static_cast<size_t>(frames) * 2u;
         size_t got = 0u;
@@ -128,20 +133,49 @@ namespace
             std::lock_guard<std::mutex> lock(in.mutex);
             if (in.buffering && in.count >= (std::max)(kStartSamples, want))
                 in.buffering = false;
-            got = in.buffering ? 0u : (std::min)(want, in.count);
-            if (!in.buffering && got < want)
+            if (!in.buffering)
             {
-                in.buffering = true;
-                ++g_audioUnderruns;
+                // O relogio do IOP e o da placa de som nao batem (o guest produzia ~0,2% a mais:
+                // a fila crescia ate o limite de 400 ms e dai era cortada a cada bloco = engasgo
+                // e audio atrasado). Toca um pouco mais rapido ou mais devagar (ate 0,5%, inaudivel)
+                // conforme a fila media fica acima ou abaixo dos 150 ms, com interpolacao linear.
+                const double target = static_cast<double>(kStartSamples);
+                in.avgCount = in.avgCount < 0.0 ? static_cast<double>(in.count) : in.avgCount * 0.95 + static_cast<double>(in.count) * 0.05;
+                const double ratio = 1.0 + (std::max)(-0.005, (std::min)(0.005, (in.avgCount - target) / target * 0.01));
+                if (&in == &g_coreInput[0])
+                    g_audioRatePpm.store(static_cast<int32_t>((ratio - 1.0) * 1e6), std::memory_order_relaxed);
+                const size_t avail = in.count / 2u;
+                double pos = in.frac;
+                size_t outFrames = 0u;
+                for (; outFrames < frames; ++outFrames)
+                {
+                    const size_t i0 = static_cast<size_t>(pos);
+                    if (i0 + 1u >= avail)
+                        break;
+                    const double t = pos - static_cast<double>(i0);
+                    const size_t s0 = (in.readPos + i0 * 2u) % kCap;
+                    const size_t s1 = (in.readPos + i0 * 2u + 2u) % kCap;
+                    for (size_t c = 0; c < 2u; ++c)
+                    {
+                        const double v = in.ring[(s0 + c) % kCap] * (1.0 - t) + in.ring[(s1 + c) % kCap] * t;
+                        out[outFrames * 2u + c] = static_cast<int16_t>(std::lrint(v));
+                    }
+                    pos += ratio;
+                }
+                const size_t consumed = (std::min)(static_cast<size_t>(pos), avail);
+                in.readPos = (in.readPos + consumed * 2u) % kCap;
+                in.count -= consumed * 2u;
+                in.frac = pos - static_cast<double>(consumed);
+                got = outFrames * 2u;
+                if (got < want)
+                {
+                    in.buffering = true;
+                    in.frac = 0.0;
+                    ++g_audioUnderruns;
+                }
             }
             if (got < want && in.ready)
                 g_audioUnderrunSamples += want - got;
-            for (size_t i = 0; i < got; ++i)
-            {
-                out[i] = in.ring[in.readPos];
-                in.readPos = (in.readPos + 1u) % CoreInputStream::kCapacity;
-            }
-            in.count -= got;
         }
         for (size_t i = got; i < want; ++i)
             out[i] = 0;
@@ -420,8 +454,9 @@ void PS2AudioBackend::pushCorePcm(uint32_t core, const int16_t *frames, size_t f
         return;
     CoreInputStream &in = g_coreInput[core % kCoreInputStreams];
     std::lock_guard<std::mutex> lock(in.mutex);
-    // If the guest runs ahead of the device, cap the latency at ~400 ms.
-    constexpr size_t kMaxSamples = 48000u * 2u * 4u / 10u;
+    // Protecao para rajadas: a velocidade de reproducao (coreInputCallback) mantem ~150 ms;
+    // passou de ~600 ms, o excesso mais antigo e descartado (sempre em quadros inteiros).
+    constexpr size_t kMaxSamples = 48000u * 2u * 6u / 10u;
     if (g_dumpIn && core == 0u)
         std::fwrite(frames, sizeof(int16_t), frameCount * 2u, g_dumpIn);
     if (g_dumpVoices && core == 2u)
@@ -458,8 +493,8 @@ bool PS2AudioBackend::coreQueuedFrames(uint32_t core, size_t &frames)
     if (core == 0u && now - s_last >= std::chrono::seconds(5))
     {
         s_last = now;
-        std::fprintf(stderr, "[audio] core0: fila=%zu quadros, faltas=%llu (%llu amostras de silencio), descartadas por latencia=%llu\n",
-                     frames, static_cast<unsigned long long>(g_audioUnderruns.exchange(0)),
+        std::fprintf(stderr, "[audio] core0: fila=%zu quadros, velocidade=%+.3f%%, faltas=%llu (%llu amostras de silencio), descartadas por latencia=%llu\n",
+                     frames, g_audioRatePpm.load(std::memory_order_relaxed) / 10000.0, static_cast<unsigned long long>(g_audioUnderruns.exchange(0)),
                      static_cast<unsigned long long>(g_audioUnderrunSamples.exchange(0)),
                      static_cast<unsigned long long>(g_audioLatencyDrops.exchange(0)));
     }
