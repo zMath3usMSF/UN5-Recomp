@@ -1,0 +1,60 @@
+#pragma once
+
+// Rastreio da renderizacao (GIF -> GS e VU1), para achar o que o menu desenha e o que nao e tratado.
+//
+//   PS2_GS_TRACE=1            liga: resumo por quadro em gs_trace/quadros.txt, linha por segundo no stderr,
+//                             lista do que nao e tratado (gs_trace/nao_tratado.txt) e grupos de desenho que
+//                             somem/voltam entre quadros (gs_trace/piscadas.txt).
+//   F10 (Windows)             grava os proximos PS2_GS_TRACE_FRAMES quadros (padrao 4) completos em
+//                             gs_trace/captura_<n>.txt: pacotes, tags, registradores, primitivas, transferencias
+//                             e execucoes do VU1, na ordem em que a GS recebe.
+//   PS2_GS_TRACE_AT=80,95.5   o mesmo que o F10, nesses segundos desde o inicio (para o autotest).
+//   PS2_GS_TRACE_DIR=<pasta>  muda a pasta de saida (padrao gs_trace).
+//
+// Desligado custa uma leitura atomica por gancho.
+
+#include <atomic>
+#include <cstdint>
+
+struct GSPrimitiveBatch;
+struct GSTransferCommand;
+struct GSTex0Reg;
+struct GSRegisters;
+
+namespace GsTrace
+{
+    extern std::atomic<int> g_level; // 0 = desligado
+
+    inline bool on() { return g_level.load(std::memory_order_relaxed) != 0; }
+
+    // Caminho do pacote: 1 = PATH1 (VU1 XGKICK), 2 = PATH2 (VIF1 DIRECT), 3 = PATH3 (DMA GIF),
+    // 4 = PATH3 "nativo" (ps2_memory processa a cadeia direto, sem passar pelo arbitro), -1 = desconhecido.
+    constexpr int kPathNative = 4;
+
+    void packetBegin(int path, const uint8_t *data, uint32_t sizeBytes, const GSRegisters *priv);
+    void packetEnd();
+    void gifTag(uint32_t offset, uint64_t tagLo, uint64_t tagHi);
+    void packetTruncated(uint32_t offset, uint32_t sizeBytes, const char *where);
+    void reg(uint8_t addr, uint64_t value);
+    void unknownReg(uint8_t addr, uint64_t value);
+    void prim(const GSPrimitiveBatch &batch);
+    void transfer(const GSTransferCommand &command);
+    void imageData(uint32_t sizeBytes);
+    void clutLoad(const GSTex0Reg &tex0);
+    void texFlush();
+
+    // Arbitro GIF: o drain mudou a ordem em que os pacotes chegaram (prioridade de caminho).
+    void arbiterReordered(uint32_t packets, uint32_t moved);
+    void path3Masked(uint32_t sizeBytes);
+
+    // O EE ficou parado esperando a fila da thread da GS esvaziar (a GS nao da conta).
+    void gsQueueWait(uint64_t ns);
+
+    // Fim de uma execucao do VU1. how: "fim", "ciclos", "parou", "pcfora". jit: 1 = recompilado,
+    // 0 = interpretado. ns = tempo de parede (inclui os pacotes do XGKICK processados dentro).
+    void vu1Run(uint32_t startPc, uint32_t endPc, uint64_t cycles, uint32_t xgkicks, const char *how,
+                int jit, uint64_t hash, uint64_t ns, uint32_t top, uint32_t itop);
+
+    // Algo que a emulacao nao trata (ou trata pela metade). Agregado por chave; a primeira vez vai ao stderr.
+    void note(const char *key, const char *fmt, ...);
+}

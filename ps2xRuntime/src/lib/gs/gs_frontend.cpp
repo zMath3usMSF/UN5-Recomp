@@ -1,6 +1,7 @@
 #include "runtime/gs/gs_frontend.h"
 #include "runtime/gs/gs_cpu_backend.h"
 #include "runtime/gs/gs_threaded_backend.h"
+#include "runtime/gs/gs_trace.h"
 #include "ps2_log.h"
 #include "runtime/ps2_memory.h"
 #include <atomic>
@@ -669,6 +670,19 @@ void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
     s_un5CurPktSize = sizeBytes;
     ++s_un5PktSeq;
 
+    const bool trace = GsTrace::on();
+    if (trace)
+        GsTrace::packetBegin(g_un5CurGifPath, data, sizeBytes, m_privRegs);
+    struct TraceEnd
+    {
+        bool on;
+        ~TraceEnd()
+        {
+            if (on)
+                GsTrace::packetEnd();
+        }
+    } traceEnd{trace};
+
     if (tryProcessNativeImageUploadPacket(data, sizeBytes))
         return;
 
@@ -709,6 +723,8 @@ void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
             nreg = 16;
 
         recordGifTagDebugEventUnlocked(sizeBytes, nloop, flg, nreg);
+        if (trace)
+            GsTrace::gifTag(offset - 16u, tagLo, tagHi);
         {
             // [UN5 diag] tag PACKED cujos 2 primeiros registradores sao PRIM (lista zerada?)
             static uint32_t s_un5ZeroRegs = 0;
@@ -742,7 +758,11 @@ void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
                 for (uint32_t r = 0; r < nreg; ++r)
                 {
                     if (offset + 16 > sizeBytes)
+                    {
+                        if (trace)
+                            GsTrace::packetTruncated(offset, sizeBytes, "PACKED");
                         return;
+                    }
                     uint64_t lo = loadLE64(data + offset);
                     uint64_t hi = loadLE64(data + offset + 8);
                     offset += 16;
@@ -757,7 +777,11 @@ void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
                 for (uint32_t r = 0; r < nreg; ++r)
                 {
                     if (offset + 8 > sizeBytes)
+                    {
+                        if (trace)
+                            GsTrace::packetTruncated(offset, sizeBytes, "REGLIST");
                         return;
+                    }
                     writeRegisterUnlocked(regs[r], loadLE64(data + offset));
                     offset += 8;
                 }
@@ -769,7 +793,11 @@ void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
         {
             uint32_t imageBytes = nloop * 16;
             if (offset + imageBytes > sizeBytes)
+            {
+                if (trace)
+                    GsTrace::packetTruncated(offset, sizeBytes, "IMAGE");
                 imageBytes = sizeBytes - offset;
+            }
             processImageData(data + offset, imageBytes);
             offset += imageBytes;
         }
@@ -785,11 +813,17 @@ bool GS::processNativePackedGIFPacket(const uint8_t *data, uint32_t sizeBytes)
     if (!validatePackedGifPacket(data, sizeBytes))
         return false;
 
+    const bool trace = GsTrace::on();
+    if (trace)
+        GsTrace::packetBegin(GsTrace::kPathNative, data, sizeBytes, m_privRegs);
+
     const bool processed = visitPackedGifPacket(data, sizeBytes, [&](const PackedGifPacketTag &tag)
                                                 {
         m_curQ = 1.0f;
 
         recordGifTagDebugEventUnlocked(sizeBytes, tag.nloop, GIF_FMT_PACKED, tag.nreg);
+        if (trace)
+            GsTrace::gifTag(tag.payloadOffset - 16u, tag.lo, tag.hi);
 
         const bool pre = ((tag.lo >> 46u) & 1u) != 0u;
         if (pre)
@@ -809,6 +843,8 @@ bool GS::processNativePackedGIFPacket(const uint8_t *data, uint32_t sizeBytes)
 
         return true; });
 
+    if (trace)
+        GsTrace::packetEnd();
     if (!processed)
         return false;
 
@@ -1177,6 +1213,9 @@ void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
         }
     });
 
+    if (GsTrace::on())
+        GsTrace::reg(regAddr, value);
+
     switch (regAddr)
     {
     case GS_REG_PRIM:
@@ -1279,6 +1318,8 @@ void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
         t.csm = static_cast<uint8_t>((value >> 55) & 0x1);
         t.csa = static_cast<uint8_t>((value >> 56) & 0x1F);
         t.cld = static_cast<uint8_t>((value >> 61) & 0x7);
+        if (GsTrace::on())
+            GsTrace::clutLoad(t);
         m_backend->LoadClut(t, m_texclut);
         break;
     }
@@ -1310,6 +1351,8 @@ void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
         t.csm = static_cast<uint8_t>((value >> 55) & 0x1);
         t.csa = static_cast<uint8_t>((value >> 56) & 0x1F);
         t.cld = static_cast<uint8_t>((value >> 61) & 0x7);
+        if (GsTrace::on())
+            GsTrace::clutLoad(t);
         m_backend->LoadClut(t, m_texclut);
         break;
     }
@@ -1431,6 +1474,8 @@ void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
             command.trxpos = m_trxpos;
             command.trxreg = m_trxreg;
             command.direction = m_trxdir;
+            if (GsTrace::on())
+                GsTrace::transfer(command);
             m_backend->BeginTransfer(command);
         }
         recordTransferDebugEventUnlocked();
@@ -1452,6 +1497,8 @@ void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
         m_fogB = static_cast<uint8_t>((value >> 16) & 0xFFu);
         break;
     case GS_REG_TEXFLUSH:
+        if (GsTrace::on())
+            GsTrace::texFlush();
         if (m_backend)
             m_backend->TextureFlush();
         break;
@@ -1557,7 +1604,13 @@ void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
         if (m_privRegs)
             m_privRegs->bgcolor = value;
         break;
+    case GS_REG_AD: // NOP no REGLIST
+    case 0x0E:
+    case 0x7F: // escrita de enchimento (A+D para 0x7F), a GS ignora
+        break;
     default:
+        if (GsTrace::on())
+            GsTrace::unknownReg(regAddr, value);
         break;
     }
 
@@ -1627,6 +1680,8 @@ void GS::vertexKick(bool drawing)
         needed = 2;
         break;
     default:
+        if (drawing && GsTrace::on())
+            GsTrace::note("prim-tipo7", "PRIM tipo 7 (reservado) recebeu vertice: descartado");
         return;
     }
 
@@ -1636,6 +1691,8 @@ void GS::vertexKick(bool drawing)
     if (drawing && m_backend)
     {
         GSPrimitiveBatch batch = buildDrawBatch(needed);
+        if (GsTrace::on())
+            GsTrace::prim(batch);
         updatePreferredDisplaySourceForDraw(batch);
         m_backend->Submit(batch);
         recordDrawDebugEventUnlocked(needed);
@@ -1670,6 +1727,8 @@ void GS::vertexKick(bool drawing)
 
 void GS::processImageData(const uint8_t *data, uint32_t sizeBytes)
 {
+    if (GsTrace::on())
+        GsTrace::imageData(sizeBytes);
     if (m_backend)
         m_backend->UploadImage(data, sizeBytes);
 }

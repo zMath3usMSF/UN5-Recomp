@@ -1,6 +1,7 @@
 #include "runtime/ps2_memory.h"
 #include "runtime/ps2_address.h"
 #include "runtime/gs/gs_frontend.h"
+#include "runtime/gs/gs_trace.h"
 #include "ps2_log.h"
 #include <atomic>
 #include <cstdio>
@@ -2036,6 +2037,8 @@ void PS2Memory::submitGifPacket(GifPathId pathId, const uint8_t *data, uint32_t 
     {
         if (m_path3Masked)
         {
+            if (GsTrace::on())
+                GsTrace::path3Masked(sizeBytes);
             m_path3MaskedFifo.emplace_back(data, data + sizeBytes);
             return;
         }

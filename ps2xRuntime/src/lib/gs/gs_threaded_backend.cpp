@@ -1,4 +1,7 @@
 #include "runtime/gs/gs_threaded_backend.h"
+#include "runtime/gs/gs_trace.h"
+
+#include <chrono>
 
 #include <cstdlib>
 #include <cstring>
@@ -107,7 +110,15 @@ void GSThreadedBackend::publishPendingUnlocked()
     if (m_pending->empty())
         return;
     std::unique_lock<std::mutex> lock(m_queueMutex);
-    m_spaceCv.wait(lock, [this] { return m_queue.size() < kMaxQueuedBlocks; });
+    if (GsTrace::on() && m_queue.size() >= kMaxQueuedBlocks)
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        m_spaceCv.wait(lock, [this] { return m_queue.size() < kMaxQueuedBlocks; });
+        GsTrace::gsQueueWait(static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()));
+    }
+    else
+        m_spaceCv.wait(lock, [this] { return m_queue.size() < kMaxQueuedBlocks; });
     m_queue.push_back(std::move(m_pending));
     if (!m_free.empty())
     {

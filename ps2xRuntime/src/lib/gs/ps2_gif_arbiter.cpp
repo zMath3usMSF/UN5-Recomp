@@ -1,4 +1,5 @@
 #include "runtime/gs/ps2_gif_arbiter.h"
+#include "runtime/gs/gs_trace.h"
 #include <algorithm>
 #include <cstring>
 
@@ -29,6 +30,7 @@ void GifArbiter::submit(GifPathId pathId, const uint8_t *data, uint32_t sizeByte
     pkt.pathId = pathId;
     pkt.path2DirectHl = (pathId == GifPathId::Path2) && path2DirectHl;
     pkt.path3Image = (pathId == GifPathId::Path3) && isImagePacket(data, sizeBytes);
+    pkt.seq = static_cast<uint32_t>(m_queue.size());
     pkt.data.resize(sizeBytes);
     std::memcpy(pkt.data.data(), data, sizeBytes);
     m_queue.push_back(std::move(pkt));
@@ -52,6 +54,14 @@ void GifArbiter::drain()
                          }
                          return pathPriority(a.pathId) < pathPriority(b.pathId);
                      });
+    if (GsTrace::on())
+    {
+        uint32_t moved = 0;
+        for (size_t i = 0; i < m_queue.size(); ++i)
+            moved += (m_queue[i].seq != i) ? 1u : 0u;
+        if (moved)
+            GsTrace::arbiterReordered(static_cast<uint32_t>(m_queue.size()), moved);
+    }
 
     for (size_t i = 0; i < m_queue.size(); ++i)
     {

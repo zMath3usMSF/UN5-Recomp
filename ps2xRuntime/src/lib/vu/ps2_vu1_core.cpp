@@ -1,12 +1,14 @@
 #include "runtime/ps2_vu1.h"
 #include "runtime/gs/ps2_gif_arbiter.h"
 #include "runtime/gs/gs_frontend.h"
+#include "runtime/gs/gs_trace.h"
 #include "runtime/ps2_memory.h"
 #include "ps2_vu1_detail.h"
 
 #include <algorithm>
 #include <vector>
 #include <cfenv>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1689,6 +1691,8 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
     const uint64_t un5StartCycle = m_cycle;
     const uint32_t un5StartPc = m_state.pc;
     const uint64_t un5XgBefore = g_un5Vu1.xgStart;
+    const bool trace = m_unit == Unit::VU1 && GsTrace::on();
+    const auto traceStart = trace ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     // [UN5 vu1] dump: primeira execucao de cada PC inicial (codigo + dados antes/depois).
     static uint32_t s_dumpPcs[16] = {};
     static uint32_t s_dumpCount = 0u;
@@ -1951,6 +1955,14 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
         {
             ++d.codeEnd;
             how = "pc fora do codigo";
+        }
+        if (trace)
+        {
+            const char *traceHow = m_stopRequested ? "parou" : programEnded ? "fim" : (m_cycle >= budgetEnd) ? "ciclos" : "pcfora";
+            const uint64_t ns = static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - traceStart).count());
+            GsTrace::vu1Run(un5StartPc, m_state.pc, m_cycle - un5StartCycle, static_cast<uint32_t>(d.xgStart - un5XgBefore), traceHow,
+                            jitResult >= 0 ? 1 : 0, m_jitHash, ns, m_state.top, m_state.itop);
         }
         if (d.runs <= 40u)
             std::fprintf(stderr, "[UN5 vu1] run #%llu pc 0x%x -> 0x%x ciclos=%llu %s xgkick=%llu top=0x%x itop=0x%x\n",

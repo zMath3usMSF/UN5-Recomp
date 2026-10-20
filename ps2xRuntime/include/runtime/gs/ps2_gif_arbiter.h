@@ -17,6 +17,7 @@ struct GifArbiterPacket
     GifPathId pathId;
     bool path2DirectHl = false;
     bool path3Image = false;
+    uint32_t seq = 0; // ordem de chegada (para o GsTrace ver o que o drain reordenou)
     std::vector<uint8_t> data;
 };
 
