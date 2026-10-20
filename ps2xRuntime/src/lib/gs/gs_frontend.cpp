@@ -1,6 +1,7 @@
 #include "runtime/gs/gs_frontend.h"
 #include "runtime/gs/gs_cpu_backend.h"
 #include "runtime/gs/gs_threaded_backend.h"
+#include "runtime/gs/gs_gl_backend.h"
 #include "runtime/gs/gs_trace.h"
 #include "ps2_log.h"
 #include "runtime/ps2_memory.h"
@@ -112,6 +113,13 @@ namespace
     // Rasterizador por software numa thread propria (PS2_GS_ASYNC=0 roda direto em quem chama).
     std::unique_ptr<GSRasterBackend> makeDefaultBackend()
     {
+        // PS2_GS_RENDERER=gl: desenha pela GPU. Sempre na thread propria (o contexto OpenGL vive nela).
+        if (GSGLBackend::EnabledByEnvironment())
+        {
+            auto cpu = std::make_unique<GSCpuBackend>();
+            cpu->SetPresentInPlace(true);
+            return std::make_unique<GSThreadedBackend>(std::make_unique<GSGLBackend>(std::move(cpu)));
+        }
         if (GSThreadedBackend::EnabledByEnvironment())
         {
             auto cpu = std::make_unique<GSCpuBackend>();

@@ -99,6 +99,15 @@ public:
     // da VRAM em vez de tirar uma copia de 4 MB para nao segurar o lock de quem desenha.
     void SetPresentInPlace(bool inPlace) { m_presentInPlace = inPlace; }
 
+    // Para o backend OpenGL (gs_gl_backend.cpp): a VRAM continua aqui e a GPU so desenha.
+    // Textura inteira (w x h texels a partir de 0,0, sem wrap) em RGBA8888, como o rasterizador a le.
+    void DecodeTextureRgba(const GSDrawState &state, uint32_t w, uint32_t h, uint32_t *out);
+    // Retangulo da VRAM no formato psm (valores crus, como ReadVram/WriteVram), com um lock so.
+    void ReadVramRect(uint32_t psm, uint32_t base, uint32_t bw, uint32_t x0, uint32_t y0, uint32_t w, uint32_t h, uint32_t *out) const;
+    void WriteVramRect(uint32_t psm, uint32_t base, uint32_t bw, uint32_t x0, uint32_t y0, uint32_t w, uint32_t h, const uint32_t *in);
+    // CLUT carregada (512 entradas de 16 bits, como no buffer da GS).
+    const std::array<uint16_t, 512> &ClutBuffer() const { return m_clut; }
+
 private:
     bool m_presentInPlace = false;
     uint64_t m_paletteEpoch = 0; // muda quando a CLUT e recarregada (cache de paleta por thread)

@@ -3722,3 +3722,36 @@ PresentationFrame GSCpuBackend::PresentFromLocalMemory(const GSPresentationReque
     result.sourceFbp = selected.fbp;
     return result;
 }
+
+void GSCpuBackend::DecodeTextureRgba(const GSDrawState &state, uint32_t w, uint32_t h, uint32_t *out)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_vram || !out)
+        return;
+    GSTexSampler sampler;
+    PrepareSampler(state, sampler);
+    sampler.wrapU = 0u; // REPEAT com as coordenadas dentro da textura: le o texel como esta
+    sampler.wrapV = 0u;
+    sampler.texW = static_cast<int>(w);
+    sampler.texH = static_cast<int>(h);
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x)
+            out[static_cast<size_t>(y) * w + x] = SamplePoint(sampler, static_cast<int>(x), static_cast<int>(y));
+}
+
+void GSCpuBackend::ReadVramRect(uint32_t psm, uint32_t base, uint32_t bw, uint32_t x0, uint32_t y0, uint32_t w, uint32_t h, uint32_t *out) const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x)
+            out[static_cast<size_t>(y) * w + x] = ReadVramUnlocked(psm, base, bw, x0 + x, y0 + y);
+}
+
+void GSCpuBackend::WriteVramRect(uint32_t psm, uint32_t base, uint32_t bw, uint32_t x0, uint32_t y0, uint32_t w, uint32_t h, const uint32_t *in)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x)
+            WriteVramUnlocked(psm, base, bw, x0 + x, y0 + y, in[static_cast<size_t>(y) * w + x]);
+    ++m_workSerial;
+}
