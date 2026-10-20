@@ -377,6 +377,7 @@ private:
     [[nodiscard]] GuestThread *selectReady();
     void makeRunning(GuestThread &thread);
     void makeDormant(GuestThread &thread);
+    void releaseInvocationStacks(int threadId);
     void removeFromWaitObject(GuestThread &thread);
     [[noreturn]] void blockCurrent(EeWaitState wait);
     void makeReady(GuestThread &thread, int result, bool interruptSafe);
@@ -448,6 +449,9 @@ private:
     uint32_t m_gsVSyncCallbackGp = 0;
     uint32_t m_gsVSyncCallbackSp = 0;
     std::unordered_map<uint64_t, uint32_t> m_invocationStackTops;
+    // Pilhas de invocacao de threads que ficaram dormentes, para reaproveitar: a area
+    // reservada (reserveAsyncCallbackStack) nao e devolvida e so cabem 64 pilhas.
+    std::vector<uint32_t> m_freeInvocationStackTops;
     std::atomic<uint64_t> m_nextDeadlineCycle{0};
 
     mutable std::mutex m_snapshotMutex;

@@ -1276,7 +1276,16 @@ uint32_t EeScheduler::invocationStackTop()
         return existing->second;
     }
     constexpr uint32_t kInvocationStackSize = 0x4000u;
-    const uint32_t top = m_runtime.reserveAsyncCallbackStack(kInvocationStackSize, 16u);
+    uint32_t top = 0u;
+    if (!m_freeInvocationStackTops.empty())
+    {
+        top = m_freeInvocationStackTops.back();
+        m_freeInvocationStackTops.pop_back();
+    }
+    else
+    {
+        top = m_runtime.reserveAsyncCallbackStack(kInvocationStackSize, 16u);
+    }
     if (top == 0u)
     {
         throw std::runtime_error("EE invocation stack space exhausted");
@@ -1753,6 +1762,27 @@ void EeScheduler::makeDormant(GuestThread &item)
     item.suspendCount = 0;
     item.wakeupCount = 0;
     item.invocations.clear();
+    releaseInvocationStacks(item.id);
+}
+
+void EeScheduler::releaseInvocationStacks(int threadId)
+{
+    // Sem invocacoes ativas a thread nao usa mais essas pilhas. Sem devolver, cada id novo
+    // (o jogo cria e apaga threads nos loadings, ids 2..255 em rodizio) reservava outra e o
+    // espaco acabava ("EE invocation stack space exhausted" no loading da luta do UN5).
+    const uint32_t owner = static_cast<uint32_t>(threadId);
+    for (auto it = m_invocationStackTops.begin(); it != m_invocationStackTops.end();)
+    {
+        if (static_cast<uint32_t>(it->first >> 32u) == owner)
+        {
+            m_freeInvocationStackTops.push_back(it->second);
+            it = m_invocationStackTops.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
 }
 
 void EeScheduler::removeFromWaitObject(GuestThread &item)
