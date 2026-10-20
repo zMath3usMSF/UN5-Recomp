@@ -181,6 +181,7 @@ namespace GsTrace
             uint32_t vuRuns = 0, vuJit = 0, vuInterp = 0, vuXgkick = 0;
             uint64_t vuCycles = 0, vuNs = 0, gifNs = 0, queueWaitNs = 0;
             uint32_t queueWaits = 0;
+            uint32_t dmaChains = 0, dmaTagsMax = 0;
             uint32_t reorders = 0, path3Masked = 0, issues = 0;
             std::map<uint32_t, uint32_t> targets; // FRAME.fbp -> primitivas
             std::map<uint64_t, Group> groups;
@@ -435,7 +436,7 @@ namespace GsTrace
                 std::fprintf(s.framesFile,
                              "q=%llu t=%.3fs dur=%.1fms vs=%llu fim=%s | pac p1=%u p2=%u p3=%u p3n=%u ?=%u (%lluKB) tags P%u R%u I%u D%u | "
                              "prims=%u [pt%u ln%u ls%u tri%u str%u fan%u spr%u] tex=%u abe=%u area=%llu | xfer=%u (h2l%u l2h%u l2l%u, %lluKB) "
-                             "clut=%u tflush=%u | vu1 runs=%u jit=%u int=%u ciclos=%lluk xg=%u %.2fms [%s ] | gif %.2fms | fila GS cheia %ux %.2fms | reord=%u p3mask=%u "
+                             "clut=%u tflush=%u | vu1 runs=%u jit=%u int=%u ciclos=%lluk xg=%u %.2fms [%s ] | gif %.2fms | fila GS cheia %ux %.2fms | dma cadeias=%u maxTags=%u | reord=%u p3mask=%u "
                              "naoTrat=%u piscadas=%u | alvos%s\n",
                              static_cast<unsigned long long>(s.frameIndex), nowSecs(s), ms,
                              static_cast<unsigned long long>(s.vsyncNow - f.vsyncStart), why, f.packets[1], f.packets[2], f.packets[3],
@@ -445,7 +446,7 @@ namespace GsTrace
                              static_cast<unsigned long long>(f.area), f.xfers, f.xferDir[0], f.xferDir[1], f.xferDir[2],
                              static_cast<unsigned long long>(f.imageBytes / 1024u), f.cluts, f.texFlushes, f.vuRuns, f.vuJit, f.vuInterp,
                              static_cast<unsigned long long>(f.vuCycles / 1000u), f.vuXgkick, f.vuNs / 1e6, vu.c_str(), f.gifNs / 1e6,
-                             f.queueWaits, f.queueWaitNs / 1e6, f.reorders, f.path3Masked, f.issues, flicker, targets.c_str());
+                             f.queueWaits, f.queueWaitNs / 1e6, f.dmaChains, f.dmaTagsMax, f.reorders, f.path3Masked, f.issues, flicker, targets.c_str());
             }
 
             cap(s, "==== fim do quadro %llu (%s) dur=%.1fms prims=%u vu1=%u piscadas=%u ====\n",
@@ -884,6 +885,25 @@ namespace GsTrace
         std::lock_guard<std::mutex> lock(s.mutex);
         ++s.frame.path3Masked;
         cap(s, "PATH3 mascarado: pacote de %uB guardado na fila\n", sizeBytes);
+    }
+
+    void dmaChain(uint32_t channelBase, uint32_t startTadr, uint32_t endTadr, uint32_t tags, uint32_t bytes, bool ended)
+    {
+        State &s = S();
+        std::lock_guard<std::mutex> lock(s.mutex);
+        initUnlocked(s);
+        const char *ch = channelBase == 0x10009000u ? "VIF1" : channelBase == 0x10008000u ? "VIF0" : channelBase == 0x1000A000u ? "GIF" : "?";
+        ++s.frame.dmaChains;
+        s.frame.dmaTagsMax = std::max(s.frame.dmaTagsMax, tags);
+        if (!ended)
+        {
+            char key[48], t[192];
+            std::snprintf(key, sizeof(key), "dma-cadeia-cortada-%s", ch);
+            std::snprintf(t, sizeof(t), "cadeia DMA %s de 0x%x parou no limite de %u tags em 0x%x (%u bytes): o resto da lista nao foi enviado",
+                          ch, startTadr, tags, endTadr, bytes);
+            noteUnlocked(s, key, t);
+        }
+        cap(s, "DMA %s cadeia 0x%x -> 0x%x tags=%u %uB%s\n", ch, startTadr, endTadr, tags, bytes, ended ? "" : " CORTADA");
     }
 
     void gsQueueWait(uint64_t ns)

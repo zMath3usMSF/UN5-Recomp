@@ -1367,7 +1367,11 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                     uint32_t asr1 = m_ioRegisters[channelBase + 0x50];
                     uint32_t asp = (chcr >> 4) & 0x3u;
                     const bool tieEnabled = (chcr & (1u << 7)) != 0u;
-                    const int kMaxChainTags = 4096;
+                    // So uma protecao contra cadeia em laco: o hardware nao tem limite. Com 4096 o menu do
+                    // UN5 (mais de 4096 tags por quadro no VIF1) perdia o fim da lista (titulo e botoes).
+                    const int kMaxChainTags = 65536;
+                    const uint32_t traceStartTadr = tagAddr;
+                    bool traceChainEnded = false;
                     std::vector<uint8_t> chainBuf;
 
                     auto appendData = [&](uint32_t srcAddr, uint32_t qwCount)
@@ -1546,8 +1550,14 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                         if (irq && tieEnabled)
                             endChain = true;
                         if (endChain)
+                        {
+                            traceChainEnded = true;
                             break;
+                        }
                     }
+                    if (GsTrace::on())
+                        GsTrace::dmaChain(channelBase, traceStartTadr, tagAddr, static_cast<uint32_t>(tagsProcessed),
+                                          static_cast<uint32_t>(chainBuf.size()), traceChainEnded);
 
                     m_ioRegisters[channelBase + 0x10] = lastMadr;
                     m_ioRegisters[channelBase + 0x20] = 0u;

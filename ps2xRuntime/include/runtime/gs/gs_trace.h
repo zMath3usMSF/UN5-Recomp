@@ -47,6 +47,10 @@ namespace GsTrace
     void arbiterReordered(uint32_t packets, uint32_t moved);
     void path3Masked(uint32_t sizeBytes);
 
+    // Cadeia de DMA (modo chain) lida de uma vez quando o canal comeca. ended=false: parou no limite de
+    // tags do runtime (o resto da lista nao e enviado).
+    void dmaChain(uint32_t channelBase, uint32_t startTadr, uint32_t endTadr, uint32_t tags, uint32_t bytes, bool ended);
+
     // O EE ficou parado esperando a fila da thread da GS esvaziar (a GS nao da conta).
     void gsQueueWait(uint64_t ns);
 
