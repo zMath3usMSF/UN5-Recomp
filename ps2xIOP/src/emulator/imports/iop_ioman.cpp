@@ -110,7 +110,9 @@ namespace ps2x::iop::detail
             }
             m_host.closeHostFile(it->second.handle);
             m_files.erase(it);
-            setV0(0u);
+            // O wrapper de close do SNDBASE.IRX compara o retorno com o fd e repete
+            // ("file close error!") se for diferente, entao devolve o proprio fd.
+            setV0(a0);
             return true;
         }
         case 6: // read(fd, buffer, size)
