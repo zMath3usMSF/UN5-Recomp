@@ -46,6 +46,7 @@ namespace ps2x::iop::detail
     class IopKernel
     {
     public:
+        [[nodiscard]] int currentThreadId() const noexcept { return m_currentThread ? m_currentThread->id : 0; }
         explicit IopKernel(IopMemory &memory) noexcept;
 
         void reset();

@@ -383,6 +383,9 @@ public:
     uint32_t guestHeapBase() const;
     uint32_t guestHeapEnd() const;
     uint32_t guestHeapLimit() const;
+    // Base da pilha da thread principal (SetupThread): o fim do heap com SetupHeap(..., -1).
+    void setMainStackBase(uint32_t base);
+    uint32_t mainStackBase() const;
     uint32_t reserveAsyncCallbackStack(uint32_t size, uint32_t alignment = 16u);
 
     void drainCompletedDmacHandlers(uint8_t *rdram);
@@ -513,8 +516,10 @@ private:
     uint32_t m_guestHeapLimit = PS2_RAM_SIZE;
     uint32_t m_guestHeapSuggestedBase = 0x00100000u;
     bool m_guestHeapConfigured = false;
-    uint32_t m_asyncCallbackStackFloor = 0x01F00000u;
-    uint32_t m_asyncCallbackStackTop = PS2_RAM_SIZE;
+    uint32_t m_asyncCallbackStackFloor = 0x000B4000u;
+    uint32_t m_asyncCallbackStackTop = 0x00100000u;
+    uint32_t m_asyncCallbackStackRegion = 0u;
+    uint32_t m_mainStackBase = 0u;
 
     std::atomic<uint32_t> m_missingFunctionPolicy{static_cast<uint32_t>(MissingFunctionPolicy::ContinueToTarget)};
     std::atomic<bool> m_missingFunctionReported{false};

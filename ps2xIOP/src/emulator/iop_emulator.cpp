@@ -17,6 +17,7 @@
 #include "imports/iop_timrman.h"
 #include "imports/iop_vblank.h"
 #include "iop_emulator_const.h"
+#include "iop_trace.h"
 
 #include <algorithm>
 #include <cctype>
@@ -375,6 +376,17 @@ namespace ps2x::iop::detail
             return ImportDisposition::Missing;
         }
 
+        // Bibliotecas que so fazem barulho no iop_trace.txt (memcpy, interrupcoes, relogio).
+        static bool traceableImport(const IopImportCall &call)
+        {
+            if (iequals(call.library, "sysclib") || iequals(call.library, "intrman") || iequals(call.library, "heaplib"))
+                return false;
+            if ((iequals(call.library, "thbase") || iequals(call.library, "threadman")) &&
+                (call.ordinal == 20u || call.ordinal == 34u || call.ordinal == 39u || call.ordinal == 40u))
+                return false;
+            return true;
+        }
+
         bool step(CpuState &cpu)
         {
             if (cpu.stopped)
@@ -397,7 +409,21 @@ namespace ps2x::iop::detail
 
             if (const auto import = imports.decode(cpu.pc))
             {
+                IopTrace &trace = IopTrace::get();
+                const bool traced = trace.on() && traceableImport(*import);
+                const uint32_t ta0 = cpu.gpr[4], ta1 = cpu.gpr[5], ta2 = cpu.gpr[6], ta3 = cpu.gpr[7], tra = cpu.gpr[31];
+                const int tid = kernel.currentThreadId();
+                if (traced && iequals(import->library, "stdio") && import->ordinal == 4u)
+                    trace.line("t%d printf: %s", tid, memory.readString(ta0, 160u).c_str());
                 const ImportDisposition disposition = dispatchImport(*import, cpu);
+                if (traced && !(iequals(import->library, "stdio") && import->ordinal == 4u))
+                {
+                    if (disposition == ImportDisposition::JumpToGuest)
+                        trace.line("t%d %s:%u(%x,%x,%x,%x) ra=%x -> IRX 0x%x", tid, import->library.c_str(), import->ordinal, ta0, ta1, ta2, ta3, tra, cpu.pc);
+                    else
+                        trace.line("t%d %s:%u(%x,%x,%x,%x) ra=%x -> %x%s%s", tid, import->library.c_str(), import->ordinal, ta0, ta1, ta2, ta3, tra,
+                                   cpu.gpr[2], cpu.yielded ? " BLOQUEOU" : "", disposition == ImportDisposition::Missing ? " NAO TRATADO" : "");
+                }
                 ++totalInstructions;
                 ++totalCycles;
                 if (disposition == ImportDisposition::JumpToGuest)
@@ -472,7 +498,10 @@ namespace ps2x::iop::detail
                 cpu.gpr[29] = kCallStackBase - 32u;
             }
             cpu.gpr[31] = kCallReturnSentinel;
-            runCpu(cpu, budget);
+            const uint32_t used = runCpu(cpu, budget);
+            if (cpu.pc != kCallReturnSentinel && IopTrace::get().on())
+                IopTrace::get().line("chamada 0x%x(%x,%x,%x,%x) NAO TERMINOU: pc=%x ra=%x %s instrucoes=%u", address, a0, a1, a2, a3, cpu.pc, cpu.gpr[31],
+                                     cpu.yielded ? "bloqueou (espera de thread fora de thread)" : (used >= budget ? "estourou o orcamento" : "parou"), used);
             return cpu.gpr[2];
         }
 

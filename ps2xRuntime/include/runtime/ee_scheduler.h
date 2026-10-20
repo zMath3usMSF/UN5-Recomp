@@ -197,6 +197,7 @@ struct EeThreadSnapshot
     int suspendCount = 0;
     uint32_t wakeupCount = 0;
     uint32_t invocationDepth = 0;
+    uint32_t gpr[32] = {}; // 32 bits baixos de cada registrador (dump do F12)
 };
 
 struct EeSemaphoreSnapshot

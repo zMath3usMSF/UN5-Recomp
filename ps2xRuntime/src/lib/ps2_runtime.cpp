@@ -90,7 +90,12 @@ namespace
     constexpr uint32_t kGuestHeapDefaultBase = 0x00100000u;
     constexpr uint32_t kGuestHeapDefaultAlignment = 16u;
     constexpr uint32_t kGuestHeapSafetyPad = 0x1000u;
-    constexpr uint32_t kGuestHeapHardLimit = 0x01F00000u;
+    // O heap do jogo vai ate a pilha da thread principal (SetupHeap/EndOfHeap), como no kernel do PS2.
+    constexpr uint32_t kGuestHeapHardLimit = PS2_RAM_SIZE;
+    // Pilhas de invocacao (interrupcoes, callbacks) do EeScheduler: fora da memoria do jogo, primeiro entre
+    // as areas do runtime e o ELF, depois na area do kernel (acima do espelho da tabela de syscalls).
+    // Antes desciam de 0x02000000, por cima da pilha da thread principal e do fim do heap.
+    constexpr uint32_t kAsyncStackRegions[][2] = {{0x000B4000u, 0x00100000u}, {0x00020000u, 0x00080000u}};
 
     constexpr uint32_t COP0_CAUSE_EXCCODE_MASK = 0x0000007Cu;
     constexpr uint32_t COP0_CAUSE_BD = 0x80000000u;
@@ -373,6 +378,106 @@ namespace
     }
 }
 
+// F12: grava ee_dump_<n>.txt com as threads do EE (registradores, memoria apontada pelos argumentos e
+// enderecos de codigo na pilha) para achar onde o jogo travou. Duas vezes seguidas mostram se ele anda.
+static void PollEeDumpKey(PS2Runtime *rt)
+{
+    static bool s_wasDown = false;
+    const bool down = IsKeyDown(KEY_F12);
+    const bool pressed = down && !s_wasDown;
+    s_wasDown = down;
+    if (!pressed)
+        return;
+    static int s_count = 0;
+    char name[64];
+    std::snprintf(name, sizeof(name), "ee_dump_%d.txt", s_count++);
+    std::FILE *f = std::fopen(name, "w");
+    if (!f)
+        return;
+    const EeKernelSnapshot snap = rt->eeScheduler().snapshot();
+    const uint8_t *ram = rt->memory().getRDRAM();
+    auto inRam = [](uint32_t a) { return (a & 0x1FFFFFFFu) < PS2_RAM_SIZE && (a & 0x1FFFFFFFu) >= 0x1000u; };
+    auto rd32 = [&](uint32_t a) -> uint32_t
+    {
+        uint32_t v = 0;
+        std::memcpy(&v, ram + ((a & 0x1FFFFFFFu) & ~3u), 4);
+        return v;
+    };
+    static const char *kReg[32] = {"zero", "at", "v0", "v1", "a0", "a1", "a2", "a3", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7",
+                                   "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "t8", "t9", "k0", "k1", "gp", "sp", "fp", "ra"};
+    std::fprintf(f, "EE ciclo=%llu rodando=%d threads=%zu\n", static_cast<unsigned long long>(snap.eeCycle), snap.runningThreadId,
+                 snap.threads.size());
+    for (const EeThreadSnapshot &t : snap.threads)
+    {
+        std::fprintf(f, "\n== thread %d status=%d espera=%d id=%d prio=%d/%d pc=%08x ra=%08x sp=%08x entrada=%08x pilha=%08x/%u wake=%u susp=%d inv=%u\n",
+                     t.id, static_cast<int>(t.status), static_cast<int>(t.waitReason), t.waitId, t.currentPriority, t.initialPriority, t.pc,
+                     t.ra, t.sp, t.entry, t.stack, t.stackSize, t.wakeupCount, t.suspendCount, t.invocationDepth);
+        for (int r = 0; r < 32; ++r)
+            std::fprintf(f, "%s=%08x%s", kReg[r], t.gpr[r], (r % 8 == 7) ? "\n" : " ");
+        if (!ram)
+            continue;
+        // memoria apontada por a0-a3, v0, s0-s7
+        static const int kPtrRegs[] = {4, 5, 6, 7, 2, 16, 17, 18, 19, 20, 21, 22, 23};
+        for (int r : kPtrRegs)
+        {
+            const uint32_t a = t.gpr[r];
+            if (!inRam(a))
+                continue;
+            std::fprintf(f, "  [%s] %08x:", kReg[r], a);
+            char txt[65] = {};
+            for (uint32_t i = 0; i < 64u; ++i)
+            {
+                const uint8_t b = ram[((a & 0x1FFFFFFFu) + i) % PS2_RAM_SIZE];
+                if (i < 32u)
+                    std::fprintf(f, " %02x", b);
+                txt[i] = (b >= 32 && b < 127) ? static_cast<char>(b) : '.';
+            }
+            std::fprintf(f, " |%s|\n", txt);
+        }
+        // enderecos de codigo na pilha (provaveis enderecos de retorno)
+        const uint32_t sp = t.gpr[29];
+        if (inRam(sp))
+        {
+            std::fprintf(f, "  pilha:");
+            int n = 0;
+            for (uint32_t off = 0; off < 0x1000u && n < 48; off += 4u)
+            {
+                const uint32_t v = rd32(sp + off);
+                if (v >= 0x00100000u && v < 0x00400000u && (v & 3u) == 0u)
+                {
+                    std::fprintf(f, " +%x:%08x", off, v);
+                    ++n;
+                }
+            }
+            std::fprintf(f, "\n");
+            // ponteiros na pilha que apontam para texto (o que o strtod/sscanf estava lendo, nomes de arquivo...)
+            int texts = 0;
+            for (uint32_t off = 0; off < 0x1000u && texts < 24; off += 4u)
+            {
+                const uint32_t p = rd32(sp + off);
+                if (!inRam(p))
+                    continue;
+                char txt[49] = {};
+                uint32_t len = 0;
+                for (; len < 48u; ++len)
+                {
+                    const uint8_t b = ram[((p & 0x1FFFFFFFu) + len) % PS2_RAM_SIZE];
+                    if (b < 32 || b >= 127)
+                        break;
+                    txt[len] = static_cast<char>(b);
+                }
+                if (len >= 6u)
+                {
+                    std::fprintf(f, "  texto pilha+%x -> %08x: \"%s\"\n", off, p, txt);
+                    ++texts;
+                }
+            }
+        }
+    }
+    std::fclose(f);
+    std::fprintf(stderr, "[EE dump] F12: gravado %s\n", name);
+}
+
 static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
 {
     static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
@@ -503,8 +608,10 @@ PS2Runtime::PS2Runtime()
     m_guestHeapLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
     m_guestHeapSuggestedBase = kGuestHeapDefaultBase;
     m_guestHeapConfigured = false;
-    m_asyncCallbackStackFloor = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
-    m_asyncCallbackStackTop = PS2_RAM_SIZE;
+    m_asyncCallbackStackRegion = 0u;
+    m_asyncCallbackStackFloor = kAsyncStackRegions[0][0];
+    m_asyncCallbackStackTop = kAsyncStackRegions[0][1];
+    m_mainStackBase = 0u;
 }
 
 void PS2Runtime::setDebugUiCallbacks(DebugUiCallback initCallback,
@@ -971,9 +1078,9 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
     }
     {
         std::lock_guard<std::mutex> lock(m_asyncCallbackStackMutex);
-        const uint32_t hardLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
-        m_asyncCallbackStackFloor = std::min(std::max(hardLimit, suggestedHeapBase), PS2_RAM_SIZE);
-        m_asyncCallbackStackTop = PS2_RAM_SIZE;
+        m_asyncCallbackStackRegion = 0u;
+        m_asyncCallbackStackFloor = kAsyncStackRegions[0][0];
+        m_asyncCallbackStackTop = kAsyncStackRegions[0][1];
     }
 
     LoadedModule module;
@@ -2025,6 +2132,18 @@ uint32_t PS2Runtime::guestHeapEnd() const
     return m_guestHeapConfigured ? m_guestHeapEnd : m_guestHeapSuggestedBase;
 }
 
+void PS2Runtime::setMainStackBase(uint32_t base)
+{
+    std::lock_guard<std::mutex> lock(m_guestHeapMutex);
+    m_mainStackBase = base;
+}
+
+uint32_t PS2Runtime::mainStackBase() const
+{
+    std::lock_guard<std::mutex> lock(m_guestHeapMutex);
+    return m_mainStackBase;
+}
+
 uint32_t PS2Runtime::guestHeapLimit() const
 {
     std::lock_guard<std::mutex> lock(m_guestHeapMutex);
@@ -2060,9 +2179,20 @@ uint32_t PS2Runtime::reserveAsyncCallbackStack(uint32_t size, uint32_t alignment
 
     uint32_t base = top - allocSize;
     base &= ~(normalizedAlignment - 1u);
-    if (base < m_asyncCallbackStackFloor || base >= top)
+    while (base < m_asyncCallbackStackFloor || base >= top)
     {
-        return 0u;
+        // regiao cheia: passa para a proxima
+        constexpr uint32_t kRegions = sizeof(kAsyncStackRegions) / sizeof(kAsyncStackRegions[0]);
+        if (++m_asyncCallbackStackRegion >= kRegions)
+        {
+            m_asyncCallbackStackRegion = kRegions;
+            return 0u;
+        }
+        m_asyncCallbackStackFloor = kAsyncStackRegions[m_asyncCallbackStackRegion][0];
+        top = kAsyncStackRegions[m_asyncCallbackStackRegion][1];
+        if (top <= allocSize)
+            return 0u;
+        base = (top - allocSize) & ~(normalizedAlignment - 1u);
     }
 
     m_asyncCallbackStackTop = base;
@@ -2479,6 +2609,7 @@ void PS2Runtime::run()
         uint32_t presentWidth = FB_WIDTH;
         uint32_t presentHeight = DEFAULT_DISPLAY_HEIGHT;
         UploadFrame(frameTex, this, presentWidth, presentHeight);
+        PollEeDumpKey(this);
 
         BeginDrawing();
         ClearBackground(BLACK);

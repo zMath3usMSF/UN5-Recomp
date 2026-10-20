@@ -534,6 +534,8 @@ namespace ps2_syscalls
         }
 
         scheduler.setupCurrentThread(initialStack, stackSize, getRegU32(ctx, 28));
+        if (runtime && initialStack != 0u)
+            runtime->setMainStackBase(initialStack);
         setReturnU32(ctx, sp);
     }
 
@@ -545,8 +547,11 @@ namespace ps2_syscalls
 
         const uint32_t heapBase = (heapBaseRaw + 0xFu) & ~0xFu;
 
-        // Silent Hill and other games often pass -1 (0xFFFFFFFF) to mean "rest of RAM".
-        static constexpr uint32_t kDefaultGuestHeapEnd = 0x01F00000u;
+        // Silent Hill and other games often pass -1 (0xFFFFFFFF) to mean "rest of RAM": no PS2 o heap vai
+        // ate a base da pilha da thread principal (SetupThread). O UN5 passa -1 e precisa desse espaco
+        // ao carregar a luta; com o limite antigo (0x01F00000) o malloc falhava e o strtod travava.
+        const uint32_t stackBase = runtime ? runtime->mainStackBase() : 0u;
+        const uint32_t kDefaultGuestHeapEnd = (stackBase > heapBase && stackBase <= PS2_RAM_SIZE) ? stackBase : 0x01F00000u;
         uint32_t heapLimit = kDefaultGuestHeapEnd;
 
         if (heapSize != 0u && heapSize != 0xFFFFFFFFu)

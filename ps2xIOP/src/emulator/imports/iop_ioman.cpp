@@ -2,6 +2,7 @@
 
 #include "../core/iop_cpu.h"
 #include "../core/iop_memory.h"
+#include "../iop_trace.h"
 #include "../services/iop_rpc.h"
 
 #include "ps2x/iop/iop_host.h"
@@ -63,6 +64,7 @@ namespace ps2x::iop::detail
         case 4: // open(name, flags, mode)
         {
             const std::string name = m_memory.readString(a0, 256u);
+            IopTrace::get().onOpen(name.c_str());
             const uint32_t flags = cpu.gpr[5];
             if ((flags & (kOpenWriteBit | kOpenCreate)) != 0u)
             {
@@ -124,6 +126,7 @@ namespace ps2x::iop::detail
                 return true;
             }
             OpenFile &file = it->second;
+            IopTrace::get().line("ioman read fd=%d posicao=0x%llx", static_cast<int>(a0), static_cast<unsigned long long>(file.position));
             const uint32_t buffer = cpu.gpr[5];
             const int32_t requested = static_cast<int32_t>(cpu.gpr[6]);
             if (requested < 0)

@@ -3,6 +3,7 @@
 #include "../core/iop_cpu.h"
 #include "../core/iop_kernel.h"
 #include "../core/iop_memory.h"
+#include "../iop_trace.h"
 #include "ps2x/iop/iop_host.h"
 
 #include <algorithm>
@@ -281,6 +282,8 @@ namespace ps2x::iop::detail
             return result;
 
         RpcServer &server = serverIt->second;
+        IopTrace::get().line("RPC sid=0x%x fn=%u envio=%u@%x resposta=%u@%x -> servidor 0x%x", request.sid, request.function, request.send.size,
+                             request.send.address, request.receive.size, request.receive.address, server.function);
         if (request.send.size != 0u && server.buffer != 0u)
         {
             const uint32_t copySize = std::min<uint32_t>(request.send.size, IopMemory::RamSize - std::min(server.buffer, IopMemory::RamSize));
@@ -298,6 +301,7 @@ namespace ps2x::iop::detail
                                                                request.send.size,
                                                                0u,
                                                                server.gp);
+        IopTrace::get().line("RPC sid=0x%x fn=%u terminou -> 0x%x", request.sid, request.function, returnPointer);
         if (returnPointer == 0u)
             returnPointer = server.buffer;
         if (request.receive.address != 0u && request.receive.size != 0u && returnPointer != 0u)

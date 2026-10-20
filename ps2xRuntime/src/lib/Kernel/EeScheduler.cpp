@@ -1630,6 +1630,8 @@ void EeScheduler::publishSnapshot()
         snapshot.suspendCount = item.suspendCount;
         snapshot.wakeupCount = item.wakeupCount;
         snapshot.invocationDepth = static_cast<uint32_t>(item.invocations.size());
+        for (int r = 0; r < 32; ++r)
+            snapshot.gpr[r] = getRegU32(&context, r);
         next.threads.push_back(snapshot);
     }
     std::sort(next.threads.begin(), next.threads.end(), [](const auto &left, const auto &right)
