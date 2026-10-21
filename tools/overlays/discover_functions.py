@@ -39,6 +39,14 @@ def looks_like_function(w, s, hi, limit=0x10000):
     return False
 
 
+def follows_return_padding(words, i):
+    """Os zeros antes de words[i] vem logo apos um 'jr ra' (com ou sem instrucao no slot)."""
+    j = i - 1
+    while j >= 0 and words[j] == 0:
+        j -= 1
+    return j >= 1 and (words[j] == JR_RA or words[j - 1] == JR_RA)
+
+
 def discover(data):
     base = struct.unpack_from("<I", data, 8)[0]
     hi = base + len(data)
@@ -71,6 +79,12 @@ def discover(data):
     prologues = {base + 4 * i for i in range(n)
                  if (base + 4 * i) & 7 == 0 and is_prologue(base + 4 * i) and after_return(base + 4 * i)}
     starts |= prologues
+    # folhas sem frame que so sao alcancadas por ponteiro montado em tempo de execucao
+    # (ex.: construtores): comecam logo apos o preenchimento de zeros que segue um 'jr ra'
+    for i in range(1, n):
+        a = base + 4 * i
+        if (a & 7) == 0 and words[i] != 0 and words[i - 1] == 0 and a not in starts                 and follows_return_padding(words, i) and looks_like_function(w, a, hi):
+            starts.add(a)
     for i, x in enumerate(words):
         if (x >> 26) == 3:  # jal
             t = ((base + 4 * i + 4) & 0xF0000000) | ((x & 0x3FFFFFF) << 2)
