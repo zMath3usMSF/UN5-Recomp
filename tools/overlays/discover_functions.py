@@ -18,7 +18,7 @@ DEFAULT_GAME_DIR = "C:/Users/zMath3usMSF/Desktop/UN5Decomp"
 JR_RA = 0x03E00008
 
 
-def looks_like_function(w, s, hi, limit=0x1000):
+def looks_like_function(w, s, hi, limit=0x10000):
     """Bloco que termina num 'jr ra' sem desvios para antes do inicio nem alem do fim e sem
     ponteiros para o proprio overlay (dados nao passam disso)."""
     max_tgt = s
