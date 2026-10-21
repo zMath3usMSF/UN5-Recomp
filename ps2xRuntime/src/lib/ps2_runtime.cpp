@@ -1600,6 +1600,8 @@ void PS2Runtime::SignalException(R5900Context *ctx, PS2Exception exception)
                        exception == EXCEPTION_TLB_REFILL);
 }
 
+thread_local extern bool g_vuJitForceOff; // ps2_vu1_jit.cpp (PS2X_VU0CHECK)
+
 void PS2Runtime::executeVU0Microprogram(uint8_t *rdram, R5900Context *ctx, uint32_t address)
 {
     (void)rdram;
@@ -1611,6 +1613,59 @@ void PS2Runtime::executeVU0Microprogram(uint8_t *rdram, R5900Context *ctx, uint3
     if (!vu0Code || !vu0Data || startPC + 8u > PS2_VU0_CODE_SIZE)
     {
         seedVu0IdleSuccess(ctx);
+        return;
+    }
+
+    // PS2X_VU0CHECK=1: roda o microprograma no JIT e no interpretador (o resultado que vale) e compara registradores
+    // e memoria de dados; as diferencas vao para o stderr (ate 40).
+    static const bool s_vu0Check = [] { const char *e = std::getenv("PS2X_VU0CHECK"); return e && e[0] == '1'; }();
+    if (s_vu0Check)
+    {
+        static uint32_t s_reports = 0u, s_calls = 0u;
+        std::vector<uint8_t> dataBefore(vu0Data, vu0Data + PS2_VU0_DATA_SIZE);
+        m_vu0.reset();
+        copyVu0ContextToState(ctx, m_vu0.state());
+        m_vu0.execute(vu0Code, PS2_VU0_CODE_SIZE, vu0Data, PS2_VU0_DATA_SIZE, m_gs, &m_memory, startPC, 0u, ctx->vu0_itop, 4096);
+        const VU1State jitState = m_vu0.state();
+        std::vector<uint8_t> dataJit(vu0Data, vu0Data + PS2_VU0_DATA_SIZE);
+        std::memcpy(vu0Data, dataBefore.data(), PS2_VU0_DATA_SIZE);
+        g_vuJitForceOff = true;
+        m_vu0.reset();
+        copyVu0ContextToState(ctx, m_vu0.state());
+        m_vu0.execute(vu0Code, PS2_VU0_CODE_SIZE, vu0Data, PS2_VU0_DATA_SIZE, m_gs, &m_memory, startPC, 0u, ctx->vu0_itop, 4096);
+        g_vuJitForceOff = false;
+        const VU1State &it = m_vu0.state();
+        ++s_calls;
+        char diff[256] = "";
+        if (std::memcmp(jitState.vf, it.vf, sizeof(it.vf)) != 0)
+        {
+            for (uint32_t r = 0; r < 32u && !diff[0]; ++r)
+                if (std::memcmp(jitState.vf[r], it.vf[r], sizeof(it.vf[r])) != 0)
+                {
+                    uint32_t a[4], b[4];
+                    std::memcpy(a, jitState.vf[r], 16);
+                    std::memcpy(b, it.vf[r], 16);
+                    std::snprintf(diff, sizeof(diff), "VF%u jit=(%08x,%08x,%08x,%08x) interp=(%08x,%08x,%08x,%08x)", r, a[0], a[1], a[2], a[3], b[0], b[1],
+                                  b[2], b[3]);
+                }
+        }
+        else if (std::memcmp(jitState.vi, it.vi, sizeof(it.vi)) != 0)
+            std::snprintf(diff, sizeof(diff), "VI");
+        else if (jitState.mac != it.mac || jitState.status != it.status || jitState.clip != it.clip)
+            std::snprintf(diff, sizeof(diff), "flags jit mac=%04x st=%03x clip=%06x interp mac=%04x st=%03x clip=%06x", jitState.mac,
+                          jitState.status, jitState.clip, it.mac, it.status, it.clip);
+        else if (std::memcmp(jitState.acc, it.acc, sizeof(it.acc)) != 0 || jitState.q != it.q || jitState.p != it.p)
+            std::snprintf(diff, sizeof(diff), "ACC/Q/P");
+        else if (std::memcmp(dataJit.data(), vu0Data, PS2_VU0_DATA_SIZE) != 0)
+            std::snprintf(diff, sizeof(diff), "dados");
+        if (diff[0] && s_reports < 40u)
+        {
+            ++s_reports;
+            std::fprintf(stderr, "[VU0 check] chamada %u pc 0x%x -> jit 0x%x interp 0x%x: %s\n", s_calls, startPC, jitState.pc, it.pc, diff);
+        }
+        if ((s_calls % 20000u) == 0u)
+            std::fprintf(stderr, "[VU0 check] %u chamadas, %u com diferenca reportadas\n", s_calls, s_reports);
+        copyVu0StateToContext(m_vu0.state(), ctx);
         return;
     }
 

@@ -16,7 +16,8 @@ import struct
 import sys
 
 MASK64 = (1 << 64) - 1
-PC_MASK = 0x3FFF
+PC_MASK = 0x3FFF  # VU1: 16 KB de microcodigo; VU0 (vu0micro_*): 4 KB, 0xFFF
+UNIT = 'vu1'
 
 
 def image_hash(img):
@@ -125,6 +126,26 @@ def exact_flags_expr(ucode, d):
     if kind and len(args) == 2:
         return 'exactMac<%d, %s>(%s, %s, ACC(J))' % (d, kind, args[0], args[1])
     return None
+
+
+def fix_exact(out, ind, ucode, ucommit, d):
+    """Com as flags exatas (xm_): o valor gravado passa por fixExact (estouro -> +-MAX, zero -> +-0, sinal exato)."""
+    m = re.search(r'const __m128 ([ua])_ =', ucode)
+    if not m or not ucommit:
+        return ucommit
+    v = m.group(1)
+    out.append(ind + 'const __m128 %sx_ = fixExact<%d>(%s_, xm_);' % (v, d, v))
+    return re.sub(r'\b%s_\b' % v, '%sx_' % v, ucommit)
+
+
+def clamp_ucode(ucode, uflag):
+    """FMAC aritmetica (escreve MAC): resultado saturado em +-MAX (clampF), como na VU."""
+    if not uflag or not ucode:
+        return ucode
+    if UNIT == 'vu0':
+        # VU0: operandos normalizados (Inf/NaN do modo macro do EE viram +-MAX), como o interpretador
+        ucode = ucode.replace('V(J,', 'NV(J,').replace('ACC(J)', 'NACC(J)')
+    return re.sub(r'const __m128 ([ua])_ = (.*);(\s*)$', lambda m: 'const __m128 %s_ = clampF(%s);%s' % (m.group(1), m.group(2), m.group(3)), ucode)
 
 
 def product_expr(up, ucode):
@@ -683,8 +704,60 @@ class StallSim:
 DYN_STALLS = os.environ.get('VU1_STATIC_STALLS') is None
 
 
+# Eliminacao de stalls dinamicos que nao podem acontecer (VU1_FULL_STALLS=1 desliga). Dentro de um bloco linear
+# (sem outra entrada), uma leitura so precisa do stallTo se o registrador foi escrito no bloco ha menos pares que a
+# latencia da escrita, ou, se nao foi escrito no bloco, nos primeiros (latencia maxima - 1) pares: uma escrita de
+# antes do bloco aconteceu no maximo no ciclo anterior ao bloco, e cada par avanca pelo menos 1 ciclo. Para isso o
+# switch de despacho so aceita entradas reais (inicio de programa, retorno de JAL, retomada de laco); o resto volta
+# ao interpretador (kNoEntry) e o PC vai para o .txt da imagem.
+ELIDE_STALLS = os.environ.get('VU1_FULL_STALLS') is None
+
+
+class Elide:
+    def __init__(self, lmax):
+        self.lmax = lmax
+        self.reset()
+
+    def reset(self):
+        self.i = 0
+        self.last = {}
+
+    def need(self, key):
+        if key in self.last:
+            j, lat = self.last[key]
+            return self.i - j < lat
+        return self.i < self.lmax.get(key[0], 4) - 1
+
+    def step(self, writes):
+        for key, lat in writes:
+            self.last[key] = (self.i, lat)
+        self.i += 1
+
+
+ELIDE = None
+
+
+def _key_expr(k):
+    if k[0] == 'f':
+        return 'J.vfr[%d][%d]' % (k[1], k[2])
+    if k[0] == 'i':
+        return 'J.vir[%d]' % k[1]
+    return 'J.accr[%d]' % k[1]
+
+
 def dyn_stall_code(P, pc):
     """(espera antes do par, marcacoes de pronto depois do par) para os stalls em tempo de execucao."""
+    reads, writes = dyn_usage(P, pc)
+    if ELIDE is not None:
+        reads = [k for k in reads if ELIDE.need(k)]
+        ELIDE.step(writes)
+    stall = ' '.join('stallTo(J, %s);' % _key_expr(k) for k in reads)
+    marks = ' '.join('%s = J.cyc + %d;' % (_key_expr(k), lat) for k, lat in writes)
+    return stall, marks
+
+
+def dyn_usage(P, pc):
+    """(chaves lidas, [(chave escrita, latencia)]): 'f' VF por componente, 'i' VI, 'a' ACC por componente."""
     lo, up = P.pair(pc)
     ibit = bool(up >> 31 & 1)
     ur, uw, uaccr, uaccw = upper_usage(up)
@@ -698,32 +771,31 @@ def dyn_stall_code(P, pc):
             continue
         for c in range(4):
             if lanes & lane_bit(c):
-                k = 'J.vfr[%d][%d]' % (reg, c)
+                k = ('f', reg, c)
                 if k not in reads:
                     reads.append(k)
     for r in sorted(lri):
         if r:
-            reads.append('J.vir[%d]' % r)
+            reads.append(('i', r))
     for c in range(4):
         if uaccr & lane_bit(c):
-            reads.append('J.accr[%d]' % c)
-    stall = ' '.join('stallTo(J, %s);' % k for k in reads)
-    marks = []
+            reads.append(('a', c))
+    writes = []
     if uw and uw[0] != 0:
         for c in range(4):
             if uw[1] & lane_bit(c):
-                marks.append('J.vfr[%d][%d] = J.cyc + 4;' % (uw[0], c))
+                writes.append((('f', uw[0], c), 4))
     if lw and lw[0] != 0 and not (uw and uw[0] == lw[0]):
         for c in range(4):
             if lw[1] & lane_bit(c):
-                marks.append('J.vfr[%d][%d] = J.cyc + %d;' % (lw[0], c, lat))
+                writes.append((('f', lw[0], c), lat))
     for r in sorted(lwi):
         if r:
-            marks.append('J.vir[%d] = J.cyc + %d;' % (r, vlat or lat))
+            writes.append((('i', r), vlat or lat))
     for c in range(4):
         if uaccw & lane_bit(c):
-            marks.append('J.accr[%d] = J.cyc + 1;' % c)
-    return stall, ' '.join(marks)
+            writes.append((('a', c), 1))
+    return reads, writes
 
 
 _SLOW = os.environ.get('VU1_FORCE_SLOW')  # depuracao: "lo-hi" (hex) roda esses pares no interpretador
@@ -772,13 +844,14 @@ def emit_pair_body(P, pc, out, ind, next_branch_reads, sim):
     elif not f['I'] and re.search(r'\bopE[A-Z]+\(', lcode):
         out.append(ind + 'waitEfu(J);')
     if ucode:
-        out.append(ind + ucode)
+        out.append(ind + clamp_ucode(ucode, uflag))
     prod = product_expr(up, ucode) if (STATUS_MODE and uflag and pc in P.macWriters) else None
     if prod:
         out.append(ind + 'const uint32_t ps_ = macOf<%d>(%s);' % (DEST(up), prod))
     xm = exact_flags_expr(ucode, DEST(up)) if (uflag and pc in P.macWriters) else None
     if xm:
         out.append(ind + 'const uint32_t xm_ = %s;' % xm)
+        ucommit = fix_exact(out, ind, ucode, ucommit, DEST(up))
     if f['I']:
         out.append(ind + 'J.st.i = %s;' % float_lit(lo))
     else:
@@ -807,7 +880,8 @@ def gen_program(P, h):
     if not pcs:
         return None, 'sem PCs'
     global STATUS_MODE
-    STATUS_MODE = P.reads_flags(pcs)
+    # VU0: o status/MAC do fim do programa e visivel ao EE (CFC2): todas as FMAC calculam as flags (stickies exatas)
+    STATUS_MODE = P.reads_flags(pcs) or UNIT == 'vu0'
     if STATUS_MODE:
         # o status (Z/S) vem da ultima FMAC: todas calculam as flags
         P.macWriters = set()
@@ -819,18 +893,46 @@ def gen_program(P, h):
     else:
         P.macWriters = P.compute_mac_writers(pcs)
     order = sorted(pcs)
-    name = 'vu1p_%016x' % h
+    name = '%sp_%016x' % (UNIT, h)
     out = []
     out.append('static int %s(VU1JitCtx &J, uint32_t pc)' % name)
     out.append('{')
     out.append('    using namespace vu1jit;')
     out.append('dispatch:')
     out.append('    J.bkReg = -1;')
+    # Entradas reais do despacho: inicio de programa (.txt), retorno de JAL/JALR, alvo de branch para tras (retomada
+    # depois de estourar o budget). Lideres de bloco: essas mais os alvos de branch e a continuacao depois de branch.
+    global ELIDE
+    dispatch = set(P.entries)
+    leaders = set(P.entries)
+    lmax = {}
+    for q in order:
+        qlo, qup = P.pair(q)
+        for k, lat in dyn_usage(P, q)[1]:
+            lmax[k[0]] = max(lmax.get(k[0], 1), lat)
+        if P.flags(qup)['E'] and q + 16 in pcs:
+            # continuacao depois do E-bit (MSCNT)
+            dispatch.add(q + 16)
+            leaders.add(q + 16)
+        if is_branch(qlo, P.flags(qup)['I']):
+            qop = (qlo >> 25) & 0x7F
+            leaders.add(q + 16)
+            if qop in (0x21, 0x25):
+                dispatch.add(q + 16)
+            if qop not in (0x24, 0x25):
+                tgt = P.target(q, qlo)
+                leaders.add(tgt)
+                if tgt <= q:
+                    dispatch.add(tgt)
+    if not ELIDE_STALLS:
+        dispatch = set(order)
+    ELIDE = Elide(lmax) if (ELIDE_STALLS and DYN_STALLS) else None
     out.append('    switch (pc)')
     out.append('    {')
     for pc in order:
-        out.append('    case 0x%X: goto L_%04X;' % (pc, pc))
-    out.append('    default: syncAll(J); J.st.pc = pc; return kBail;')
+        if pc in dispatch:
+            out.append('    case 0x%X: goto L_%04X;' % (pc, pc))
+    out.append('    default: syncAll(J); J.st.pc = pc; return kNoEntry;')
     out.append('    }')
 
     def bail(pc, ind='    '):
@@ -873,6 +975,8 @@ def gen_program(P, h):
         if _DBG_BAIL:
             out.append('    if (g_vu1DbgBail == 0x%X) { syncAll(J); J.st.pc = 0x%X; return kBail; }' % (pc, pc))
         states = list(incoming.get(pc, []))
+        if ELIDE is not None and (pc in leaders or prev_pc != pc - 8):
+            ELIDE.reset()
         if prev_pc == pc - 8:
             states.append(sim.snapshot())
         if pc in P.entries:
@@ -933,13 +1037,14 @@ def gen_program(P, h):
         elif bstall:
             out.append('        J.cyc += %d;' % bstall)
         if ucode:
-            out.append('        ' + ucode)
+            out.append('        ' + clamp_ucode(ucode, uflag))
         bprod = product_expr(up, ucode) if (STATUS_MODE and uflag and pc in P.macWriters) else None
         if bprod:
             out.append('        const uint32_t ps_ = macOf<%d>(%s);' % (DEST(up), bprod))
         bxm = exact_flags_expr(ucode, DEST(up)) if (uflag and pc in P.macWriters) else None
         if bxm:
             out.append('        const uint32_t xm_ = %s;' % bxm)
+            ucommit = fix_exact(out, '        ', ucode, ucommit, DEST(up))
         s, t = VIS(lo), VIT(lo)
         cond = {
             0x20: 'true', 0x21: 'true', 0x24: 'true', 0x25: 'true',
@@ -951,7 +1056,7 @@ def gen_program(P, h):
         out.append('        const bool taken_ = %s;' % cond)
         dyn = op in (0x24, 0x25)
         if dyn:
-            out.append('        const uint32_t tgt_ = ((uint32_t)(uint16_t)rb(J,%d) * 8u) & 0x3FFFu;' % s)
+            out.append('        const uint32_t tgt_ = ((uint32_t)(uint16_t)rb(J,%d) * 8u) & 0x%XU;' % (s, PC_MASK))
         if op == 0x21 and t != 0:
             out.append('        J.st.vi[%d] = %d;' % (t, (pc + 16) // 8))
         if op == 0x25 and t != 0:
@@ -1003,12 +1108,18 @@ def main():
         print(__doc__)
         sys.exit(1)
     src, dst = sys.argv[1], sys.argv[2]
+    global PC_MASK, UNIT
     progs = []
+    progs0 = []
     for fn in sorted(os.listdir(src)):
-        if not (fn.startswith('vumicro_') and fn.endswith('.bin')):
+        if fn.startswith('vumicro_') and fn.endswith('.bin'):
+            UNIT, PC_MASK, size, lst = 'vu1', 0x3FFF, 0x4000, progs
+        elif fn.startswith('vu0micro_') and fn.endswith('.bin'):
+            UNIT, PC_MASK, size, lst = 'vu0', 0xFFF, 0x1000, progs0
+        else:
             continue
         img = open(os.path.join(src, fn), 'rb').read()
-        if len(img) != 0x4000:
+        if len(img) != size:
             print('ignorado (tamanho):', fn)
             continue
         h = image_hash(img)
@@ -1026,20 +1137,21 @@ def main():
         if code is None:
             print('nao compilado %016x: %s' % (h, name))
             continue
-        progs.append((h, name, code))
-        print('compilado %016x (%d entradas)' % (h, len(entries)))
+        lst.append((h, name, code))
+        print('compilado %s %016x (%d entradas)' % (UNIT, h, len(entries)))
     with open(dst, 'w', newline='\n') as f:
-        f.write('// GERADO por tools/gen_vu1.py -- nao editar. %d programa(s).\n' % len(progs))
+        f.write('// GERADO por tools/gen_vu1.py -- nao editar. %d programa(s) da VU1, %d da VU0.\n' % (len(progs), len(progs0)))
         if _DBG_BAIL:
             f.write('static const int g_vu1DbgBail = [] { const char *e = std::getenv("VU1_BAIL"); '
                     'return e ? (int)std::strtol(e, nullptr, 16) : -1; }();\n')
-        for h, name, code in progs:
+        for h, name, code in progs + progs0:
             f.write(code + '\n\n')
-        f.write('static const VU1JitProgram kVu1JitPrograms[] = {\n')
-        for h, name, code in progs:
-            f.write('    {0x%016XULL, &%s},\n' % (h, name))
-        f.write('    {0, nullptr}};\n')
-    print('%d programa(s) em %s' % (len(progs), dst))
+        for table, lst in (('kVu1JitPrograms', progs), ('kVu0JitPrograms', progs0)):
+            f.write('static const VU1JitProgram %s[] = {\n' % table)
+            for h, name, code in lst:
+                f.write('    {0x%016XULL, &%s},\n' % (h, name))
+            f.write('    {0, nullptr}};\n')
+    print('%d programa(s) da VU1 e %d da VU0 em %s' % (len(progs), len(progs0), dst))
 
 
 if __name__ == '__main__':

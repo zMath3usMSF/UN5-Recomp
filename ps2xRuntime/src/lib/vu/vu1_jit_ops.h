@@ -62,7 +62,8 @@ namespace vu1jit
     {
         kEnded = 0,  // E-bit: programa terminou, st.pc = proximo par
         kBudget = 1, // estourou o limite de ciclos, st.pc = onde continuar
-        kBail = 2    // o interpretador continua em st.pc
+        kBail = 2,   // o interpretador continua em st.pc
+        kNoEntry = 3 // st.pc nao e entrada do despacho (gen_vu1.py so aceita entradas reais): como kBail
     };
 
     static inline float f32bits(uint32_t bits)
@@ -74,6 +75,18 @@ namespace vu1jit
 
     static inline __m128 V(VU1JitCtx &J, int r) { return _mm_loadu_ps(J.st.vf[r]); }
     static inline __m128 ACC(VU1JitCtx &J) { return _mm_loadu_ps(J.st.acc); }
+    // Operando normalizado como no interpretador (normalizeOperand): expoente 255 (Inf/NaN) vira +-MAX com o sinal.
+    // So nos programas da VU0: os registradores sao os do modo macro do EE, onde o codigo recompilado pode deixar Inf.
+    static inline __m128 normOp(__m128 v)
+    {
+        const __m128i b = _mm_castps_si128(v);
+        const __m128i expMask = _mm_set1_epi32(0x7F800000);
+        const __m128i special = _mm_cmpeq_epi32(_mm_and_si128(b, expMask), expMask);
+        const __m128i fixed = _mm_or_si128(_mm_and_si128(b, _mm_set1_epi32(static_cast<int>(0x80000000u))), _mm_set1_epi32(0x7F7FFFFF));
+        return _mm_castsi128_ps(_mm_or_si128(_mm_andnot_si128(special, b), _mm_and_si128(special, fixed)));
+    }
+    static inline __m128 NV(VU1JitCtx &J, int r) { return normOp(V(J, r)); }
+    static inline __m128 NACC(VU1JitCtx &J) { return normOp(ACC(J)); }
 
     template <int L>
     static inline __m128 bc(__m128 v) { return _mm_shuffle_ps(v, v, _MM_SHUFFLE(L, L, L, L)); }
@@ -211,7 +224,8 @@ namespace vu1jit
             return;
         }
         J.st.mac = val;
-        const uint32_t cur = ((val & 0xFu) ? 1u : 0u) | ((val & 0xF0u) ? 2u : 0u);
+        // Z, S, U (underflow) e O (overflow) de qualquer componente; as stickies (<< 6) acumulam
+        const uint32_t cur = ((val & 0xFu) ? 1u : 0u) | ((val & 0xF0u) ? 2u : 0u) | ((val & 0xF00u) ? 4u : 0u) | ((val & 0xF000u) ? 8u : 0u);
         J.st.status = (J.st.status & 0xFF0u) | cur | ((cur | J.macExtra[slot]) << 6);
     }
     static inline void resolveMac(VU1JitCtx &J)
@@ -446,6 +460,39 @@ namespace vu1jit
         if (D & 1)
             mac |= exactLaneFlags(0.0, 1u);
         return mac;
+    }
+
+    // Resultado de FMAC satura em +-MAX como na VU (nao existe Inf/NaN): em IEEE o estouro virava Inf e depois NaN
+    // (Inf - Inf), que o microprograma da VU0 do UN5 devolvia ao EE em VF21. NaN vira -MAX (o maxps devolve o segundo).
+    static inline __m128 clampF(__m128 v)
+    {
+        const __m128 mx = _mm_castsi128_ps(_mm_set1_epi32(0x7F7FFFFF));
+        const __m128 mn = _mm_castsi128_ps(_mm_set1_epi32(static_cast<int>(0xFF7FFFFFu)));
+        return _mm_min_ps(_mm_max_ps(v, mn), mx);
+    }
+
+    // Valor do resultado pelas flags exatas, como o normalizeFmacExactResult do interpretador: estouro (O) vira +-MAX e
+    // zero/underflow (Z) vira +-0, com o sinal exato (S). Perto de MAX o float com arredondamento para zero ficava
+    // 1-2 ULP abaixo quando o resultado exato estourava.
+    template <int D>
+    static inline __m128 fixExact(__m128 v, uint32_t mac)
+    {
+        if ((mac & 0xF00Fu) == 0u)
+            return v;
+        alignas(16) uint32_t b[4];
+        _mm_store_si128(reinterpret_cast<__m128i *>(b), _mm_castps_si128(v));
+        for (int c = 0; c < 4; ++c)
+        {
+            const uint32_t lane = 8u >> c;
+            if ((D & lane) == 0)
+                continue;
+            const uint32_t sign = (mac & (lane << 4)) ? 0x80000000u : 0u;
+            if (mac & (lane << 12))
+                b[c] = sign | 0x7F7FFFFFu;
+            else if (mac & lane)
+                b[c] = sign;
+        }
+        return _mm_castsi128_ps(_mm_load_si128(reinterpret_cast<const __m128i *>(b)));
     }
 
     static inline __m128 opProduct(__m128 s, __m128 t)

@@ -48,19 +48,32 @@ namespace
         return h;
     }
 
-    int (*vu1JitLookup(uint64_t hash))(VU1JitCtx &, uint32_t)
+    using VuJitFn = int (*)(VU1JitCtx &, uint32_t);
+    std::unordered_map<uint64_t, VuJitFn> vuJitTable(const VU1JitProgram *programs)
     {
-        static const std::unordered_map<uint64_t, int (*)(VU1JitCtx &, uint32_t)> s_table = []
-        {
-            std::unordered_map<uint64_t, int (*)(VU1JitCtx &, uint32_t)> t;
-            for (const VU1JitProgram *p = kVu1JitPrograms; p->fn; ++p)
-                t.emplace(p->hash, p->fn);
-            return t;
-        }();
-        const auto it = s_table.find(hash);
-        return it == s_table.end() ? nullptr : it->second;
+        std::unordered_map<uint64_t, VuJitFn> t;
+        for (const VU1JitProgram *p = programs; p->fn; ++p)
+            t.emplace(p->hash, p->fn);
+        return t;
     }
 
+    // vu0: microprogramas da VU0 (VCALLMS), imagem de 4 KB, tabela separada.
+    VuJitFn vu1JitLookup(uint64_t hash, bool vu0)
+    {
+        static const std::unordered_map<uint64_t, VuJitFn> s_vu1 = vuJitTable(kVu1JitPrograms);
+        static const std::unordered_map<uint64_t, VuJitFn> s_vu0 = vuJitTable(kVu0JitPrograms);
+        const auto &table = vu0 ? s_vu0 : s_vu1;
+        const auto it = table.find(hash);
+        return it == table.end() ? nullptr : it->second;
+    }
+
+}
+
+// PS2X_VU0CHECK: o executeVU0Microprogram roda o interpretador para comparar com o JIT.
+thread_local bool g_vuJitForceOff = false;
+
+namespace
+{
     bool vu1JitEnabled()
     {
         static const bool s_enabled = []
@@ -86,7 +99,7 @@ namespace
     std::atomic<uint64_t> g_jitRuns{0};
     std::atomic<uint64_t> g_interpRuns{0};
 
-    void vu1JitNoteMiss(const uint8_t *code, uint32_t size, uint64_t hash, uint32_t pc)
+    void vu1JitNoteMiss(const uint8_t *code, uint32_t size, uint64_t hash, uint32_t pc, bool vu0)
     {
         static std::mutex s_mutex;
         static std::set<std::pair<uint64_t, uint32_t>> s_seen;
@@ -96,14 +109,14 @@ namespace
             return;
         const std::string &dir = vu1MicroDir();
         if (s_images.insert(hash).second)
-            std::fprintf(stderr, "[vu1jit] programa nao compilado %016llx (pc 0x%x)%s\n",
+            std::fprintf(stderr, "[vu1jit] programa da %s nao compilado %016llx (pc 0x%x)%s\n", vu0 ? "VU0" : "VU1",
                          static_cast<unsigned long long>(hash), pc, dir.empty() ? "" : ", gravando dump");
         if (dir.empty())
             return;
         std::error_code ec;
         std::filesystem::create_directories(dir, ec);
         char name[64];
-        std::snprintf(name, sizeof(name), "/vumicro_%016llx", static_cast<unsigned long long>(hash));
+        std::snprintf(name, sizeof(name), vu0 ? "/vu0micro_%016llx" : "/vumicro_%016llx", static_cast<unsigned long long>(hash));
         const std::string base = dir + name;
         if (!std::filesystem::exists(base + ".bin", ec))
         {
@@ -120,13 +133,86 @@ namespace
         }
     }
 
+    void vu1JitNoteEntry(uint64_t hash, uint32_t pc, bool vu0)
+    {
+        static std::mutex s_mutex;
+        static std::set<std::pair<uint64_t, uint32_t>> s_seen;
+        std::lock_guard<std::mutex> lock(s_mutex);
+        if (!s_seen.insert({hash, pc}).second)
+            return;
+        const std::string &dir = vu1MicroDir();
+        std::fprintf(stderr, "[vu1jit] entrada nova 0x%x no programa %016llx da %s: interpretador%s\n", pc,
+                     static_cast<unsigned long long>(hash), vu0 ? "VU0" : "VU1", dir.empty() ? "" : " (anotada no .txt, regenerar)");
+        if (dir.empty())
+            return;
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        char name[64];
+        std::snprintf(name, sizeof(name), vu0 ? "/vu0micro_%016llx.txt" : "/vumicro_%016llx.txt", static_cast<unsigned long long>(hash));
+        if (std::FILE *f = std::fopen((dir + name).c_str(), "a"))
+        {
+            std::fprintf(f, "%x\n", pc);
+            std::fclose(f);
+        }
+    }
+
     constexpr uint8_t laneBit(uint32_t component) { return static_cast<uint8_t>(8u >> component); }
 }
 
 void VU1Interpreter::jitXgkick(uint32_t qwordAddress)
 {
-    // Pacote inteiro na hora (o interpretador copia 1 qword a cada 2 ciclos).
+    // Pacote inteiro na hora (o interpretador copia 1 qword a cada 2 ciclos). Copia tag + dados de cada GIFtag de
+    // uma vez (antes passava pelo progressXgkick qword a qword, ~3% do EE na luta); qualquer coisa fora do comum
+    // (tamanho estourando o buffer, formato invalido) volta para o caminho qword a qword, que reporta o erro.
     startXgkick(qwordAddress);
+    if (!m_xgkick.active)
+        return;
+    const uint32_t size = m_activeVuDataSize;
+    auto copyBytes = [&](uint32_t bytes)
+    {
+        uint32_t src = (m_xgkick.sourceAddress + m_xgkick.copiedBytes) % size;
+        uint8_t *dst = m_xgkick.packet.data() + m_xgkick.copiedBytes;
+        while (bytes)
+        {
+            const uint32_t chunk = std::min(bytes, size - src);
+            std::memcpy(dst, m_activeVuData + src, chunk);
+            dst += chunk;
+            bytes -= chunk;
+            m_xgkick.copiedBytes += chunk;
+            src = 0u;
+        }
+    };
+    while (m_xgkick.copiedBytes + 16u <= XgkickPipeline::kBufferSize && (size & 15u) == 0u)
+    {
+        uint64_t tagLo = 0;
+        std::memcpy(&tagLo, m_activeVuData + (m_xgkick.sourceAddress + m_xgkick.copiedBytes) % size, sizeof(tagLo));
+        const uint32_t nloop = static_cast<uint32_t>(tagLo & 0x7FFFu);
+        const uint32_t format = static_cast<uint32_t>((tagLo >> 58) & 0x3u);
+        uint32_t nreg = static_cast<uint32_t>((tagLo >> 60) & 0xFu);
+        if (nreg == 0u)
+            nreg = 16u;
+        uint64_t tagBytes = 16u;
+        if (format == 0u)
+            tagBytes += static_cast<uint64_t>(nloop) * nreg * 16u;
+        else if (format == 1u)
+            tagBytes += ((static_cast<uint64_t>(nloop) * nreg + 1u) & ~1ull) * 8u;
+        else if (format == 2u)
+            tagBytes += static_cast<uint64_t>(nloop) * 16u;
+        else
+            break;
+        if (tagBytes > XgkickPipeline::kBufferSize - m_xgkick.copiedBytes)
+            break;
+        copyBytes(static_cast<uint32_t>(tagBytes));
+        if (((tagLo >> 15) & 1u) != 0u)
+        {
+            m_xgkick.totalBytes = m_xgkick.copiedBytes;
+            finishXgkick();
+            return;
+        }
+    }
+    // caminho antigo a partir de onde parou (o qword seguinte comeca uma GIFtag)
+    m_xgkick.currentTagEnd = 0u;
+    m_xgkick.currentTagEop = false;
     for (uint32_t guard = 0; m_xgkick.active && guard < 0x20000u; ++guard)
         progressXgkick();
 }
@@ -181,24 +267,26 @@ void VU1Interpreter::jitSlowPair(uint32_t upper, uint32_t lower, uint32_t pc, ui
 int VU1Interpreter::jitTryRun(const uint8_t *vuCode, uint32_t codeSize, uint8_t *vuData, uint32_t dataSize,
                               PS2Memory *memory, uint64_t budgetEnd)
 {
-    if (!vu1JitEnabled() || m_unit != Unit::VU1 || !vuCode || codeSize != 0x4000u || !vuData ||
+    // VU1: 16 KB de microcodigo; VU0 (VCALLMS): 4 KB, programas na tabela kVu0JitPrograms.
+    const bool vu0 = m_unit == Unit::VU0;
+    if (!vu1JitEnabled() || g_vuJitForceOff || !vuCode || codeSize != (vu0 ? 0x1000u : 0x4000u) || !vuData ||
         dataSize < 16u || (dataSize & (dataSize - 1u)) != 0u || m_state.branchPending || m_state.ebit ||
         m_state.haltAfterDelaySlot || m_xgkick.active || m_cycle >= budgetEnd)
         return -1;
 
-    const bool tracked = memory != nullptr && vuCode == memory->getVU1Code();
-    const uint64_t generation = tracked ? memory->getVU1CodeGeneration() : ~0ull;
+    const bool tracked = memory != nullptr && vuCode == (vu0 ? memory->getVU0Code() : memory->getVU1Code());
+    const uint64_t generation = tracked ? (vu0 ? memory->getVU0CodeGeneration() : memory->getVU1CodeGeneration()) : ~0ull;
     if (!tracked || !m_jitHashValid || m_jitCode != vuCode || m_jitGeneration != generation)
     {
         m_jitHash = vu1JitHash(vuCode, codeSize);
-        m_jitFn = vu1JitLookup(m_jitHash);
+        m_jitFn = vu1JitLookup(m_jitHash, vu0);
         m_jitCode = vuCode;
         m_jitGeneration = generation;
         m_jitHashValid = tracked;
     }
     if (!m_jitFn)
     {
-        vu1JitNoteMiss(vuCode, codeSize, m_jitHash, m_state.pc);
+        vu1JitNoteMiss(vuCode, codeSize, m_jitHash, m_state.pc, vu0);
         ++g_interpRuns;
         return -1;
     }
@@ -208,8 +296,14 @@ int VU1Interpreter::jitTryRun(const uint8_t *vuCode, uint32_t codeSize, uint8_t 
     // Arredondamento para zero + FTZ/DAZ, como o FMAC da VU.
     const unsigned int savedCsr = _mm_getcsr();
     _mm_setcsr((savedCsr & ~0x6000u) | 0x6000u | 0x8040u);
-    const int result = m_jitFn(J, m_state.pc & 0x3FF8u);
+    int result = m_jitFn(J, m_state.pc & (vu0 ? 0xFF8u : 0x3FF8u));
     _mm_setcsr(savedCsr);
+    if (result == vu1jit::kNoEntry)
+    {
+        // entrada que o gerador nao conhecia: o interpretador continua, e o PC vai para o .txt (regenerar)
+        vu1JitNoteEntry(m_jitHash, m_state.pc & (vu0 ? 0xFF8u : 0x3FF8u), vu0);
+        result = vu1jit::kBail;
+    }
 
     m_workingClip = J.workClip;
     m_cycle += J.cyc;
