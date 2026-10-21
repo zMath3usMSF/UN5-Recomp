@@ -1479,12 +1479,12 @@ VU1Interpreter::InstructionUsage VU1Interpreter::decodeLowerUsage(uint32_t lower
     case 0x74:
     case 0x75:
     case 0x76:
-    case 0x77:
     case 0x78:
     case 0x79:
     case 0x7A:
     case 0x7C:
     case 0x7D:
+    case 0x7E:
         if (m_unit == Unit::VU0)
         {
             usage.reserved = true;
@@ -1498,7 +1498,7 @@ VU1Interpreter::InstructionUsage VU1Interpreter::decodeLowerUsage(uint32_t lower
             break;
         case 0x71:
         case 0x72:
-        case 0x77:
+        case 0x79:
             usage.latency = 18u;
             break;
         case 0x73:
@@ -1506,7 +1506,7 @@ VU1Interpreter::InstructionUsage VU1Interpreter::decodeLowerUsage(uint32_t lower
             break;
         case 0x74:
         case 0x75:
-        case 0x7C:
+        case 0x7D:
             usage.latency = 54u;
             break;
         case 0x76:
@@ -1514,10 +1514,10 @@ VU1Interpreter::InstructionUsage VU1Interpreter::decodeLowerUsage(uint32_t lower
         case 0x7A:
             usage.latency = 12u;
             break;
-        case 0x79:
+        case 0x7C:
             usage.latency = 29u;
             break;
-        case 0x7D:
+        case 0x7E:
             usage.latency = 44u;
             break;
         default:
@@ -1700,7 +1700,54 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
     static uint32_t s_dumpCount = 0u;
     std::vector<uint8_t> un5DataBefore;
     bool un5Dump = false;
-    if (m_unit == Unit::VU1 && vuData && s_dumpCount < 16u)
+    // PS2X_VU1DUMP=1: 1a, 50a e 500a execucao de cada (imagem do microcodigo, PC), ate 400 chaves, com os registradores
+    // de entrada no fim do arquivo (un5_vu1_pc<pc>_h<hash>_n<execucao>.bin), para comparar interpretador e JIT.
+    static const bool s_wideDump = [] { const char *e = std::getenv("PS2X_VU1DUMP"); return e && e[0] == '1'; }();
+    VU1State un5StateBefore = m_state;
+    uint64_t un5Generation = 0;
+    uint32_t un5DumpIndex = 0;
+    if (m_unit == Unit::VU1 && vuData && s_wideDump)
+    {
+        static std::vector<std::pair<uint64_t, uint32_t>> s_seen;
+        // chave: hash da imagem (o mesmo do JIT), recalculado so quando o microcodigo muda
+        static uint64_t s_lastGen = ~0ull, s_lastHash = 0;
+        const uint64_t gen = memory ? memory->getVU1CodeGeneration() : 0u;
+        if (gen != s_lastGen || !memory)
+        {
+            uint64_t h = 0xCBF29CE484222325ull;
+            for (uint32_t i = 0; i + 8u <= codeSize; i += 8u)
+            {
+                uint64_t w;
+                std::memcpy(&w, vuCode + i, 8);
+                h ^= w;
+                h *= 0x100000001B3ull;
+            }
+            s_lastHash = h ^ (h >> 32);
+            s_lastGen = gen;
+        }
+        un5Generation = s_lastHash;
+        const auto key = std::make_pair(un5Generation, un5StartPc);
+        // 1a, 50a e 500a execucao de cada (programa, PC)
+        static std::vector<uint32_t> s_counts;
+        auto it = std::find(s_seen.begin(), s_seen.end(), key);
+        if (it == s_seen.end() && s_seen.size() < 400u)
+        {
+            s_seen.push_back(key);
+            s_counts.push_back(0u);
+            it = s_seen.end() - 1;
+        }
+        if (it != s_seen.end())
+        {
+            const uint32_t n = ++s_counts[static_cast<size_t>(it - s_seen.begin())];
+            if (n == 1u || n == 50u || n == 500u)
+            {
+                un5Dump = true;
+                un5DumpIndex = n;
+                un5DataBefore.assign(vuData, vuData + dataSize);
+            }
+        }
+    }
+    else if (m_unit == Unit::VU1 && vuData && s_dumpCount < 16u)
     {
         bool seen = false;
         for (uint32_t i = 0; i < s_dumpCount; ++i)
@@ -1922,8 +1969,11 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
         std::fesetround(previousRoundingMode);
     if (un5Dump)
     {
-        char name[64];
-        std::snprintf(name, sizeof(name), "un5_vu1_pc%04x.bin", un5StartPc);
+        char name[80];
+        if (s_wideDump)
+            std::snprintf(name, sizeof(name), "un5_vu1_pc%04x_h%016llx_n%u.bin", un5StartPc, static_cast<unsigned long long>(un5Generation), un5DumpIndex);
+        else
+            std::snprintf(name, sizeof(name), "un5_vu1_pc%04x.bin", un5StartPc);
         if (std::FILE *f = std::fopen(name, "wb"))
         {
             const uint32_t hdr[8] = {0x31555655u, un5StartPc, m_state.pc, m_state.top, m_state.itop, codeSize, dataSize,
@@ -1932,6 +1982,8 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
             std::fwrite(vuCode, 1, codeSize, f);
             std::fwrite(un5DataBefore.data(), 1, un5DataBefore.size(), f);
             std::fwrite(vuData, 1, dataSize, f);
+            if (s_wideDump)
+                std::fwrite(&un5StateBefore, 1, sizeof(un5StateBefore), f);
             std::fclose(f);
         }
     }

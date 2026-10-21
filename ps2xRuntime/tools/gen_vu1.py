@@ -11,6 +11,7 @@ Saida:  src/lib/vu/vu1_jit_gen.inc -- uma funcao C++ por imagem, um label por pa
 Uso: python gen_vu1.py <dir_dumps> <saida.inc>
 """
 import os
+import re
 import struct
 import sys
 
@@ -49,7 +50,8 @@ def jsop(i): return (i & 3) | ((i >> 4) & 0x7C)
 
 
 BRANCHES = {0x20, 0x21, 0x24, 0x25, 0x28, 0x29, 0x2C, 0x2D, 0x2E, 0x2F}
-FLAG_READERS = {0x14, 0x16, 0x17}  # FSEQ FSAND FSOR: status nao e modelado -> programa fica no interpretador
+FLAG_READERS = {0x14, 0x16, 0x17}  # FSEQ FSAND FSOR: o programa passa a calcular as flags de todas as FMAC
+STATUS_MODE = False  # ligado por gen_program para o programa que le o status
 MAC_READERS = {0x18, 0x1A, 0x1B}  # FMEQ FMAND FMOR
 LANE = 'xyzw'
 
@@ -71,6 +73,81 @@ def float_lit(bits):
 # ---------------------------------------------------------------------------- upper
 FMAC = 1   # escreve flags MAC (applyFmacDest no interpretador)
 PLAIN = 0  # MAX/MINI/ITOF/FTOI/ABS: sem flags
+
+
+PRODUCT_SUM_OPS = set(range(0x08, 0x10)) | {0x21, 0x23, 0x25, 0x27, 0x29, 0x2D, 0x2E}
+PRODUCT_SUM_SPECIAL = set(range(0x08, 0x10)) | {0x21, 0x23, 0x25, 0x27, 0x29, 0x2D}
+
+
+def split_call(e):
+    """'f(a, g(b, c))' -> ('f', ['a', 'g(b, c)'])"""
+    i = e.find('(')
+    if i < 0 or not e.endswith(')'):
+        return None, []
+    name, body = e[:i], e[i + 1:-1]
+    args, depth, cur = [], 0, ''
+    for ch in body:
+        if ch == '(':
+            depth += 1
+        elif ch == ')':
+            depth -= 1
+        if ch == ',' and depth == 0:
+            args.append(cur.strip())
+            cur = ''
+        else:
+            cur += ch
+    if cur.strip():
+        args.append(cur.strip())
+    return name, args
+
+
+def exact_flags_expr(ucode, d):
+    """Flags MAC do resultado exato (exactMac/exactOpMsub) a partir da expressao da FMAC, ou None."""
+    m = re.search(r'const __m128 [ua]_ = (.*);\s*$', ucode)
+    if not m:
+        return None
+    name, args = split_call(m.group(1))
+    if name == 'zeroW' and len(args) == 1:
+        n2, a2 = split_call(args[0])
+        if n2 == 'opProduct' and len(a2) == 2:
+            return 'exactOpMul<%d>(%s, %s)' % (d, a2[0], a2[1])
+        if n2 == '_mm_sub_ps' and len(a2) == 2 and a2[0] == 'ACC(J)':
+            n3, a3 = split_call(a2[1])
+            if n3 == 'opProduct' and len(a3) == 2:
+                return 'exactOpMsub<%d>(%s, %s, ACC(J))' % (d, a3[0], a3[1])
+        return None
+    if name in ('_mm_add_ps', '_mm_sub_ps') and len(args) == 2 and args[0] == 'ACC(J)':
+        n2, a2 = split_call(args[1])
+        if n2 != '_mm_mul_ps' or len(a2) != 2:
+            return None
+        return 'exactMac<%d, %s>(%s, %s, ACC(J))' % (d, 'EX_MADD' if name == '_mm_add_ps' else 'EX_MSUB', a2[0], a2[1])
+    kind = {'_mm_add_ps': 'EX_ADD', '_mm_sub_ps': 'EX_SUB', '_mm_mul_ps': 'EX_MUL'}.get(name)
+    if kind and len(args) == 2:
+        return 'exactMac<%d, %s>(%s, %s, ACC(J))' % (d, kind, args[0], args[1])
+    return None
+
+
+def product_expr(up, ucode):
+    """Produto de uma instrucao produto-soma (para as flags acumuladas do status), ou None."""
+    op = up & 0x3F
+    if op < 0x3C:
+        if op not in PRODUCT_SUM_OPS:
+            return None
+    elif jsop(up) not in PRODUCT_SUM_SPECIAL:
+        return None
+    for name in ('_mm_mul_ps(', 'opProduct('):
+        i = ucode.find(name)
+        if i < 0:
+            continue
+        depth = 0
+        for j in range(i + len(name) - 1, len(ucode)):
+            if ucode[j] == '(':
+                depth += 1
+            elif ucode[j] == ')':
+                depth -= 1
+                if depth == 0:
+                    return ucode[i:j + 1]
+    return None
 
 
 def emit_upper(up):
@@ -227,8 +304,19 @@ def emit_lower(lo):
         return ('resolveClip(J); J.st.vi[1] = ((J.st.clip & 0x%Xu) != 0) ? 1 : 0;' % (lo & 0xFFFFFF), 1, False)
     if opHi == 0x13:  # FCOR
         return ('resolveClip(J); J.st.vi[1] = ((J.st.clip | 0x%Xu) == 0xFFFFFF) ? 1 : 0;' % (lo & 0xFFFFFF), 1, False)
-    if opHi == 0x15:  # FSSET: sem flags de status no jit
-        return ('', None, False)
+    if opHi == 0x15:  # FSSET: so importa em programas que leem o status
+        if not STATUS_MODE:
+            return ('', None, False)
+        return ('pushFsset(J, 0x%Xu);' % (((((lo >> 21) & 1) << 11) | (lo & 0x7FF)) & 0xFC0), None, False)
+    if opHi in FLAG_READERS:  # FSEQ / FSAND / FSOR
+        t = VIT(lo)
+        imm = (((lo >> 21) & 1) << 11) | (lo & 0x7FF)
+        if t == 0:
+            return ('', None, False)
+        e = {0x14: '((J.st.status & 0xFFFu) == 0x%Xu) ? 1 : 0',
+             0x16: '(int32_t)((J.st.status & 0xFFFu) & 0x%Xu)',
+             0x17: '(int32_t)((J.st.status & 0xFFFu) | 0x%Xu)'}[opHi] % imm
+        return ('resolveMac(J); J.st.vi[%d] = %s;' % (t, e), t, False)
     if opHi in MAC_READERS:  # FMEQ / FMAND / FMOR
         t, s = VIT(lo), VIS(lo)
         e = {0x18: '((J.st.mac & 0xFFFF) == (uint32_t)(uint16_t)J.st.vi[%d]) ? 1 : 0',
@@ -300,7 +388,7 @@ def emit_lower(lo):
     if f2 == 0x72: return ('opELENG(J, %d);' % fS, None, False)
     if f2 == 0x73: return ('opERLENG(J, %d);' % fS, None, False)
     if f2 == 0x76: return ('opESUM(J, %d);' % fS, None, False)
-    if f2 == 0x77: return ('opERSQRT(J, vfLane(J,%d,%d));' % (fS, fsf), None, False)
+    if f2 == 0x79: return ('opERSQRT(J, vfLane(J,%d,%d));' % (fS, fsf), None, False)
     if f2 == 0x78: return ('opESQRT(J, vfLane(J,%d,%d));' % (fS, fsf), None, False)
     if f2 == 0x7A: return ('opERCPR(J, vfLane(J,%d,%d));' % (fS, fsf), None, False)
     if f2 == 0x7B: return ('waitP(J);', None, False)
@@ -508,7 +596,12 @@ def lower_usage(lo):
             elif s in (0x42, 0x43): rv = [(vS, fsl)]
             elif s in (0x68, 0x69): wi = {iT}
             elif s == 0x6C: ri = {iS}
-            elif 0x70 <= s <= 0x7D: rv = [(vS, 0xF)]
+            # EFU: so os componentes que a operacao usa (como o decodeLowerUsage do interpretador)
+            elif 0x70 <= s <= 0x73: rv = [(vS, 0xE)]
+            elif s == 0x74: rv = [(vS, 0xC)]
+            elif s == 0x75: rv = [(vS, 0xA)]
+            elif s == 0x76: rv = [(vS, 0xF)]
+            elif 0x78 <= s <= 0x7E and s != 0x7B: rv = [(vS, fsl)]
     ri.discard(0)
     wi.discard(0)
     return rv, wv, ri, wi, lat, vlat
@@ -524,6 +617,25 @@ class StallSim:
         self.vf = {}
         self.vi = {}
         self.acc = [0, 0, 0, 0]
+
+    def snapshot(self):
+        """Estado relativo: ciclos que ainda faltam para cada registrador ficar pronto."""
+        t = self.t
+        vf = {k: v - t for k, v in self.vf.items() if v > t}
+        vi = {k: v - t for k, v in self.vi.items() if v > t}
+        acc = [max(0, a - t) for a in self.acc]
+        return (vf, vi, acc)
+
+    def restore_merged(self, states):
+        """Junta estados relativos (o pior caso de cada registrador) e recomeca em t = 0."""
+        self.t = 0
+        self.vf, self.vi, self.acc = {}, {}, [0, 0, 0, 0]
+        for vf, vi, acc in states:
+            for k, v in vf.items():
+                self.vf[k] = max(self.vf.get(k, 0), v)
+            for k, v in vi.items():
+                self.vi[k] = max(self.vi.get(k, 0), v)
+            self.acc = [max(a, b) for a, b in zip(self.acc, acc)]
 
     def step(self, pc):
         """Simula o par em pc; retorna os ciclos de stall antes dele."""
@@ -565,6 +677,55 @@ class StallSim:
         return stall
 
 
+# Stalls em tempo de execucao (padrao): cada par espera os registradores que le, pelo ciclo em que ficam
+# prontos (J.vfr/J.vir/J.accr), como o interpretador. A contagem estatica (VU1_STATIC_STALLS=1) nao sabe
+# o caminho tomado nas juncoes de blocos e errava o ciclo, e com ele qual FMAC as flags MAC/status mostram.
+DYN_STALLS = os.environ.get('VU1_STATIC_STALLS') is None
+
+
+def dyn_stall_code(P, pc):
+    """(espera antes do par, marcacoes de pronto depois do par) para os stalls em tempo de execucao."""
+    lo, up = P.pair(pc)
+    ibit = bool(up >> 31 & 1)
+    ur, uw, uaccr, uaccw = upper_usage(up)
+    if ibit:
+        lr, lw, lri, lwi, lat, vlat = [], None, set(), set(), 1, 0
+    else:
+        lr, lw, lri, lwi, lat, vlat = lower_usage(lo)
+    reads = []
+    for reg, lanes in ur + lr:
+        if reg == 0:
+            continue
+        for c in range(4):
+            if lanes & lane_bit(c):
+                k = 'J.vfr[%d][%d]' % (reg, c)
+                if k not in reads:
+                    reads.append(k)
+    for r in sorted(lri):
+        if r:
+            reads.append('J.vir[%d]' % r)
+    for c in range(4):
+        if uaccr & lane_bit(c):
+            reads.append('J.accr[%d]' % c)
+    stall = ' '.join('stallTo(J, %s);' % k for k in reads)
+    marks = []
+    if uw and uw[0] != 0:
+        for c in range(4):
+            if uw[1] & lane_bit(c):
+                marks.append('J.vfr[%d][%d] = J.cyc + 4;' % (uw[0], c))
+    if lw and lw[0] != 0 and not (uw and uw[0] == lw[0]):
+        for c in range(4):
+            if lw[1] & lane_bit(c):
+                marks.append('J.vfr[%d][%d] = J.cyc + %d;' % (lw[0], c, lat))
+    for r in sorted(lwi):
+        if r:
+            marks.append('J.vir[%d] = J.cyc + %d;' % (r, vlat or lat))
+    for c in range(4):
+        if uaccw & lane_bit(c):
+            marks.append('J.accr[%d] = J.cyc + 1;' % c)
+    return stall, ' '.join(marks)
+
+
 _SLOW = os.environ.get('VU1_FORCE_SLOW')  # depuracao: "lo-hi" (hex) roda esses pares no interpretador
 
 
@@ -583,7 +744,11 @@ def emit_pair_body(P, pc, out, ind, next_branch_reads, sim):
     lo, up = P.pair(pc)
     f = P.flags(up)
     stall = sim.step(pc)
-    if stall:
+    dstall, dmarks = dyn_stall_code(P, pc) if DYN_STALLS else ('', '')
+    if DYN_STALLS:
+        if dstall:
+            out.append(ind + dstall)
+    elif stall:
         out.append(ind + 'J.cyc += %d;' % stall)
     u = emit_upper(up)
     l = ('', None, False) if f['I'] else emit_lower(lo)
@@ -600,8 +765,20 @@ def emit_pair_body(P, pc, out, ind, next_branch_reads, sim):
     if waitq_first:
         out.append(ind + lcode)
         lcode = ''
+    # DIV/SQRT/RSQRT com outro em andamento e EFU ocupada: o par inteiro espera antes de executar (o
+    # MULq/ADDq do upper no mesmo par ja le o Q novo), como o calculatePairReadyCycle do interpretador.
+    elif not f['I'] and any(op in lcode for op in ('opDIV(', 'opSQRT(', 'opRSQRT(')):
+        out.append(ind + 'waitQ(J);')
+    elif not f['I'] and re.search(r'\bopE[A-Z]+\(', lcode):
+        out.append(ind + 'waitEfu(J);')
     if ucode:
         out.append(ind + ucode)
+    prod = product_expr(up, ucode) if (STATUS_MODE and uflag and pc in P.macWriters) else None
+    if prod:
+        out.append(ind + 'const uint32_t ps_ = macOf<%d>(%s);' % (DEST(up), prod))
+    xm = exact_flags_expr(ucode, DEST(up)) if (uflag and pc in P.macWriters) else None
+    if xm:
+        out.append(ind + 'const uint32_t xm_ = %s;' % xm)
     if f['I']:
         out.append(ind + 'J.st.i = %s;' % float_lit(lo))
     else:
@@ -612,7 +789,13 @@ def emit_pair_body(P, pc, out, ind, next_branch_reads, sim):
     if ucommit:
         out.append(ind + ucommit)
     if uflag and pc in P.macWriters:
-        out.append(ind + 'pushMac(J, macOf<%d>(%s));' % (DEST(up), uflag))
+        macx = 'xm_' if xm else 'macOf<%d>(%s)' % (DEST(up), uflag)
+        if prod:
+            out.append(ind + 'pushMacProd(J, %s, ps_);' % macx)
+        else:
+            out.append(ind + 'pushMac(J, %s);' % macx)
+    if dmarks:
+        out.append(ind + dmarks)
     for k in range(body_start, len(out)):
         out[k] = '    ' + out[k]
     out.append(ind + '}')
@@ -623,9 +806,18 @@ def gen_program(P, h):
     pcs = P.reach()
     if not pcs:
         return None, 'sem PCs'
-    if P.reads_flags(pcs):
-        return None, 'le flags de status'
-    P.macWriters = P.compute_mac_writers(pcs)
+    global STATUS_MODE
+    STATUS_MODE = P.reads_flags(pcs)
+    if STATUS_MODE:
+        # o status (Z/S) vem da ultima FMAC: todas calculam as flags
+        P.macWriters = set()
+        for pc in pcs:
+            lo, up = P.pair(pc)
+            u = emit_upper(up)
+            if u is not None and u[2]:
+                P.macWriters.add(pc)
+    else:
+        P.macWriters = P.compute_mac_writers(pcs)
     order = sorted(pcs)
     name = 'vu1p_%016x' % h
     out = []
@@ -667,13 +859,12 @@ def gen_program(P, h):
             out.append(ind + 'if (%s) { %s }' % (' || '.join(conds), bail(pc, '').strip()))
 
     sim = StallSim(P)
-    leaders = set(P.entries)
-    for q in order:
-        qlo, qup = P.pair(q)
-        if is_branch(qlo, P.flags(qup)['I']):
-            if ((qlo >> 25) & 0x7F) not in (0x24, 0x25):
-                leaders.add(P.target(q, qlo))
-            leaders.add(q + 16)
+    # Stalls entre blocos: em cada rotulo o simulador junta os estados dos predecessores ja vistos (par
+    # anterior em linha reta, branches para frente com o delay slot, continuacao de branch condicional),
+    # pegando o pior caso de cada registrador. Antes zerava em todo inicio de bloco: o JIT contava menos
+    # ciclos que o interpretador e as flags MAC lidas adiante pegavam outra FMAC (outro caminho no programa).
+    # Sem predecessor conhecido (entrada, retorno de JR, alvo de branch para tras) comeca zerado.
+    incoming = {}
     prev_pc = -1
     for idx, pc in enumerate(order):
         lo, up = P.pair(pc)
@@ -681,8 +872,12 @@ def gen_program(P, h):
         out.append('L_%04X:' % pc)
         if _DBG_BAIL:
             out.append('    if (g_vu1DbgBail == 0x%X) { syncAll(J); J.st.pc = 0x%X; return kBail; }' % (pc, pc))
-        if pc in leaders or prev_pc != pc - 8:
-            sim.reset()
+        states = list(incoming.get(pc, []))
+        if prev_pc == pc - 8:
+            states.append(sim.snapshot())
+        if pc in P.entries:
+            states.append(({}, {}, [0, 0, 0, 0]))
+        sim.restore_merged(states)
         # depois de branch/E-bit o par seguinte ja foi simulado inline (delay slot): recomeca
         prev_pc = -1 if (f['E'] or is_branch(lo, f['I'])) else pc
         dt_guard(pc, '    ')
@@ -695,7 +890,7 @@ def gen_program(P, h):
             out.append('    ++J.cyc;')
             ds = pc + 8
             if ds + 8 > len(P.img):
-                out.append('    syncAll(J); J.st.pc = 0x%X; return kEnded;' % ((pc + 8) & PC_MASK))
+                out.append('    drainCycles(J); syncAll(J); J.st.pc = 0x%X; return kEnded;' % ((pc + 8) & PC_MASK))
                 continue
             dlo, dup = P.pair(ds)
             df = P.flags(dup)
@@ -705,7 +900,7 @@ def gen_program(P, h):
                 continue
             emit_pair_body(P, ds, out, '    ', set(), sim)
             out.append('    ++J.cyc;')
-            out.append('    syncAll(J); J.st.pc = 0x%X; return kEnded;' % ((ds + 8) & PC_MASK))
+            out.append('    drainCycles(J); syncAll(J); J.st.pc = 0x%X; return kEnded;' % ((ds + 8) & PC_MASK))
             continue
         if not br:
             emit_pair_body(P, pc, out, '    ', nbr(pc), sim)
@@ -731,10 +926,20 @@ def gen_program(P, h):
         ucode, ucommit, uflag = u
         out.append('    {')
         bstall = sim.step(pc)
-        if bstall:
+        bdstall, bdmarks = dyn_stall_code(P, pc) if DYN_STALLS else ('', '')
+        if DYN_STALLS:
+            if bdstall:
+                out.append('        ' + bdstall)
+        elif bstall:
             out.append('        J.cyc += %d;' % bstall)
         if ucode:
             out.append('        ' + ucode)
+        bprod = product_expr(up, ucode) if (STATUS_MODE and uflag and pc in P.macWriters) else None
+        if bprod:
+            out.append('        const uint32_t ps_ = macOf<%d>(%s);' % (DEST(up), bprod))
+        bxm = exact_flags_expr(ucode, DEST(up)) if (uflag and pc in P.macWriters) else None
+        if bxm:
+            out.append('        const uint32_t xm_ = %s;' % bxm)
         s, t = VIS(lo), VIT(lo)
         cond = {
             0x20: 'true', 0x21: 'true', 0x24: 'true', 0x25: 'true',
@@ -754,11 +959,22 @@ def gen_program(P, h):
         if ucommit:
             out.append('        ' + ucommit)
         if uflag and pc in P.macWriters:
-            out.append('        pushMac(J, macOf<%d>(%s));' % (DEST(up), uflag))
+            bmacx = 'xm_' if bxm else 'macOf<%d>(%s)' % (DEST(up), uflag)
+            if bprod:
+                out.append('        pushMacProd(J, %s, ps_);' % bmacx)
+            else:
+                out.append('        pushMac(J, %s);' % bmacx)
+        if bdmarks:
+            out.append('        ' + bdmarks)
         out.append('        ++J.cyc; J.bkReg = -1;')
         # delay slot
         emit_pair_body(P, ds, out, '        ', set(), sim)
         out.append('        ++J.cyc;')
+        after = sim.snapshot()
+        if op not in (0x24, 0x25):
+            incoming.setdefault(P.target(pc, lo), []).append(after)
+        if op not in (0x20, 0x21, 0x24, 0x25):
+            incoming.setdefault(pc + 16, []).append(after)
         if dyn:
             out.append('        if (J.cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; return kBudget; }')
             out.append('        pc = tgt_; goto dispatch;')

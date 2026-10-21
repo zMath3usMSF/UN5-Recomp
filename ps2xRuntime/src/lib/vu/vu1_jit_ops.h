@@ -7,9 +7,12 @@
 //   operandos normais. Inf/NaN na entrada nao sao limitados (o interpretador limita).
 // - Q (DIV/SQRT/RSQRT), P (EFU) e clip ficam pendentes ate J.cyc chegar no ciclo pronto (um ciclo
 //   por par, mais as esperas de WAITQ/WAITP/DIV ocupado). Sem stalls de FMAC.
-// - Flags MAC/status nao sao calculadas: programas que leem flags nao sao compilados.
+// - Flags MAC (Z/S por lane) so sao calculadas nas FMAC que um leitor ve. Em programas que leem o
+//   status (FSAND/FSEQ/FSOR) todas as FMAC calculam: o status (Z/S atuais e acumulados, FSSET) anda na
+//   mesma fila da MAC, 4 ciclos depois, como no interpretador. U/O/I/D nao sao calculados.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -44,6 +47,13 @@ struct VU1JitCtx
     uint32_t macCount;
     uint32_t macVal[8];
     uint64_t macReady[8];
+    uint8_t macKind[8]; // 0 = FMAC (MAC + status Z/S), 1 = FSSET (status acumulado)
+    uint32_t macExtra[8]; // FMAC: flags do produto (Z/S) que vao so para o acumulado (produto-soma)
+    // Stalls dinamicos (como o calculatePairReadyCycle do interpretador): ciclo em que cada VF (por
+    // componente), VI e ACC fica pronto. Zero = pronto.
+    uint64_t vfr[32][4];
+    uint64_t vir[16];
+    uint64_t accr[4];
 };
 
 namespace vu1jit
@@ -144,9 +154,22 @@ namespace vu1jit
             J.pPend = false;
         }
     }
+    // EFU ocupada: o par espera ate o recurso liberar, um ciclo antes do resultado (m_efuResourceReady do
+    // interpretador). Gerado no inicio do par, antes do upper.
+    static inline void waitEfu(VU1JitCtx &J)
+    {
+        if (J.pPend && J.cyc + 1u < J.pReady)
+            J.cyc = J.pReady - 1u;
+    }
     static inline void issueP(VU1JitCtx &J, float value, uint32_t latency)
     {
-        waitP(J);
+        if (J.pPend)
+        {
+            // o resultado antigo fica visivel no ciclo seguinte; nenhum lower deste par le o P
+            waitEfu(J);
+            J.st.p = J.pVal;
+            J.pPend = false;
+        }
         J.pPend = true;
         J.pVal = value;
         J.pReady = J.cyc + latency;
@@ -178,35 +201,87 @@ namespace vu1jit
         const int s = _mm_movemask_ps(v);
         return (static_cast<uint32_t>(rev4[z]) | (static_cast<uint32_t>(rev4[s]) << 4)) & static_cast<uint32_t>(D | (D << 4));
     }
+    // Entrada da fila de flags chegando: como o commitReadyPipelines do interpretador.
+    static inline void applyFlagEntry(VU1JitCtx &J, uint32_t slot)
+    {
+        const uint32_t val = J.macVal[slot];
+        if (J.macKind[slot] == 1u)
+        {
+            J.st.status = (J.st.status & 0x03Fu) | (val & 0xFC0u);
+            return;
+        }
+        J.st.mac = val;
+        const uint32_t cur = ((val & 0xFu) ? 1u : 0u) | ((val & 0xF0u) ? 2u : 0u);
+        J.st.status = (J.st.status & 0xFF0u) | cur | ((cur | J.macExtra[slot]) << 6);
+    }
     static inline void resolveMac(VU1JitCtx &J)
     {
         while (J.macCount && J.macReady[J.macHead] <= J.cyc)
         {
-            J.st.mac = J.macVal[J.macHead];
+            applyFlagEntry(J, J.macHead);
             J.macHead = (J.macHead + 1u) & 7u;
             --J.macCount;
         }
     }
-    static inline void pushMac(VU1JitCtx &J, uint32_t mac)
+    static inline void pushFlagEntry(VU1JitCtx &J, uint32_t value, uint8_t kind, uint32_t extra = 0u)
     {
         if (J.macCount == 8u)
         {
-            J.st.mac = J.macVal[J.macHead];
+            applyFlagEntry(J, J.macHead);
             J.macHead = (J.macHead + 1u) & 7u;
             --J.macCount;
         }
         const uint32_t slot = (J.macHead + J.macCount) & 7u;
-        J.macVal[slot] = mac;
+        J.macVal[slot] = value;
         J.macReady[slot] = J.cyc + 4u;
+        J.macKind[slot] = kind;
+        J.macExtra[slot] = extra;
         ++J.macCount;
+    }
+    static inline void pushMac(VU1JitCtx &J, uint32_t mac) { pushFlagEntry(J, mac, 0u); }
+    // Produto-soma (MADD/MSUB/MADDA/MSUBA/OPMSUB...): Z/S do produto entram no status acumulado,
+    // como o calculateFmacProductSticky do interpretador.
+    static inline void pushMacProd(VU1JitCtx &J, uint32_t mac, uint32_t prodMac)
+    {
+        pushFlagEntry(J, mac, 0u, ((prodMac & 0xFu) ? 1u : 0u) | ((prodMac & 0xF0u) ? 2u : 0u));
+    }
+    static inline void pushFsset(VU1JitCtx &J, uint32_t imm) { pushFlagEntry(J, imm & 0xFC0u, 1u); }
+
+    static inline void stallTo(VU1JitCtx &J, uint64_t ready)
+    {
+        if (ready > J.cyc)
+            J.cyc = ready;
     }
 
     // Antes de sair ou de um par lento: tudo que esta pendente vira estado.
+    // Fim do programa (E-bit): o interpretador avanca ate todo resultado pendente ser gravado
+    // (flushPipelines), e o ciclo final conta isso. Chamar antes do syncAll.
+    static inline void drainCycles(VU1JitCtx &J)
+    {
+        uint64_t end = J.cyc;
+        for (int r = 1; r < 32; ++r)
+            for (int c = 0; c < 4; ++c)
+                end = std::max(end, J.vfr[r][c]);
+        for (int r = 1; r < 16; ++r)
+            end = std::max(end, J.vir[r]);
+        for (int c = 0; c < 4; ++c)
+            end = std::max(end, J.accr[c]);
+        if (J.qPend)
+            end = std::max(end, J.qReady);
+        if (J.pPend)
+            end = std::max(end, J.pReady);
+        if (J.clipPend)
+            end = std::max(end, J.clipReady);
+        for (uint32_t k = 0, i = J.macHead; k < J.macCount; ++k, i = (i + 1u) & 7u)
+            end = std::max(end, J.macReady[i]);
+        J.cyc = end;
+    }
+
     static inline void syncAll(VU1JitCtx &J)
     {
         while (J.macCount)
         {
-            J.st.mac = J.macVal[J.macHead];
+            applyFlagEntry(J, J.macHead);
             J.macHead = (J.macHead + 1u) & 7u;
             --J.macCount;
         }
@@ -290,6 +365,83 @@ namespace vu1jit
         return _mm_and_ps(v, _mm_castsi128_ps(_mm_set1_epi32(0x7FFFFFFF)));
     }
     // OPMULA/OPMSUB: (y*z', z*x', x*y', 0)
+    // Flags MAC (Z/S/U/O por componente) do resultado exato, como o normalizeFmacExactResult do
+    // interpretador: em double o produto de dois floats e exato e a soma preserva sinal e zero. O sinal
+    // de um produto vetorial quase nulo (teste de face do UN5) sai do valor exato, nao do float arredondado.
+    enum ExactOp { EX_ADD, EX_SUB, EX_MUL, EX_MADD, EX_MSUB };
+    static inline double exactOperand(float v)
+    {
+        if (std::isnan(v) || std::isinf(v))
+            return std::signbit(v) ? -3.4028234663852886e38 : 3.4028234663852886e38;
+        return static_cast<double>(v);
+    }
+    static inline uint32_t exactLaneFlags(double r, uint32_t lane)
+    {
+        uint32_t mac = 0u;
+        const double m = std::fabs(r);
+        if (std::signbit(r))
+            mac |= lane << 4;
+        if (m == 0.0)
+            mac |= lane;
+        else if (m < 1.1754943508222875e-38)
+            mac |= lane | (lane << 8);
+        else if (m > 3.4028234663852886e38)
+            mac |= lane << 12;
+        return mac;
+    }
+    template <int D, int OP>
+    static inline uint32_t exactMac(__m128 a, __m128 b, __m128 acc)
+    {
+        alignas(16) float fa[4], fb[4], fc[4];
+        _mm_store_ps(fa, a);
+        _mm_store_ps(fb, b);
+        _mm_store_ps(fc, acc);
+        uint32_t mac = 0u;
+        for (int c = 0; c < 4; ++c)
+        {
+            const uint32_t lane = 8u >> c;
+            if ((D & lane) == 0)
+                continue;
+            const double x = exactOperand(fa[c]), y = exactOperand(fb[c]), z = exactOperand(fc[c]);
+            double r;
+            if constexpr (OP == EX_ADD)
+                r = x + y;
+            else if constexpr (OP == EX_SUB)
+                r = x - y;
+            else if constexpr (OP == EX_MUL)
+                r = x * y;
+            else if constexpr (OP == EX_MADD)
+                r = z + x * y;
+            else
+                r = z - x * y;
+            mac |= exactLaneFlags(r, lane);
+        }
+        return mac;
+    }
+    // OPMSUB: acc - s(yzx) * t(zxy), w = 0
+    template <int D>
+    static inline uint32_t exactOpMsub(__m128 s, __m128 t, __m128 acc)
+    {
+        const __m128 a = _mm_shuffle_ps(s, s, _MM_SHUFFLE(3, 0, 2, 1));
+        const __m128 b = _mm_shuffle_ps(t, t, _MM_SHUFFLE(3, 1, 0, 2));
+        uint32_t mac = exactMac<(D & 0xE), EX_MSUB>(a, b, acc);
+        if (D & 1)
+            mac |= exactLaneFlags(0.0, 1u);
+        return mac;
+    }
+
+    // OPMULA: s(yzx) * t(zxy), w = 0
+    template <int D>
+    static inline uint32_t exactOpMul(__m128 s, __m128 t)
+    {
+        const __m128 a = _mm_shuffle_ps(s, s, _MM_SHUFFLE(3, 0, 2, 1));
+        const __m128 b = _mm_shuffle_ps(t, t, _MM_SHUFFLE(3, 1, 0, 2));
+        uint32_t mac = exactMac<(D & 0xE), EX_MUL>(a, b, _mm_setzero_ps());
+        if (D & 1)
+            mac |= exactLaneFlags(0.0, 1u);
+        return mac;
+    }
+
     static inline __m128 opProduct(__m128 s, __m128 t)
     {
         const __m128 a = _mm_shuffle_ps(s, s, _MM_SHUFFLE(3, 0, 2, 1));
