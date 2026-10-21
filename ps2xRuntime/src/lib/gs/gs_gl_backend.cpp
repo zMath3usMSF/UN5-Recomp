@@ -600,7 +600,12 @@ struct GSGLBackend::Impl
         bool gpuDirty = false;     // a GPU tem desenho que a VRAM nao tem
         uint32_t dirtyY0 = 0, dirtyY1 = 0; // linhas desenhadas desde a ultima descida (caixa das primitivas)
         bool stale = true;         // a VRAM mudou por baixo: sobe de novo antes de usar
+        uint64_t drawSeq = 0;      // ordem do ultimo desenho (entre alvos que dividem paginas, o mais novo vale)
+        uint64_t aliasEpoch = ~0ull; // aliasEpoch da ultima verificacao de alvos sobrepostos
+        uint32_t aliasRows = 0;
     };
+    uint64_t drawCounter = 0;
+    uint64_t aliasEpoch = 0; // muda quando o conjunto de linhas sujas de algum alvo cresce
     std::map<uint64_t, Target> targets; // (fbp << 1) | depth
     std::map<uint64_t, GLuint> fbos;    // (color << 32) | depth
     GLuint scratchTex = 0;
@@ -793,6 +798,11 @@ struct GSGLBackend::Impl
             ++pageGen[p % kPages];
     }
 
+    PageSpan dirtySpanOf(const Target &t) const
+    {
+        return pageSpanRows(t.fbp, t.fbw, t.psm, t.dirtyY0, std::min<uint32_t>(t.dirtyY1, kTargetH));
+    }
+
     // GPU -> VRAM
     void download(Target &t)
     {
@@ -802,6 +812,14 @@ struct GSGLBackend::Impl
             t.gpuDirty = false;
             t.dirtyY0 = t.dirtyY1 = 0u;
             return;
+        }
+        const PageSpan written = pageSpanRows(t.fbp, t.fbw, t.psm, y0, y1);
+        // A outra vista (cor <-> Z) destas paginas, se desenhada antes, desce primeiro: este (mais novo) ganha na VRAM.
+        for (auto &kv : targets)
+        {
+            Target &o = kv.second;
+            if (o.depth != t.depth && o.gpuDirty && o.drawSeq < t.drawSeq && dirtySpanOf(o).overlaps(written))
+                download(o);
         }
         flushBatch();
         const uint32_t w = std::min<uint32_t>(t.fbw * 64u, kTargetW);
@@ -826,9 +844,32 @@ struct GSGLBackend::Impl
                     c = ((c >> 3) & 0x1Fu) | (((c >> 11) & 0x1Fu) << 5) | (((c >> 19) & 0x1Fu) << 10) | ((c & 0x80000000u) ? 0x8000u : 0u);
         }
         mem.WriteVramRect(t.psm, t.fbp * 32u, std::max<uint32_t>(t.fbw, 1u), 0u, y0, w, h, scratch.data());
-        bumpPages(pageSpanRows(t.fbp, t.fbw, t.psm, y0, y1));
+        bumpPages(written);
         t.gpuDirty = false;
         t.dirtyY0 = t.dirtyY1 = 0u;
+        // A outra vista destas paginas (Z <-> cor no mesmo endereco) ficou atras da VRAM: sobe de novo antes do proximo
+        // uso. Um alvo com desenho que a VRAM nao tem nao e marcado (perderia esse desenho).
+        for (auto &kv : targets)
+        {
+            Target &o = kv.second;
+            if (o.depth != t.depth && !o.gpuDirty && spanOf(o, o.rows ? o.rows : o.uploadedRows).overlaps(written))
+                o.stale = true;
+        }
+    }
+
+    // Antes de usar t: a outra vista (cor <-> Z) das mesmas paginas, desenhada depois dele, desce para a VRAM (e o
+    // download marca t para subir de novo). O UN5 copia o Z da cena para um FRAME em formato Z24 (fbp 480) e usa a
+    // mesma area como ZBUF do volume de sombra; sem isso o teste de Z da sombra usava o Z de outro quadro.
+    void syncAliases(Target &t, uint32_t rows)
+    {
+        // so as linhas deste uso (as carregadas podem ir ate 1024 e encostar no Z da cena)
+        const PageSpan span = spanOf(t, rows);
+        for (auto &kv : targets)
+        {
+            Target &o = kv.second;
+            if (o.depth != t.depth && o.gpuDirty && o.drawSeq > t.drawSeq && dirtySpanOf(o).overlaps(span))
+                download(o);
+        }
     }
 
     // VRAM -> GPU, linhas [y0, y1)
@@ -869,6 +910,12 @@ struct GSGLBackend::Impl
     void prepare(Target &t, uint32_t rows)
     {
         rows = std::min<uint32_t>(rows, kTargetH);
+        if (t.aliasEpoch != aliasEpoch || rows > t.aliasRows)
+        {
+            syncAliases(t, rows);
+            t.aliasEpoch = aliasEpoch;
+            t.aliasRows = std::max(t.aliasRows, rows);
+        }
         if (t.stale)
         {
             const uint32_t all = std::max(rows, t.uploadedRows);
@@ -1496,15 +1543,18 @@ struct GSGLBackend::Impl
             t.uploadedRows = std::max(t.uploadedRows, rows);
             if (iy1 <= iy0)
                 return;
+            t.drawSeq = ++drawCounter;
             if (!t.gpuDirty || t.dirtyY1 <= t.dirtyY0)
             {
                 t.dirtyY0 = static_cast<uint32_t>(iy0);
                 t.dirtyY1 = static_cast<uint32_t>(iy1);
+                ++aliasEpoch;
             }
-            else
+            else if (static_cast<uint32_t>(iy0) < t.dirtyY0 || static_cast<uint32_t>(iy1) > t.dirtyY1)
             {
                 t.dirtyY0 = std::min<uint32_t>(t.dirtyY0, static_cast<uint32_t>(iy0));
                 t.dirtyY1 = std::max<uint32_t>(t.dirtyY1, static_cast<uint32_t>(iy1));
+                ++aliasEpoch;
             }
             t.gpuDirty = true;
         };
