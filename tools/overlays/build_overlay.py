@@ -31,6 +31,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import discover_functions  # noqa: E402
 import find_gap_functions  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -128,6 +129,16 @@ def write_toml(path, elf, out_dir, csv_path):
 
 
 TABLE_RE = re.compile(r"g_ps2RecompiledFunctionTable\[\d+\] = (\w+); // 0x([0-9a-fA-F]+)")
+
+
+def has_rows_in_range(csv_path, lo, hi):
+    """True se o CSV tem funcoes suficientes dentro da faixa do overlay."""
+    count = 0
+    with open(csv_path, newline="") as f:
+        for r in csv.reader(f):
+            if len(r) >= 3 and r[1].lower().startswith("0x") and lo <= int(r[1], 16) < hi:
+                count += 1
+    return count >= 50
 
 
 def install(name, base, overlay_id, stage, dest):
@@ -251,6 +262,12 @@ def main():
     build_elf(elf, base, data)
 
     src_csv = args.csv or DEFAULT_MAIN_CSV
+    if not has_rows_in_range(src_csv, base, hi):
+        # sem CSV do Ghidra para este overlay: descobre as funcoes pelo proprio codigo
+        starts, _, _ = discover_functions.discover(data)
+        src_csv = os.path.join(work, name + ".discovered.csv")
+        discover_functions.write_csv(src_csv, starts, hi)
+        print("sem CSV do Ghidra na faixa: %d funcoes descobertas pelo codigo" % len(starts))
     extra = [int(x, 0) for x in args.extra.split(",") if x.strip()]
     # descritor do modulo (header +0x18): ponteiros para init/funcoes do overlay
     desc = struct.unpack_from("<I", data, 0x18)[0]
