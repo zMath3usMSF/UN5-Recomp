@@ -510,6 +510,15 @@ void main()
         return {basePage, last};
     }
 
+    PageSpan pageSpanRows(uint32_t basePage, uint32_t bw, uint32_t psm, uint32_t y0, uint32_t y1)
+    {
+        const PsmGeom g = psmGeom(psm);
+        const uint32_t ppr = std::max<uint32_t>(1u, (std::max<uint32_t>(bw, 1u) * 64u) / g.pw);
+        if (y1 <= y0)
+            return {basePage, basePage};
+        return {basePage + (y0 / g.ph) * ppr, basePage + ((y1 - 1u) / g.ph + 1u) * ppr};
+    }
+
     inline uint64_t hashMix(uint64_t h, uint64_t v)
     {
         h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
@@ -589,6 +598,7 @@ struct GSGLBackend::Impl
         uint32_t rows = 0;         // linhas desenhadas (o que volta para a VRAM)
         uint32_t uploadedRows = 0; // linhas iguais a VRAM depois da ultima subida
         bool gpuDirty = false;     // a GPU tem desenho que a VRAM nao tem
+        uint32_t dirtyY0 = 0, dirtyY1 = 0; // linhas desenhadas desde a ultima descida (caixa das primitivas)
         bool stale = true;         // a VRAM mudou por baixo: sobe de novo antes de usar
     };
     std::map<uint64_t, Target> targets; // (fbp << 1) | depth
@@ -786,21 +796,23 @@ struct GSGLBackend::Impl
     // GPU -> VRAM
     void download(Target &t)
     {
-        if (!t.gpuDirty || t.rows == 0u)
+        const uint32_t y0 = t.dirtyY0, y1 = std::min<uint32_t>(t.dirtyY1, kTargetH);
+        if (!t.gpuDirty || y1 <= y0)
         {
             t.gpuDirty = false;
+            t.dirtyY0 = t.dirtyY1 = 0u;
             return;
         }
         flushBatch();
         const uint32_t w = std::min<uint32_t>(t.fbw * 64u, kTargetW);
-        const uint32_t h = std::min<uint32_t>(t.rows, kTargetH);
+        const uint32_t h = y1 - y0;
         scratch.resize(static_cast<size_t>(w) * h);
         if (t.depth)
         {
             // so Z (sem cor): FBO com o scratch de cor so para poder ler
             glBindFramebuffer(GL_READ_FRAMEBUFFER, fboFor(scratchTex, t.tex));
             std::vector<float> zf(static_cast<size_t>(w) * h);
-            glReadPixels(0, 0, static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_DEPTH_COMPONENT, GL_FLOAT, zf.data());
+            glReadPixels(0, static_cast<GLint>(y0), static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_DEPTH_COMPONENT, GL_FLOAT, zf.data());
             const double sc = zScale(t.psm);
             for (size_t i = 0; i < zf.size(); ++i)
                 scratch[i] = static_cast<uint32_t>(std::min(static_cast<double>(zf[i]) * sc + 0.5, sc - 1.0));
@@ -808,14 +820,15 @@ struct GSGLBackend::Impl
         else
         {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, fboFor(t.tex, 0));
-            glReadPixels(0, 0, static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_RGBA, GL_UNSIGNED_BYTE, scratch.data());
+            glReadPixels(0, static_cast<GLint>(y0), static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_RGBA, GL_UNSIGNED_BYTE, scratch.data());
             if (is16(t.psm))
                 for (uint32_t &c : scratch)
                     c = ((c >> 3) & 0x1Fu) | (((c >> 11) & 0x1Fu) << 5) | (((c >> 19) & 0x1Fu) << 10) | ((c & 0x80000000u) ? 0x8000u : 0u);
         }
-        mem.WriteVramRect(t.psm, t.fbp * 32u, std::max<uint32_t>(t.fbw, 1u), 0u, 0u, w, h, scratch.data());
-        bumpPages(spanOf(t, h));
+        mem.WriteVramRect(t.psm, t.fbp * 32u, std::max<uint32_t>(t.fbw, 1u), 0u, y0, w, h, scratch.data());
+        bumpPages(pageSpanRows(t.fbp, t.fbw, t.psm, y0, y1));
         t.gpuDirty = false;
+        t.dirtyY0 = t.dirtyY1 = 0u;
     }
 
     // VRAM -> GPU, linhas [y0, y1)
@@ -914,7 +927,9 @@ struct GSGLBackend::Impl
         for (auto &kv : targets)
         {
             Target &t = kv.second;
-            if (t.gpuDirty && spanOf(t, t.rows).overlaps(span))
+            // so as linhas realmente desenhadas: com o scissor (as vezes a tela toda) o fb0 parecia cobrir
+            // o fb112 e o Z, e cada Present/textura descia o alvo inteiro
+            if (t.gpuDirty && pageSpanRows(t.fbp, t.fbw, t.psm, t.dirtyY0, t.dirtyY1).overlaps(span))
                 download(t);
         }
     }
@@ -1394,6 +1409,7 @@ struct GSGLBackend::Impl
         };
 
         const GSVertex *vv = batch.vertices.data();
+        const size_t firstVert = verts.size();
         float maxY = 0.0f;
         if (type == GS_PRIM_SPRITE)
         {
@@ -1465,15 +1481,36 @@ struct GSGLBackend::Impl
         }
         (void)maxY;
 
-        ct.gpuDirty = true;
-        ct.rows = std::max(ct.rows, rows);
-        ct.uploadedRows = std::max(ct.uploadedRows, rows);
-        if (zt && zwrite)
+        // linhas que esta primitiva pode tocar: caixa dos vertices recortada pelo scissor
+        float pyMin = 1e9f, pyMax = -1e9f;
+        for (size_t i = firstVert; i < verts.size(); ++i)
         {
-            zt->gpuDirty = true;
-            zt->rows = std::max(zt->rows, rows);
-            zt->uploadedRows = std::max(zt->uploadedRows, rows);
+            pyMin = std::min(pyMin, verts[i].y);
+            pyMax = std::max(pyMax, verts[i].y);
         }
+        const int iy0 = std::max(sy0, static_cast<int>(std::floor(pyMin)));
+        const int iy1 = std::min(sy1 + 1, static_cast<int>(std::ceil(pyMax)) + 2);
+        auto markDirty = [&](Target &t)
+        {
+            t.rows = std::max(t.rows, rows);
+            t.uploadedRows = std::max(t.uploadedRows, rows);
+            if (iy1 <= iy0)
+                return;
+            if (!t.gpuDirty || t.dirtyY1 <= t.dirtyY0)
+            {
+                t.dirtyY0 = static_cast<uint32_t>(iy0);
+                t.dirtyY1 = static_cast<uint32_t>(iy1);
+            }
+            else
+            {
+                t.dirtyY0 = std::min<uint32_t>(t.dirtyY0, static_cast<uint32_t>(iy0));
+                t.dirtyY1 = std::max<uint32_t>(t.dirtyY1, static_cast<uint32_t>(iy1));
+            }
+            t.gpuDirty = true;
+        };
+        markDirty(ct);
+        if (zt && zwrite)
+            markDirty(*zt);
     }
 };
 
