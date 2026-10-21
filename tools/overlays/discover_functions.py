@@ -8,6 +8,7 @@ com End = inicio da proxima funcao.
 Uso: python tools/overlays/discover_functions.py ADV [--compare C:/.../config.csv]
 """
 import argparse
+import find_gap_functions as fg
 import csv
 import os
 import struct
@@ -15,6 +16,27 @@ import sys
 
 DEFAULT_GAME_DIR = "C:/Users/zMath3usMSF/Desktop/UN5Decomp"
 JR_RA = 0x03E00008
+
+
+def looks_like_function(w, s, hi, limit=0x1000):
+    """Bloco que termina num 'jr ra' sem desvios para antes do inicio nem alem do fim e sem
+    ponteiros para o proprio overlay (dados nao passam disso)."""
+    max_tgt = s
+    a = s
+    end = min(hi, s + limit)
+    while a < end:
+        x = w(a)
+        if 0x00100000 <= x < hi and (x & 3) == 0:
+            return False
+        t = fg.branch_target(a, x)
+        if t is not None:
+            if t < s:
+                return False
+            max_tgt = max(max_tgt, t)
+        if x == JR_RA and max_tgt <= a + 4:
+            return True
+        a += 4
+    return False
 
 
 def discover(data):
@@ -54,8 +76,9 @@ def discover(data):
             t = ((base + 4 * i + 4) & 0xF0000000) | ((x & 0x3FFFFFF) << 2)
             if inside(t) and w(t) != 0:
                 starts.add(t)
-        elif inside(x) and x in prologues:  # ponteiro de funcao em dados
-            starts.add(x)
+        elif inside(x) and (x in prologues or (x & 7) == 0 and w(x) != 0 and after_return(x)
+                            and looks_like_function(w, x, hi)):
+            starts.add(x)  # ponteiro de funcao em dados (inclui folhas sem frame de pilha)
     starts = sorted(starts)
     return starts, base, hi
 
