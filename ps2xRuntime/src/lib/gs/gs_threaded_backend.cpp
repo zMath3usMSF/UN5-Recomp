@@ -18,8 +18,9 @@ namespace
     // antes, se ela estiver parada esperando trabalho.
     constexpr size_t kPublishCmds = 256;
     constexpr size_t kPublishBytes = 1u << 20;
-    // Quantos blocos podem esperar na fila antes de quem chama parar (limita a memoria e o atraso).
-    constexpr size_t kMaxQueuedBlocks = 16;
+    // Quantos blocos podem esperar na fila antes de quem chama parar (limita a memoria e o atraso). Com 16 (~4 mil
+    // comandos, 20% de um quadro da luta do UN5) cada espera da GPU na thread da GS (descida de alvo) parava o EE.
+    constexpr size_t kMaxQueuedBlocks = 128;
 
     bool sameFrame(const GSFrameReg &a, const GSFrameReg &b)
     {
