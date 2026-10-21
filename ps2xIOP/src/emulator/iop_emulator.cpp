@@ -135,6 +135,7 @@ namespace ps2x::iop::detail
             totalCycles = 0;
             totalInstructions = 0;
             eeCycleCarry = 0;
+            pendingIopCycles = 0;
             activeCpu = nullptr;
             lastError.clear();
             servicingDmaInterrupts = false;
@@ -752,6 +753,7 @@ namespace ps2x::iop::detail
         uint64_t totalCycles = 0;
         uint64_t totalInstructions = 0;
         uint64_t eeCycleCarry = 0;
+        uint64_t pendingIopCycles = 0; // ciclos do IOP acumulados ate kMinIopRun
         CpuState *activeCpu = nullptr;
         std::string lastError;
         bool servicingDmaInterrupts = false;
@@ -791,11 +793,19 @@ namespace ps2x::iop::detail
 
     void IopEmulator::runEeCycles(uint64_t eeCycles) noexcept
     {
+        // O EE chama com poucos ciclos por vez (~32, ou 4 do IOP) e cada runCycles passa pelo escalonador inteiro
+        // (threads, timers, libsd): na luta do UN5 eram ~78 mil chamadas por segundo de 4 instrucoes. O IOP so roda
+        // em blocos de pelo menos kMinIopRun ciclos (~7 us), o mesmo tamanho da fatia de thread.
+        constexpr uint64_t kMinIopRun = kDefaultSlice;
         const uint64_t total = m_impl->eeCycleCarry + eeCycles;
-        const uint64_t iopCycles = total / 8u;
+        m_impl->pendingIopCycles += total / 8u;
         m_impl->eeCycleCarry = total % 8u;
-        if (iopCycles)
-            m_impl->runCycles(iopCycles);
+        if (m_impl->pendingIopCycles >= kMinIopRun)
+        {
+            const uint64_t run = m_impl->pendingIopCycles;
+            m_impl->pendingIopCycles = 0;
+            m_impl->runCycles(run);
+        }
     }
 
     RpcResult IopEmulator::handleRpc(const RpcRequest &request)
