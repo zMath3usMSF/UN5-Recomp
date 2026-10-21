@@ -267,7 +267,8 @@ def main():
         # sem CSV do Ghidra para este overlay: descobre as funcoes pelo proprio codigo
         starts, _, _ = discover_functions.discover(data)
         src_csv = os.path.join(work, name + ".discovered.csv")
-        discover_functions.write_csv(src_csv, starts, hi)
+        discover_functions.write_csv(
+            src_csv, starts, hi, ends=discover_functions.function_ends(data, starts, base, hi))
         print("sem CSV do Ghidra na faixa: %d funcoes descobertas pelo codigo" % len(starts))
     extra = [int(x, 0) for x in args.extra.split(",") if x.strip()]
     # descritor do modulo (header +0x18): ponteiros para init/funcoes do overlay

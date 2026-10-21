@@ -56,15 +56,51 @@ def discover(data):
                 starts.add(t)
         elif inside(x) and x in prologues:  # ponteiro de funcao em dados
             starts.add(x)
-    return sorted(starts), base, hi
+    starts = sorted(starts)
+    return starts, base, hi
 
 
-def write_csv(path, starts, hi, prefix="FUN"):
+MAX_PLAIN_LEN = 0x2000
+
+
+def function_ends(data, starts, base, hi):
+    """Fim de cada funcao: o proximo inicio, mas se a distancia for absurda (dados depois do
+    codigo, ex.: 34 MB num unico .cpp), corta no primeiro 'jr ra' que nenhum desvio salta por cima."""
+    n = len(data) // 4
+    words = struct.unpack_from("<%dI" % n, data, 0)
+
+    def w(a):
+        return words[(a - base) >> 2]
+
+    ends = []
+    for i, s in enumerate(starts):
+        limit = starts[i + 1] if i + 1 < len(starts) else hi
+        e = limit
+        if limit - s > MAX_PLAIN_LEN:
+            max_tgt = s
+            a = s
+            while a < limit:
+                x = w(a)
+                op = x >> 26
+                if op in (4, 5, 6, 7, 20, 21, 22, 23) or (op == 1 and ((x >> 16) & 31) < 4):
+                    t = a + 4 + (((x & 0xFFFF) ^ 0x8000) - 0x8000) * 4
+                    max_tgt = max(max_tgt, t)
+                if x == JR_RA and max_tgt <= a + 4:
+                    e = a + 8
+                    break
+                a += 4
+            else:
+                e = min(limit, s + MAX_PLAIN_LEN)
+        ends.append(min(e, limit))
+    return ends
+
+
+def write_csv(path, starts, hi, prefix="FUN", ends=None):
     with open(path, "w", newline="") as f:
         cw = csv.writer(f)
         cw.writerow(["Name", "Start", "End", "Size"])
         for i, s in enumerate(starts):
-            e = starts[i + 1] if i + 1 < len(starts) else hi
+            e = ends[i] if ends else (starts[i + 1] if i + 1 < len(starts) else hi)
             cw.writerow(["%s_%08x" % (prefix, s), "0x%08X" % s, "0x%08X" % e, e - s])
 
 
