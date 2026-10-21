@@ -14,6 +14,29 @@
 
 namespace
 {
+    // Buffers das cadeias de DMA reaproveitados (mantem a capacidade): o VIF1 do UN5 manda milhares de tags por
+    // quadro e um vector novo a cada cadeia crescia por realocacao (memmove + VirtualFree, ~5% do EE na luta).
+    thread_local std::vector<std::vector<uint8_t>> t_chainBufPool;
+
+    std::vector<uint8_t> takeChainBuffer()
+    {
+        if (t_chainBufPool.empty())
+            return {};
+        std::vector<uint8_t> v = std::move(t_chainBufPool.back());
+        t_chainBufPool.pop_back();
+        v.clear();
+        return v;
+    }
+
+    // Devolve os buffers das transferencias ja processadas e esvazia a lista.
+    template <class Transfer>
+    void recycleChainBuffers(std::vector<Transfer> &list)
+    {
+        for (Transfer &p : list)
+            if (p.chainData.capacity() != 0u && t_chainBufPool.size() < 8u)
+                t_chainBufPool.push_back(std::move(p.chainData));
+        list.clear();
+    }
     inline void inRange(uint32_t offset, size_t bytes, size_t regionSize, const char *op, uint32_t address)
     {
         if (static_cast<uint64_t>(offset) + static_cast<uint64_t>(bytes) > static_cast<uint64_t>(regionSize))
@@ -1372,7 +1395,7 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                     const int kMaxChainTags = 65536;
                     const uint32_t traceStartTadr = tagAddr;
                     bool traceChainEnded = false;
-                    std::vector<uint8_t> chainBuf;
+                    std::vector<uint8_t> chainBuf = takeChainBuffer();
 
                     auto appendData = [&](uint32_t srcAddr, uint32_t qwCount)
                     {
@@ -1781,7 +1804,7 @@ void PS2Memory::processPendingTransfers()
             }
         }
     }
-    m_pendingGifTransfers.clear();
+    recycleChainBuffers(m_pendingGifTransfers);
 
     const bool hadVif0 = !m_pendingVif0Transfers.empty();
     for (auto &p : m_pendingVif0Transfers)
@@ -1839,7 +1862,7 @@ void PS2Memory::processPendingTransfers()
             }
         }
     }
-    m_pendingVif0Transfers.clear();
+    recycleChainBuffers(m_pendingVif0Transfers);
 
     const bool hadVif1 = !m_pendingVif1Transfers.empty();
     for (auto &p : m_pendingVif1Transfers)
@@ -1897,7 +1920,7 @@ void PS2Memory::processPendingTransfers()
             }
         }
     }
-    m_pendingVif1Transfers.clear();
+    recycleChainBuffers(m_pendingVif1Transfers);
 
     if (m_gifArbiter)
         m_gifArbiter->drain();
