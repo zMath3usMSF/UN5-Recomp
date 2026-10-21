@@ -5,7 +5,8 @@
 //   PS2_GS_TRACE=1            liga: resumo por quadro em gs_trace/quadros.txt, linha por segundo no stderr,
 //                             lista do que nao e tratado (gs_trace/nao_tratado.txt) e grupos de desenho que
 //                             somem/voltam entre quadros (gs_trace/piscadas.txt).
-//   F11 (Windows)             grava os proximos PS2_GS_TRACE_FRAMES quadros (padrao 4) completos em
+//   F11 (Windows)             grava a imagem da tela (gs_trace/captura_<n>.png) e os proximos
+//                             PS2_GS_TRACE_FRAMES quadros (padrao 4) completos em
 //                             gs_trace/captura_<n>.txt: pacotes, tags, registradores, primitivas, transferencias
 //                             e execucoes do VU1, na ordem em que a GS recebe.
 //   PS2_GS_TRACE_AT=80,95.5   o mesmo que o F11, nesses segundos desde o inicio (para o autotest).
@@ -14,6 +15,7 @@
 // Desligado custa uma leitura atomica por gancho.
 
 #include <atomic>
+#include <string>
 #include <cstdint>
 
 struct GSPrimitiveBatch;
@@ -64,4 +66,8 @@ namespace GsTrace
 
     // Algo que a emulacao nao trata (ou trata pela metade). Agregado por chave; a primeira vez vai ao stderr.
     void note(const char *key, const char *fmt, ...);
+
+    // Uma captura acabou de comecar (F11 ou PS2_GS_TRACE_AT): devolve o caminho da imagem da tela que vai junto
+    // (gs_trace/captura_N.png) uma vez; quem mostra o quadro grava.
+    bool takeShot(std::string &path);
 }

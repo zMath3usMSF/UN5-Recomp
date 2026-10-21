@@ -5,6 +5,7 @@
 #include "game_overrides.h"
 #include "ps2_runtime_macros.h"
 #include "runtime/gs/gs_frontend.h"
+#include "runtime/gs/gs_trace.h"
 #include "runtime/ee_scheduler.h"
 #include "ThreadNaming.h"
 #include "Kernel/Stubs/Audio.h"
@@ -528,6 +529,19 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
         s_lastHeight = outHeight;
         s_hasUploadedFrame = true;
         return;
+    }
+
+    {
+        // imagem da tela junto da captura do trace da GS (F11)
+        std::string shotPath;
+        if (GsTrace::takeShot(shotPath) && width && height && s_scratch.size() >= size_t(width) * height * 4u)
+        {
+            std::vector<uint8_t> rgba(s_scratch.begin(), s_scratch.begin() + size_t(width) * height * 4u);
+            for (size_t i = 3; i < rgba.size(); i += 4)
+                rgba[i] = 0xFFu;
+            Image shot{rgba.data(), static_cast<int>(width), static_cast<int>(height), 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+            ExportImage(shot, shotPath.c_str());
+        }
     }
 
     PS2_IF_AGRESSIVE_LOGS({

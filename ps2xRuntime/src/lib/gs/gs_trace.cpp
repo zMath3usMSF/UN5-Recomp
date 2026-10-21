@@ -229,6 +229,7 @@ namespace GsTrace
             uint32_t captureFramesLeft = 0;
             bool captureArmed = false;
             uint32_t captureCount = 0;
+            std::string pendingShot; // imagem da tela da captura atual, ainda nao gravada
             uint32_t captureFrames = 4;
             std::vector<double> captureAt;
             size_t captureAtNext = 0;
@@ -337,7 +338,9 @@ namespace GsTrace
         void startCaptureUnlocked(State &s)
         {
             char name[64];
-            std::snprintf(name, sizeof(name), "captura_%u.txt", s.captureCount++);
+            std::snprintf(name, sizeof(name), "captura_%u.txt", s.captureCount);
+            s.pendingShot = s.dir + "/captura_" + std::to_string(s.captureCount) + ".png";
+            ++s.captureCount;
             s.capture = openOut(s, name, "w");
             s.captureFramesLeft = s.captureFrames;
             s.captureArmed = false;
@@ -981,6 +984,19 @@ namespace GsTrace
         }
         cap(s, "VU1 pc 0x%x -> 0x%x %s %s hash=%016llx ciclos=%llu xgkick=%u top=0x%x itop=0x%x %.3fms\n", startPc, endPc, how,
             jit ? "jit" : "INTERP", static_cast<unsigned long long>(hash), static_cast<unsigned long long>(cycles), xgkicks, top, itop, ns / 1e6);
+    }
+
+    bool takeShot(std::string &path)
+    {
+        if (!on())
+            return false;
+        State &s = S();
+        std::lock_guard<std::mutex> lock(s.mutex);
+        if (s.pendingShot.empty())
+            return false;
+        path.swap(s.pendingShot);
+        s.pendingShot.clear();
+        return true;
     }
 
     void note(const char *key, const char *fmt, ...)
