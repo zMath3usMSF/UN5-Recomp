@@ -262,7 +262,8 @@ def main():
     build_elf(elf, base, data)
 
     src_csv = args.csv or DEFAULT_MAIN_CSV
-    if not has_rows_in_range(src_csv, base, hi):
+    # o CSV principal traz as funcoes do BTL (carregado quando o Ghidra exportou): so vale para ele
+    if not args.csv and name != "BTL" or not has_rows_in_range(src_csv, base, hi):
         # sem CSV do Ghidra para este overlay: descobre as funcoes pelo proprio codigo
         starts, _, _ = discover_functions.discover(data)
         src_csv = os.path.join(work, name + ".discovered.csv")
