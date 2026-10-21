@@ -599,7 +599,8 @@ struct GSGLBackend::Impl
         uint32_t uploadedRows = 0; // linhas iguais a VRAM depois da ultima subida
         bool gpuDirty = false;     // a GPU tem desenho que a VRAM nao tem
         uint32_t dirtyY0 = 0, dirtyY1 = 0; // linhas desenhadas desde a ultima descida (caixa das primitivas)
-        bool stale = true;         // a VRAM mudou por baixo: sobe de novo antes de usar
+        bool stale = true;         // alvo novo: sobe inteiro da VRAM antes de usar
+        uint32_t staleY0 = 0, staleY1 = 0; // linhas que a CPU reescreveu na VRAM: sobem de novo antes de usar
         uint64_t drawSeq = 0;      // ordem do ultimo desenho (entre alvos que dividem paginas, o mais novo vale)
         uint64_t aliasEpoch = ~0ull; // aliasEpoch da ultima verificacao de alvos sobrepostos
         uint32_t aliasRows = 0;
@@ -803,6 +804,36 @@ struct GSGLBackend::Impl
         return pageSpanRows(t.fbp, t.fbw, t.psm, t.dirtyY0, std::min<uint32_t>(t.dirtyY1, kTargetH));
     }
 
+    // Linhas do alvo cujas paginas caem em s (por linha de paginas); false se nenhuma.
+    bool rowsInSpan(const Target &t, const PageSpan &s, uint32_t &y0, uint32_t &y1) const
+    {
+        const PsmGeom g = psmGeom(t.psm);
+        const uint32_t ppr = std::max<uint32_t>(1u, (std::max<uint32_t>(t.fbw, 1u) * 64u) / g.pw);
+        if (s.last <= t.fbp || s.last <= s.first)
+            return false;
+        const uint32_t k0 = (std::max(s.first, t.fbp) - t.fbp) / ppr;
+        const uint32_t k1 = (s.last - 1u - t.fbp) / ppr + 1u;
+        y0 = std::min<uint32_t>(k0 * g.ph, kTargetH);
+        y1 = std::min<uint32_t>(k1 * g.ph, kTargetH);
+        return y1 > y0;
+    }
+
+    void markStaleRows(Target &t, uint32_t y0, uint32_t y1)
+    {
+        if (y1 <= y0)
+            return;
+        if (t.staleY1 <= t.staleY0)
+        {
+            t.staleY0 = y0;
+            t.staleY1 = y1;
+        }
+        else
+        {
+            t.staleY0 = std::min(t.staleY0, y0);
+            t.staleY1 = std::max(t.staleY1, y1);
+        }
+    }
+
     // GPU -> VRAM
     void download(Target &t)
     {
@@ -852,8 +883,9 @@ struct GSGLBackend::Impl
         for (auto &kv : targets)
         {
             Target &o = kv.second;
-            if (o.depth != t.depth && !o.gpuDirty && spanOf(o, o.rows ? o.rows : o.uploadedRows).overlaps(written))
-                o.stale = true;
+            uint32_t sy0, sy1;
+            if (o.depth != t.depth && !o.gpuDirty && rowsInSpan(o, written, sy0, sy1))
+                markStaleRows(o, sy0, sy1);
         }
     }
 
@@ -922,8 +954,18 @@ struct GSGLBackend::Impl
             upload(t, 0u, all);
             t.uploadedRows = all;
             t.stale = false;
+            t.staleY0 = t.staleY1 = 0u;
+            return;
         }
-        else if (rows > t.uploadedRows)
+        if (t.staleY1 > t.staleY0)
+        {
+            // so as linhas que a CPU reescreveu (o resto pode ter desenho da GPU que a VRAM ainda nao tem)
+            const uint32_t y1 = std::min(t.staleY1, t.uploadedRows);
+            if (y1 > t.staleY0)
+                upload(t, t.staleY0, y1);
+            t.staleY0 = t.staleY1 = 0u;
+        }
+        if (rows > t.uploadedRows)
         {
             upload(t, t.uploadedRows, rows);
             t.uploadedRows = rows;
@@ -981,14 +1023,20 @@ struct GSGLBackend::Impl
         }
     }
 
-    // Depois de a CPU escrever na VRAM em [span): os alvos ali sobem de novo antes do proximo uso.
+    // Depois de a CPU escrever na VRAM em [span): as linhas dos alvos ali sobem de novo antes do proximo uso. So
+    // essas linhas: marcar o alvo inteiro fazia subir tudo da VRAM e perder o desenho da GPU fora delas (o UN5 guarda
+    // texturas de 4 bits no byte alto do fb112, logo depois das linhas do fb0 lido como textura de 512 linhas).
     void invalidateFromVram(const PageSpan &span)
     {
         for (auto &kv : targets)
         {
             Target &t = kv.second;
-            if (spanOf(t, std::max(t.rows, t.uploadedRows)).overlaps(span))
-                t.stale = true;
+            uint32_t y0, y1;
+            if (rowsInSpan(t, span, y0, y1))
+            {
+                y1 = std::min(y1, std::max(t.rows, t.uploadedRows));
+                markStaleRows(t, y0, y1);
+            }
         }
         bumpPages(span);
     }
@@ -1007,17 +1055,54 @@ struct GSGLBackend::Impl
         int ox = 0, oy = 0, texaMode = 0;
     };
 
-    bool targetAsTexture(const GSDrawState &st, const Target *drawTarget, TexBind &out)
+    // Linhas de textura [v0, v1) que a primitiva le (caixa das coordenadas, com margem para o bilinear).
+    static void texelRows(const GSPrimitiveBatch &b, uint32_t texH, uint32_t &v0, uint32_t &v1, uint32_t &v1Exact)
     {
+        const GSDrawState &st = b.state;
+        float lo = 1e30f, hi = -1e30f;
+        for (uint32_t i = 0; i < b.vertexCount && i < 3u; ++i)
+        {
+            const GSVertex &v = b.vertices[i];
+            float t;
+            if (st.prim.fst)
+                t = static_cast<float>(v.v) / 16.0f;
+            else
+            {
+                const float q = std::fabs(v.q) > 1e-8f ? v.q : 1.0f;
+                t = v.t / q * static_cast<float>(texH);
+            }
+            lo = std::min(lo, t);
+            hi = std::max(hi, t);
+        }
+        v0 = 0u;
+        v1 = v1Exact = texH;
+        if (!(lo <= hi) || lo < -1e6f || hi > 1e6f)
+            return;
+        v1Exact = static_cast<uint32_t>(std::clamp(static_cast<int>(std::floor(hi)), 0, static_cast<int>(texH)));
+        // A borda final e exclusiva (o ultimo centro de pixel fica dentro); o bilinear so encosta na linha seguinte
+        // quando a coordenada tem fracao. A copia fb0 -> fb112 vai ate v=448 exato: a linha 448 ja e o fb112.
+        const int extra = (st.linearFilter && hi != std::floor(hi)) ? 1 : 0;
+        v0 = static_cast<uint32_t>(std::clamp(static_cast<int>(std::floor(lo)) - (st.linearFilter ? 1 : 0), 0, static_cast<int>(texH)));
+        v1 = static_cast<uint32_t>(std::clamp(static_cast<int>(std::ceil(hi)) + extra, static_cast<int>(v0), static_cast<int>(texH)));
+    }
+
+    bool targetAsTexture(const GSPrimitiveBatch &batch, const Target *drawTarget, TexBind &out)
+    {
+        const GSDrawState &st = batch.state;
         const GSTex0Reg &tx = st.context.tex0;
         const uint32_t psm = tx.psm;
         if (!(psm == GS_PSM_CT32 || psm == GS_PSM_CT24 || is16(psm)) || isZ(psm) || (tx.tbp0 & 31u) != 0u)
             return false;
         const uint32_t page = tx.tbp0 >> 5;
+        const uint32_t texH = 1u << std::min<uint32_t>(tx.th, 10u);
+        // 1a passada: alvos com desenho que a VRAM nao tem. 2a: alvos limpos (iguais a VRAM), se nenhum alvo sujo
+        // cobre as linhas que a primitiva le. Antes um alvo limpo (o fb0 depois do present) ia para a CPU: a copia
+        // fb0 -> fb112 do UN5 (em faixas, textura de 1024x512) decodificava o fb0 e descia o fb112 a cada faixa.
+        for (int pass = 0; pass < 2; ++pass)
         for (auto &kv : targets)
         {
             Target &t = kv.second;
-            if (t.depth || !t.gpuDirty || t.fbw != tx.tbw || is16(t.psm) != is16(psm) || page < t.fbp)
+            if (t.depth || t.gpuDirty != (pass == 0) || t.fbw != tx.tbw || is16(t.psm) != is16(psm) || page < t.fbp)
                 continue;
             const PsmGeom g = psmGeom(t.psm);
             const uint32_t ppr = std::max<uint32_t>(1u, t.fbw * 64u / g.pw);
@@ -1026,7 +1111,23 @@ struct GSGLBackend::Impl
             const uint32_t oy = (page - t.fbp) / ppr * g.ph;
             if (oy >= t.rows)
                 continue;
-            prepare(t, std::min<uint32_t>(oy + (1u << std::min<uint32_t>(tx.th, 10u)), kTargetH));
+            uint32_t needRows = std::min<uint32_t>(oy + texH, kTargetH);
+            if (pass == 1)
+            {
+                uint32_t v0, v1, v1Exact;
+                texelRows(batch, texH, v0, v1, v1Exact);
+                // a linha fracionaria do fim (bilinear) nao conta: a copia fb0 -> fb112 do UN5 le ate v=448.5 e a
+                // linha 448 ja e o fb112 que ela mesma esta desenhando (no hardware entra um pouco dele na ultima linha)
+                const PageSpan used = pageSpanRows(t.fbp, t.fbw, t.psm, oy + v0, std::min<uint32_t>(oy + std::max(v0 + 1u, v1Exact), kTargetH));
+                bool covered = false;
+                for (auto &ov : targets)
+                    if (&ov.second != &t && ov.second.gpuDirty && dirtySpanOf(ov.second).overlaps(used))
+                        covered = true;
+                if (covered)
+                    continue;
+                needRows = std::min<uint32_t>(oy + v1, kTargetH);
+            }
+            prepare(t, needRows);
             GLuint tex = t.tex;
             if (drawTarget == &t)
             {
@@ -1323,7 +1424,7 @@ struct GSGLBackend::Impl
         if (st.prim.tme)
         {
             TexBind tb;
-            if (!targetAsTexture(st, &ct, tb))
+            if (!targetAsTexture(batch, &ct, tb))
             {
                 tb.tex = decodedTexture(st, texW, texH);
                 tb.ox = tb.oy = 0;
@@ -1536,7 +1637,11 @@ struct GSGLBackend::Impl
             pyMax = std::max(pyMax, verts[i].y);
         }
         const int iy0 = std::max(sy0, static_cast<int>(std::floor(pyMin)));
-        const int iy1 = std::min(sy1 + 1, static_cast<int>(std::ceil(pyMax)) + 2);
+        // borda de baixo exclusiva em triangulo/sprite (como na GS); linha/ponto pintam a linha do vertice. Antes +2:
+        // os sprites do UN5 que vao ate y=448 com scissor 0-511 sujavam as linhas 448-449 do fb0, que ja sao paginas do
+        // fb112, e todo present/textura no fb112 descia o fb0 inteiro.
+        const int lastExtra = (type == GS_PRIM_POINT || type == GS_PRIM_LINE || type == GS_PRIM_LINESTRIP) ? 1 : 0;
+        const int iy1 = std::min(sy1 + 1, static_cast<int>(std::ceil(pyMax)) + lastExtra);
         auto markDirty = [&](Target &t)
         {
             t.rows = std::max(t.rows, rows);
