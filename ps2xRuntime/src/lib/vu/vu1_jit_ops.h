@@ -369,17 +369,23 @@ namespace vu1jit
     // interpretador: em double o produto de dois floats e exato e a soma preserva sinal e zero. O sinal
     // de um produto vetorial quase nulo (teste de face do UN5) sai do valor exato, nao do float arredondado.
     enum ExactOp { EX_ADD, EX_SUB, EX_MUL, EX_MADD, EX_MSUB };
+    // Testes por bits: std::isnan/isinf/signbit viravam chamadas ao CRT (_fdtest/_fdclass) por componente,
+    // ~6% da thread do EE na luta.
     static inline double exactOperand(float v)
     {
-        if (std::isnan(v) || std::isinf(v))
-            return std::signbit(v) ? -3.4028234663852886e38 : 3.4028234663852886e38;
+        uint32_t b;
+        std::memcpy(&b, &v, 4);
+        if ((b & 0x7F800000u) == 0x7F800000u) // NaN/Inf
+            return (b >> 31) ? -3.4028234663852886e38 : 3.4028234663852886e38;
         return static_cast<double>(v);
     }
     static inline uint32_t exactLaneFlags(double r, uint32_t lane)
     {
         uint32_t mac = 0u;
+        uint64_t rb;
+        std::memcpy(&rb, &r, 8);
         const double m = std::fabs(r);
-        if (std::signbit(r))
+        if (rb >> 63)
             mac |= lane << 4;
         if (m == 0.0)
             mac |= lane;
