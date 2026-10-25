@@ -5,7 +5,7 @@
 //   gravado depois (o upper ganha se os dois escrevem o mesmo VF, como no interpretador).
 // - SSE com MXCSR em arredondamento para zero + FTZ/DAZ: mesmo valor do interpretador para
 //   operandos normais. Inf/NaN na entrada nao sao limitados (o interpretador limita).
-// - Q (DIV/SQRT/RSQRT), P (EFU) e clip ficam pendentes ate J.cyc chegar no ciclo pronto (um ciclo
+// - Q (DIV/SQRT/RSQRT), P (EFU) e clip ficam pendentes ate cyc chegar no ciclo pronto (um ciclo
 //   por par, mais as esperas de WAITQ/WAITP/DIV ocupado). Sem stalls de FMAC.
 // - Flags MAC (Z/S por lane) so sao calculadas nas FMAC que um leitor ve. Em programas que leem o
 //   status (FSAND/FSEQ/FSOR) todas as FMAC calculam: o status (Z/S atuais e acumulados, FSSET) anda na
@@ -17,6 +17,18 @@
 #include <cstdint>
 #include <cstring>
 #include <immintrin.h>
+
+// Auxiliares quentes: o codigo gerado e uma funcao enorme por programa e o MSVC para de inlinar
+// dentro dela (V, clampF, storeVF... apareciam como chamadas, ~1/3 do tempo da VU1 na luta).
+#if defined(_MSC_VER)
+#define VJ_FI __forceinline
+#define VJ_NOINLINE __declspec(noinline)
+#define VJ_VCALL __vectorcall
+#else
+#define VJ_FI inline __attribute__((always_inline))
+#define VJ_NOINLINE __attribute__((noinline))
+#define VJ_VCALL
+#endif
 
 struct VU1JitCtx
 {
@@ -66,18 +78,18 @@ namespace vu1jit
         kNoEntry = 3 // st.pc nao e entrada do despacho (gen_vu1.py so aceita entradas reais): como kBail
     };
 
-    static inline float f32bits(uint32_t bits)
+    static VJ_FI float f32bits(uint32_t bits)
     {
         float f;
         std::memcpy(&f, &bits, 4);
         return f;
     }
 
-    static inline __m128 V(VU1JitCtx &J, int r) { return _mm_loadu_ps(J.st.vf[r]); }
-    static inline __m128 ACC(VU1JitCtx &J) { return _mm_loadu_ps(J.st.acc); }
+    static VJ_FI __m128 V(VU1JitCtx &J, int r) { return _mm_loadu_ps(J.st.vf[r]); }
+    static VJ_FI __m128 ACC(VU1JitCtx &J) { return _mm_loadu_ps(J.st.acc); }
     // Operando normalizado como no interpretador (normalizeOperand): expoente 255 (Inf/NaN) vira +-MAX com o sinal.
     // So nos programas da VU0: os registradores sao os do modo macro do EE, onde o codigo recompilado pode deixar Inf.
-    static inline __m128 normOp(__m128 v)
+    static VJ_FI __m128 normOp(__m128 v)
     {
         const __m128i b = _mm_castps_si128(v);
         const __m128i expMask = _mm_set1_epi32(0x7F800000);
@@ -85,15 +97,15 @@ namespace vu1jit
         const __m128i fixed = _mm_or_si128(_mm_and_si128(b, _mm_set1_epi32(static_cast<int>(0x80000000u))), _mm_set1_epi32(0x7F7FFFFF));
         return _mm_castsi128_ps(_mm_or_si128(_mm_andnot_si128(special, b), _mm_and_si128(special, fixed)));
     }
-    static inline __m128 NV(VU1JitCtx &J, int r) { return normOp(V(J, r)); }
-    static inline __m128 NACC(VU1JitCtx &J) { return normOp(ACC(J)); }
+    static VJ_FI __m128 NV(VU1JitCtx &J, int r) { return normOp(V(J, r)); }
+    static VJ_FI __m128 NACC(VU1JitCtx &J) { return normOp(ACC(J)); }
 
     template <int L>
-    static inline __m128 bc(__m128 v) { return _mm_shuffle_ps(v, v, _MM_SHUFFLE(L, L, L, L)); }
+    static VJ_FI __m128 bc(__m128 v) { return _mm_shuffle_ps(v, v, _MM_SHUFFLE(L, L, L, L)); }
 
     // dest do VU: x=8 y=4 z=2 w=1 -> mascara de blend (bit i = lane i)
     template <int D>
-    static inline __m128 blendDest(__m128 old, __m128 val)
+    static VJ_FI __m128 blendDest(__m128 old, __m128 val)
     {
         constexpr int m = ((D >> 3) & 1) | (((D >> 2) & 1) << 1) | (((D >> 1) & 1) << 2) | ((D & 1) << 3);
         if constexpr (m == 0xF)
@@ -105,7 +117,7 @@ namespace vu1jit
     }
 
     template <int D>
-    static inline void storeVF(VU1JitCtx &J, int r, __m128 val)
+    static VJ_FI void storeVF(VU1JitCtx &J, int r, __m128 val)
     {
         if (r == 0)
             return;
@@ -116,7 +128,7 @@ namespace vu1jit
     }
 
     template <int D>
-    static inline void storeACC(VU1JitCtx &J, __m128 val)
+    static VJ_FI void storeACC(VU1JitCtx &J, __m128 val)
     {
         if constexpr (D == 0xF)
             _mm_storeu_ps(J.st.acc, val);
@@ -124,90 +136,90 @@ namespace vu1jit
             _mm_storeu_ps(J.st.acc, blendDest<D>(_mm_loadu_ps(J.st.acc), val));
     }
 
-    static inline void resolveQ(VU1JitCtx &J)
+    static VJ_FI void resolveQ(VU1JitCtx &J, uint64_t &cyc)
     {
-        if (J.qPend && J.cyc >= J.qReady)
+        if (J.qPend && cyc >= J.qReady)
         {
             J.st.q = J.qVal;
             J.qPend = false;
         }
     }
-    static inline void waitQ(VU1JitCtx &J)
+    static VJ_FI void waitQ(VU1JitCtx &J, uint64_t &cyc)
     {
         if (J.qPend)
         {
-            if (J.cyc < J.qReady)
-                J.cyc = J.qReady;
+            if (cyc < J.qReady)
+                cyc = J.qReady;
             J.st.q = J.qVal;
             J.qPend = false;
         }
     }
-    static inline void issueQ(VU1JitCtx &J, float value, uint32_t latency)
+    static VJ_FI void issueQ(VU1JitCtx &J, uint64_t &cyc, float value, uint32_t latency)
     {
-        waitQ(J); // DIV com outro em andamento espera ele terminar
+        waitQ(J, cyc); // DIV com outro em andamento espera ele terminar
         J.qPend = true;
         J.qVal = value;
-        J.qReady = J.cyc + latency;
+        J.qReady = cyc + latency;
     }
-    static inline void resolveP(VU1JitCtx &J)
+    static VJ_FI void resolveP(VU1JitCtx &J, uint64_t &cyc)
     {
-        if (J.pPend && J.cyc >= J.pReady)
+        if (J.pPend && cyc >= J.pReady)
         {
             J.st.p = J.pVal;
             J.pPend = false;
         }
     }
-    static inline void waitP(VU1JitCtx &J)
+    static VJ_FI void waitP(VU1JitCtx &J, uint64_t &cyc)
     {
         if (J.pPend)
         {
-            if (J.cyc < J.pReady)
-                J.cyc = J.pReady;
+            if (cyc < J.pReady)
+                cyc = J.pReady;
             J.st.p = J.pVal;
             J.pPend = false;
         }
     }
     // EFU ocupada: o par espera ate o recurso liberar, um ciclo antes do resultado (m_efuResourceReady do
     // interpretador). Gerado no inicio do par, antes do upper.
-    static inline void waitEfu(VU1JitCtx &J)
+    static VJ_FI void waitEfu(VU1JitCtx &J, uint64_t &cyc)
     {
-        if (J.pPend && J.cyc + 1u < J.pReady)
-            J.cyc = J.pReady - 1u;
+        if (J.pPend && cyc + 1u < J.pReady)
+            cyc = J.pReady - 1u;
     }
-    static inline void issueP(VU1JitCtx &J, float value, uint32_t latency)
+    static VJ_FI void issueP(VU1JitCtx &J, uint64_t &cyc, float value, uint32_t latency)
     {
         if (J.pPend)
         {
             // o resultado antigo fica visivel no ciclo seguinte; nenhum lower deste par le o P
-            waitEfu(J);
+            waitEfu(J, cyc);
             J.st.p = J.pVal;
             J.pPend = false;
         }
         J.pPend = true;
         J.pVal = value;
-        J.pReady = J.cyc + latency;
+        J.pReady = cyc + latency;
     }
-    static inline void resolveClip(VU1JitCtx &J)
+    static VJ_FI void resolveClip(VU1JitCtx &J, uint64_t &cyc)
     {
-        if (J.clipPend && J.cyc >= J.clipReady)
+        if (J.clipPend && cyc >= J.clipReady)
         {
             J.st.clip = J.clipVal;
             J.clipPend = false;
         }
     }
-    static inline void issueClip(VU1JitCtx &J, uint32_t value)
+    static VJ_FI void issueClip(VU1JitCtx &J, uint64_t &cyc, uint32_t value)
     {
         if (J.clipPend)
             J.st.clip = J.clipVal;
         J.workClip = value & 0xFFFFFFu;
         J.clipPend = true;
         J.clipVal = J.workClip;
-        J.clipReady = J.cyc + 4u;
+        J.clipReady = cyc + 4u;
     }
     // MAC: Z nos bits 0-3 e S nos bits 4-7, lane x = 8 ... w = 1 (so as lanes do dest).
     // U/O nao sao calculados.
     template <int D>
-    static inline uint32_t macOf(__m128 v)
+    static VJ_FI uint32_t macOf(__m128 v)
     {
         static constexpr uint8_t rev4[16] = {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15};
         const int z = _mm_movemask_ps(_mm_cmpeq_ps(v, _mm_setzero_ps()));
@@ -215,7 +227,7 @@ namespace vu1jit
         return (static_cast<uint32_t>(rev4[z]) | (static_cast<uint32_t>(rev4[s]) << 4)) & static_cast<uint32_t>(D | (D << 4));
     }
     // Entrada da fila de flags chegando: como o commitReadyPipelines do interpretador.
-    static inline void applyFlagEntry(VU1JitCtx &J, uint32_t slot)
+    static VJ_FI void applyFlagEntry(VU1JitCtx &J, uint32_t slot)
     {
         const uint32_t val = J.macVal[slot];
         if (J.macKind[slot] == 1u)
@@ -228,16 +240,16 @@ namespace vu1jit
         const uint32_t cur = ((val & 0xFu) ? 1u : 0u) | ((val & 0xF0u) ? 2u : 0u) | ((val & 0xF00u) ? 4u : 0u) | ((val & 0xF000u) ? 8u : 0u);
         J.st.status = (J.st.status & 0xFF0u) | cur | ((cur | J.macExtra[slot]) << 6);
     }
-    static inline void resolveMac(VU1JitCtx &J)
+    static VJ_FI void resolveMac(VU1JitCtx &J, uint64_t &cyc)
     {
-        while (J.macCount && J.macReady[J.macHead] <= J.cyc)
+        while (J.macCount && J.macReady[J.macHead] <= cyc)
         {
             applyFlagEntry(J, J.macHead);
             J.macHead = (J.macHead + 1u) & 7u;
             --J.macCount;
         }
     }
-    static inline void pushFlagEntry(VU1JitCtx &J, uint32_t value, uint8_t kind, uint32_t extra = 0u)
+    static VJ_FI void pushFlagEntry(VU1JitCtx &J, uint64_t &cyc, uint32_t value, uint8_t kind, uint32_t extra = 0u)
     {
         if (J.macCount == 8u)
         {
@@ -247,32 +259,34 @@ namespace vu1jit
         }
         const uint32_t slot = (J.macHead + J.macCount) & 7u;
         J.macVal[slot] = value;
-        J.macReady[slot] = J.cyc + 4u;
+        J.macReady[slot] = cyc + 4u;
         J.macKind[slot] = kind;
         J.macExtra[slot] = extra;
         ++J.macCount;
     }
-    static inline void pushMac(VU1JitCtx &J, uint32_t mac) { pushFlagEntry(J, mac, 0u); }
+    static VJ_FI void pushMac(VU1JitCtx &J, uint64_t &cyc, uint32_t mac) { pushFlagEntry(J, cyc, mac, 0u); }
     // Produto-soma (MADD/MSUB/MADDA/MSUBA/OPMSUB...): Z/S do produto entram no status acumulado,
     // como o calculateFmacProductSticky do interpretador.
-    static inline void pushMacProd(VU1JitCtx &J, uint32_t mac, uint32_t prodMac)
+    static VJ_FI void pushMacProd(VU1JitCtx &J, uint64_t &cyc, uint32_t mac, uint32_t prodMac)
     {
-        pushFlagEntry(J, mac, 0u, ((prodMac & 0xFu) ? 1u : 0u) | ((prodMac & 0xF0u) ? 2u : 0u));
+        pushFlagEntry(J, cyc, mac, 0u, ((prodMac & 0xFu) ? 1u : 0u) | ((prodMac & 0xF0u) ? 2u : 0u));
     }
-    static inline void pushFsset(VU1JitCtx &J, uint32_t imm) { pushFlagEntry(J, imm & 0xFC0u, 1u); }
+    static VJ_FI void pushFsset(VU1JitCtx &J, uint64_t &cyc, uint32_t imm) { pushFlagEntry(J, cyc, imm & 0xFC0u, 1u); }
 
-    static inline void stallTo(VU1JitCtx &J, uint64_t ready)
+    static VJ_FI uint64_t umax(uint64_t a, uint64_t b) { return a > b ? a : b; }
+
+    static VJ_FI void stallTo(VU1JitCtx &J, uint64_t &cyc, uint64_t ready)
     {
-        if (ready > J.cyc)
-            J.cyc = ready;
+        if (ready > cyc)
+            cyc = ready;
     }
 
     // Antes de sair ou de um par lento: tudo que esta pendente vira estado.
     // Fim do programa (E-bit): o interpretador avanca ate todo resultado pendente ser gravado
     // (flushPipelines), e o ciclo final conta isso. Chamar antes do syncAll.
-    static inline void drainCycles(VU1JitCtx &J)
+    static inline void drainCycles(VU1JitCtx &J, uint64_t &cyc)
     {
-        uint64_t end = J.cyc;
+        uint64_t end = cyc;
         for (int r = 1; r < 32; ++r)
             for (int c = 0; c < 4; ++c)
                 end = std::max(end, J.vfr[r][c]);
@@ -288,7 +302,7 @@ namespace vu1jit
             end = std::max(end, J.clipReady);
         for (uint32_t k = 0, i = J.macHead; k < J.macCount; ++k, i = (i + 1u) & 7u)
             end = std::max(end, J.macReady[i]);
-        J.cyc = end;
+        cyc = end;
     }
 
     static inline void syncAll(VU1JitCtx &J)
@@ -316,13 +330,13 @@ namespace vu1jit
         }
     }
 
-    static inline uint8_t *qw(VU1JitCtx &J, int32_t index)
+    static VJ_FI uint8_t *qw(VU1JitCtx &J, int32_t index)
     {
         return J.data + ((static_cast<uint32_t>(index) * 16u) & J.dataMask);
     }
 
     template <int D>
-    static inline void storeMem(VU1JitCtx &J, uint8_t *p, __m128 val)
+    static VJ_FI void storeMem(VU1JitCtx &J, uint8_t *p, __m128 val)
     {
         if constexpr (D == 0xF)
             _mm_storeu_ps(reinterpret_cast<float *>(p), val);
@@ -330,32 +344,32 @@ namespace vu1jit
             _mm_storeu_ps(reinterpret_cast<float *>(p), blendDest<D>(_mm_loadu_ps(reinterpret_cast<float *>(p)), val));
     }
 
-    static inline int32_t rb(VU1JitCtx &J, int r)
+    static VJ_FI int32_t rb(VU1JitCtx &J, int r)
     {
         return J.bkReg == r ? J.bkVal : J.st.vi[r];
     }
 
     // MAX/MINI: compara os bits como sinal-magnitude (sem limpar denormais), como o interpretador.
-    static inline __m128i minMaxKey(__m128 v)
+    static VJ_FI __m128i minMaxKey(__m128 v)
     {
         const __m128i bits = _mm_castps_si128(v);
         const __m128i mag = _mm_and_si128(bits, _mm_set1_epi32(0x7FFFFFFF));
         const __m128i neg = _mm_srai_epi32(bits, 31);
         return _mm_sub_epi32(_mm_xor_si128(mag, neg), neg);
     }
-    static inline __m128 vmax(__m128 a, __m128 b)
+    static VJ_FI __m128 vmax(__m128 a, __m128 b)
     {
         const __m128 gt = _mm_castsi128_ps(_mm_cmpgt_epi32(minMaxKey(a), minMaxKey(b)));
         return _mm_blendv_ps(b, a, gt);
     }
-    static inline __m128 vmin(__m128 a, __m128 b)
+    static VJ_FI __m128 vmin(__m128 a, __m128 b)
     {
         const __m128 lt = _mm_castsi128_ps(_mm_cmpgt_epi32(minMaxKey(b), minMaxKey(a)));
         return _mm_blendv_ps(b, a, lt);
     }
 
     // FTOIn: trunca f*escala com saturacao (INT_MAX/INT_MIN pelo sinal), como vuFloatToInt.
-    static inline __m128 ftoi(__m128 f, float scale)
+    static VJ_FI __m128 ftoi(__m128 f, float scale)
     {
         const __m128 s = scale == 1.0f ? f : _mm_mul_ps(f, _mm_set1_ps(scale));
         __m128i iv = _mm_cvttps_epi32(s);
@@ -369,12 +383,12 @@ namespace vu1jit
         }
         return _mm_castsi128_ps(iv);
     }
-    static inline __m128 itof(__m128 v, float scale)
+    static VJ_FI __m128 itof(__m128 v, float scale)
     {
         const __m128 f = _mm_cvtepi32_ps(_mm_castps_si128(v));
         return scale == 1.0f ? f : _mm_mul_ps(f, _mm_set1_ps(scale));
     }
-    static inline __m128 vabs(__m128 v)
+    static VJ_FI __m128 vabs(__m128 v)
     {
         return _mm_and_ps(v, _mm_castsi128_ps(_mm_set1_epi32(0x7FFFFFFF)));
     }
@@ -385,7 +399,7 @@ namespace vu1jit
     enum ExactOp { EX_ADD, EX_SUB, EX_MUL, EX_MADD, EX_MSUB };
     // Testes por bits: std::isnan/isinf/signbit viravam chamadas ao CRT (_fdtest/_fdclass) por componente,
     // ~6% da thread do EE na luta.
-    static inline double exactOperand(float v)
+    static VJ_FI double exactOperand(float v)
     {
         uint32_t b;
         std::memcpy(&b, &v, 4);
@@ -393,7 +407,7 @@ namespace vu1jit
             return (b >> 31) ? -3.4028234663852886e38 : 3.4028234663852886e38;
         return static_cast<double>(v);
     }
-    static inline uint32_t exactLaneFlags(double r, uint32_t lane)
+    static VJ_FI uint32_t exactLaneFlags(double r, uint32_t lane)
     {
         uint32_t mac = 0u;
         uint64_t rb;
@@ -409,34 +423,64 @@ namespace vu1jit
             mac |= lane << 12;
         return mac;
     }
+    // Fora de linha (com os vetores em registradores): inline em ~15 mil pontos o MSVC dava a um programa da luta um
+    // frame de 1,8 MB e a thread estourava a pilha.
     template <int D, int OP>
-    static inline uint32_t exactMac(__m128 a, __m128 b, __m128 acc)
+    static VJ_NOINLINE uint32_t VJ_VCALL exactMac(__m128 a, __m128 b, __m128 acc)
     {
-        alignas(16) float fa[4], fb[4], fc[4];
-        _mm_store_ps(fa, a);
-        _mm_store_ps(fb, b);
-        _mm_store_ps(fc, acc);
-        uint32_t mac = 0u;
-        for (int c = 0; c < 4; ++c)
+        // Mesmo calculo do exactLaneFlags por lane, em SSE2 double (2 lanes por registrador): o produto de dois
+        // floats e exato em double e a soma arredonda sob o mesmo MXCSR que a versao escalar usava. Operando
+        // Inf/NaN vira +-MAX (normOp = exactOperand). Lanes fora do dest nao dao flag.
+        if constexpr ((D & 0xF) == 0)
+            return 0u;
+        static constexpr uint8_t rev4[16] = {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15};
+        a = normOp(a);
+        b = normOp(b);
+        const __m128d xl = _mm_cvtps_pd(a), xh = _mm_cvtps_pd(_mm_movehl_ps(a, a));
+        const __m128d yl = _mm_cvtps_pd(b), yh = _mm_cvtps_pd(_mm_movehl_ps(b, b));
+        __m128d rl, rh;
+        if constexpr (OP == EX_ADD)
         {
-            const uint32_t lane = 8u >> c;
-            if ((D & lane) == 0)
-                continue;
-            const double x = exactOperand(fa[c]), y = exactOperand(fb[c]), z = exactOperand(fc[c]);
-            double r;
-            if constexpr (OP == EX_ADD)
-                r = x + y;
-            else if constexpr (OP == EX_SUB)
-                r = x - y;
-            else if constexpr (OP == EX_MUL)
-                r = x * y;
-            else if constexpr (OP == EX_MADD)
-                r = z + x * y;
-            else
-                r = z - x * y;
-            mac |= exactLaneFlags(r, lane);
+            rl = _mm_add_pd(xl, yl);
+            rh = _mm_add_pd(xh, yh);
         }
-        return mac;
+        else if constexpr (OP == EX_SUB)
+        {
+            rl = _mm_sub_pd(xl, yl);
+            rh = _mm_sub_pd(xh, yh);
+        }
+        else if constexpr (OP == EX_MUL)
+        {
+            rl = _mm_mul_pd(xl, yl);
+            rh = _mm_mul_pd(xh, yh);
+        }
+        else
+        {
+            acc = normOp(acc);
+            const __m128d zl = _mm_cvtps_pd(acc), zh = _mm_cvtps_pd(_mm_movehl_ps(acc, acc));
+            if constexpr (OP == EX_MADD)
+            {
+                rl = _mm_add_pd(zl, _mm_mul_pd(xl, yl));
+                rh = _mm_add_pd(zh, _mm_mul_pd(xh, yh));
+            }
+            else
+            {
+                rl = _mm_sub_pd(zl, _mm_mul_pd(xl, yl));
+                rh = _mm_sub_pd(zh, _mm_mul_pd(xh, yh));
+            }
+        }
+        const __m128d absMask = _mm_castsi128_pd(_mm_set1_epi64x(0x7FFFFFFFFFFFFFFFll));
+        const __m128d ml = _mm_and_pd(rl, absMask), mh = _mm_and_pd(rh, absMask);
+        const __m128d fmin = _mm_set1_pd(1.1754943508222875e-38), fmax = _mm_set1_pd(3.4028234663852886e38);
+        const __m128d zero = _mm_setzero_pd();
+        // bits na ordem x=1 y=2 z=4 w=8 (movemask), depois rev4 para a ordem da VU (x=8 ... w=1)
+        const int sgn = _mm_movemask_pd(rl) | (_mm_movemask_pd(rh) << 2);
+        const int small = _mm_movemask_pd(_mm_cmplt_pd(ml, fmin)) | (_mm_movemask_pd(_mm_cmplt_pd(mh, fmin)) << 2);
+        const int isZero = _mm_movemask_pd(_mm_cmpeq_pd(ml, zero)) | (_mm_movemask_pd(_mm_cmpeq_pd(mh, zero)) << 2);
+        const int big = _mm_movemask_pd(_mm_cmpgt_pd(ml, fmax)) | (_mm_movemask_pd(_mm_cmpgt_pd(mh, fmax)) << 2);
+        constexpr uint32_t d = static_cast<uint32_t>(D & 0xF);
+        // zero exato: Z; |r| < MIN: Z e U; |r| > MAX: O; sinal: S
+        return (rev4[small] & d) | ((rev4[sgn] & d) << 4) | ((rev4[small & ~isZero] & d) << 8) | ((rev4[big] & d) << 12);
     }
     // OPMSUB: acc - s(yzx) * t(zxy), w = 0
     template <int D>
@@ -464,7 +508,7 @@ namespace vu1jit
 
     // Resultado de FMAC satura em +-MAX como na VU (nao existe Inf/NaN): em IEEE o estouro virava Inf e depois NaN
     // (Inf - Inf), que o microprograma da VU0 do UN5 devolvia ao EE em VF21. NaN vira -MAX (o maxps devolve o segundo).
-    static inline __m128 clampF(__m128 v)
+    static VJ_FI __m128 clampF(__m128 v)
     {
         const __m128 mx = _mm_castsi128_ps(_mm_set1_epi32(0x7F7FFFFF));
         const __m128 mn = _mm_castsi128_ps(_mm_set1_epi32(static_cast<int>(0xFF7FFFFFu)));
@@ -475,10 +519,8 @@ namespace vu1jit
     // zero/underflow (Z) vira +-0, com o sinal exato (S). Perto de MAX o float com arredondamento para zero ficava
     // 1-2 ULP abaixo quando o resultado exato estourava.
     template <int D>
-    static inline __m128 fixExact(__m128 v, uint32_t mac)
+    static VJ_NOINLINE __m128 VJ_VCALL fixExactSlow(__m128 v, uint32_t mac)
     {
-        if ((mac & 0xF00Fu) == 0u)
-            return v;
         alignas(16) uint32_t b[4];
         _mm_store_si128(reinterpret_cast<__m128i *>(b), _mm_castps_si128(v));
         for (int c = 0; c < 4; ++c)
@@ -494,14 +536,19 @@ namespace vu1jit
         }
         return _mm_castsi128_ps(_mm_load_si128(reinterpret_cast<const __m128i *>(b)));
     }
+    template <int D>
+    static VJ_FI __m128 fixExact(__m128 v, uint32_t mac)
+    {
+        return ((mac & 0xF00Fu) == 0u) ? v : fixExactSlow<D>(v, mac);
+    }
 
-    static inline __m128 opProduct(__m128 s, __m128 t)
+    static VJ_FI __m128 opProduct(__m128 s, __m128 t)
     {
         const __m128 a = _mm_shuffle_ps(s, s, _MM_SHUFFLE(3, 0, 2, 1));
         const __m128 b = _mm_shuffle_ps(t, t, _MM_SHUFFLE(3, 1, 0, 2));
         return _mm_mul_ps(a, b);
     }
-    static inline __m128 zeroW(__m128 v)
+    static VJ_FI __m128 zeroW(__m128 v)
     {
         return _mm_blend_ps(v, _mm_setzero_ps(), 8);
     }
@@ -524,14 +571,14 @@ namespace vu1jit
         return flags;
     }
 
-    static inline float lane(__m128 v, int c)
+    static VJ_FI float lane(__m128 v, int c)
     {
         alignas(16) float t[4];
         _mm_store_ps(t, v);
         return t[c];
     }
-    static inline float vfLane(VU1JitCtx &J, int r, int c) { return J.st.vf[r][c]; }
-    static inline float flushDenormal(float f)
+    static VJ_FI float vfLane(VU1JitCtx &J, int r, int c) { return J.st.vf[r][c]; }
+    static VJ_FI float flushDenormal(float f)
     {
         uint32_t b;
         std::memcpy(&b, &f, 4);
@@ -541,7 +588,7 @@ namespace vu1jit
         return f;
     }
 
-    static inline void opDIV(VU1JitCtx &J, float num, float den)
+    static inline void opDIV(VU1JitCtx &J, uint64_t &cyc, float num, float den)
     {
         num = flushDenormal(num);
         den = flushDenormal(den);
@@ -553,14 +600,14 @@ namespace vu1jit
         }
         else
             r = num / den;
-        issueQ(J, flushDenormal(r), 7u);
+        issueQ(J, cyc, flushDenormal(r), 7u);
     }
-    static inline void opSQRT(VU1JitCtx &J, float v)
+    static inline void opSQRT(VU1JitCtx &J, uint64_t &cyc, float v)
     {
         v = flushDenormal(v);
-        issueQ(J, _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(std::fabs(v)))), 7u);
+        issueQ(J, cyc, _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(std::fabs(v)))), 7u);
     }
-    static inline void opRSQRT(VU1JitCtx &J, float num, float rad)
+    static inline void opRSQRT(VU1JitCtx &J, uint64_t &cyc, float num, float rad)
     {
         num = flushDenormal(num);
         rad = flushDenormal(rad);
@@ -570,39 +617,39 @@ namespace vu1jit
             r = num / den;
         else
             r = std::signbit(num) ? -3.402823466e+38f : 3.402823466e+38f;
-        issueQ(J, flushDenormal(r), 13u);
+        issueQ(J, cyc, flushDenormal(r), 13u);
     }
-    static inline float fsqrt(float v) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(v))); }
-    static inline void opESADD(VU1JitCtx &J, int r)
+    static VJ_FI float fsqrt(float v) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(v))); }
+    static inline void opESADD(VU1JitCtx &J, uint64_t &cyc, int r)
     {
         const float x = flushDenormal(J.st.vf[r][0]), y = flushDenormal(J.st.vf[r][1]), z = flushDenormal(J.st.vf[r][2]);
-        issueP(J, x * x + y * y + z * z, 11u);
+        issueP(J, cyc, x * x + y * y + z * z, 11u);
     }
-    static inline void opERSADD(VU1JitCtx &J, int r)
+    static inline void opERSADD(VU1JitCtx &J, uint64_t &cyc, int r)
     {
         const float x = flushDenormal(J.st.vf[r][0]), y = flushDenormal(J.st.vf[r][1]), z = flushDenormal(J.st.vf[r][2]);
         const float s = x * x + y * y + z * z;
-        issueP(J, s != 0.0f ? 1.0f / s : s, 18u);
+        issueP(J, cyc, s != 0.0f ? 1.0f / s : s, 18u);
     }
-    static inline void opELENG(VU1JitCtx &J, int r)
+    static inline void opELENG(VU1JitCtx &J, uint64_t &cyc, int r)
     {
         const float x = flushDenormal(J.st.vf[r][0]), y = flushDenormal(J.st.vf[r][1]), z = flushDenormal(J.st.vf[r][2]);
-        issueP(J, fsqrt(x * x + y * y + z * z), 18u);
+        issueP(J, cyc, fsqrt(x * x + y * y + z * z), 18u);
     }
-    static inline void opERLENG(VU1JitCtx &J, int r)
+    static inline void opERLENG(VU1JitCtx &J, uint64_t &cyc, int r)
     {
         const float x = flushDenormal(J.st.vf[r][0]), y = flushDenormal(J.st.vf[r][1]), z = flushDenormal(J.st.vf[r][2]);
         const float l = fsqrt(x * x + y * y + z * z);
-        issueP(J, l != 0.0f ? 1.0f / l : l, 24u);
+        issueP(J, cyc, l != 0.0f ? 1.0f / l : l, 24u);
     }
-    static inline void opESUM(VU1JitCtx &J, int r)
+    static inline void opESUM(VU1JitCtx &J, uint64_t &cyc, int r)
     {
         float s = 0.0f;
         for (int c = 0; c < 4; ++c)
             s += flushDenormal(J.st.vf[r][c]);
-        issueP(J, s, 12u);
+        issueP(J, cyc, s, 12u);
     }
-    static inline void opERSQRT(VU1JitCtx &J, float v)
+    static inline void opERSQRT(VU1JitCtx &J, uint64_t &cyc, float v)
     {
         float r = flushDenormal(v);
         if (r >= 0.0f)
@@ -611,16 +658,16 @@ namespace vu1jit
             if (r != 0.0f)
                 r = 1.0f / r;
         }
-        issueP(J, r, 18u);
+        issueP(J, cyc, r, 18u);
     }
-    static inline void opESQRT(VU1JitCtx &J, float v)
+    static inline void opESQRT(VU1JitCtx &J, uint64_t &cyc, float v)
     {
         v = flushDenormal(v);
-        issueP(J, v >= 0.0f ? fsqrt(v) : v, 12u);
+        issueP(J, cyc, v >= 0.0f ? fsqrt(v) : v, 12u);
     }
-    static inline void opERCPR(VU1JitCtx &J, float v)
+    static inline void opERCPR(VU1JitCtx &J, uint64_t &cyc, float v)
     {
         v = flushDenormal(v);
-        issueP(J, v != 0.0f ? 1.0f / v : v, 12u);
+        issueP(J, cyc, v != 0.0f ? 1.0f / v : v, 12u);
     }
 }

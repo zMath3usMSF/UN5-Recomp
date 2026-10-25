@@ -56,6 +56,8 @@ std::atomic<uint32_t> g_ps2VBlankPeriodUs{[]
     return ps2ForcedVideoMode() == 3u ? 20000u : 16667u;
 }()};
 
+uint32_t ps2Vif1AsyncApply(PS2Memory &mem); // ps2_memory.cpp
+
 void ps2SetVideoModePal(bool pal)
 {
     if (const uint32_t forced = ps2ForcedVideoMode())
@@ -2052,6 +2054,12 @@ void EeScheduler::processEvent(const EeEvent &event)
         dispatchIrq(false, 3u);
         break;
     case EeEventType::Dmac:
+        // [VIF1 async] a thread do VIF1 terminou uma cadeia: STR/D_STAT e o handler do DMAC do jogo, aqui na thread do EE.
+        // A conclusao pode ja ter sido aplicada por uma leitura do DMAC (sceGsSyncPath le o D1_CHCR); a causa fica na
+        // fila ate aqui, entao despacha sempre.
+        ps2Vif1AsyncApply(m_runtime.memory());
+        for (uint32_t cause : m_runtime.memory().consumeCompletedDmacCauses())
+            dispatchIrq(true, cause);
         break;
     case EeEventType::Alarm:
     {

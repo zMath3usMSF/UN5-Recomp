@@ -3424,6 +3424,9 @@ bool GSCpuBackend::CopyFrameToHostRgba(const GSFrameReg &frame,
     return true;
 }
 
+// Total de quadros com desenho novo que chegaram ao present (lido pelo contador de fps na tela).
+std::atomic<uint64_t> g_gsNewFramesTotal{0};
+
 PresentationFrame GSCpuBackend::Present(const GSPresentationRequest &request)
 {
     Un5GsTimer un5Timer(kUn5TPresent);
@@ -3438,6 +3441,7 @@ PresentationFrame GSCpuBackend::Present(const GSPresentationRequest &request)
         {
             s_lastSerial = serial;
             ++s_newFrames;
+            g_gsNewFramesTotal.fetch_add(1u, std::memory_order_relaxed);
         }
         const auto now = std::chrono::steady_clock::now();
         const double seconds = std::chrono::duration<double>(now - s_start).count();

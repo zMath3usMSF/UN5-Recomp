@@ -8,7 +8,9 @@ Saida:  src/lib/vu/vu1_jit_gen.inc -- uma funcao C++ por imagem, um label por pa
         branches como goto (delay slot inline), JR/JALR por switch, E-bit = delay slot e retorno.
         Instrucoes sem helper rodam pelo interpretador (vu.jitSlowPair). Ver vu1_jit_ops.h.
 
-Uso: python gen_vu1.py <dir_dumps> <saida.inc>
+Uso: python gen_vu1.py <dir_dumps> <saida.inc> [--parts N]
+  --parts N: as funcoes vao para N arquivos vu1_jit_gen_<k>.cpp ao lado do .inc (compilam em paralelo; o
+             .inc fica so com as declaracoes e as tabelas). Sem --parts, apaga os vu1_jit_gen_*.cpp velhos.
 """
 import os
 import re
@@ -751,9 +753,26 @@ def dyn_stall_code(P, pc):
     if ELIDE is not None:
         reads = [k for k in reads if ELIDE.need(k)]
         ELIDE.step(writes)
-    stall = ' '.join('stallTo(J, %s);' % _key_expr(k) for k in reads)
+    if STALL_TREE and len(reads) > 1:
+        stall = 'stallTo(J, %s);' % _max_tree([_key_expr(k) for k in reads])
+    else:
+        stall = ' '.join('stallTo(J, %s);' % _key_expr(k) for k in reads)
     marks = ' '.join('%s = J.cyc + %d;' % (_key_expr(k), lat) for k, lat in writes)
     return stall, marks
+
+
+# Um stallTo com o maximo em arvore das leituras, em vez de um stallTo por leitura (cada um dependia do anterior pelo
+# ciclo). Mesmo resultado: cyc = max(cyc, a, b, ...). VU1_STALL_CHAIN=1 volta a cadeia.
+STALL_TREE = os.environ.get('VU1_STALL_CHAIN') is None
+
+
+def _max_tree(xs):
+    while len(xs) > 1:
+        nxt = ['umax(%s, %s)' % (xs[i], xs[i + 1]) for i in range(0, len(xs) - 1, 2)]
+        if len(xs) % 2:
+            nxt.append(xs[-1])
+        xs = nxt
+    return xs[0]
 
 
 def dyn_usage(P, pc):
@@ -1103,11 +1122,39 @@ def gen_program(P, h):
     return '\n'.join(out), name
 
 
+# Ciclo da VU numa variavel local (cyc) em vez de J.cyc: o MSVC nao prova que as escritas de float em J.st nao mudam
+# J.cyc, entao cada ++J.cyc / stallTo / marcacao ia e voltava pela memoria em cadeia (~26 ns por ciclo da VU na luta
+# do UN5). Os auxiliares que usam o ciclo recebem cyc por referencia (sao __forceinline, fica em registrador) e J.cyc
+# so e gravado nos returns. VU1_JCYC=1 gera como antes.
+CYC_HELPERS = ('resolveQ', 'waitQ', 'issueQ', 'resolveP', 'waitP', 'waitEfu', 'issueP', 'resolveClip', 'issueClip',
+               'resolveMac', 'pushFlagEntry', 'pushMac', 'pushMacProd', 'pushFsset', 'stallTo', 'drainCycles',
+               'opDIV', 'opSQRT', 'opRSQRT', 'opESADD', 'opERSADD', 'opELENG', 'opERLENG', 'opESUM', 'opERSQRT',
+               'opESQRT', 'opERCPR')
+LOCAL_CYC = os.environ.get('VU1_JCYC') is None
+
+
+def localize_cyc(code):
+    if not LOCAL_CYC:
+        return code
+    code = code.replace('J.cyc', 'cyc')
+    code = re.sub(r'\b(%s)\(J\b' % '|'.join(CYC_HELPERS), r'\1(J, cyc', code)
+    code = re.sub(r'\breturn (k\w+);', r'{ J.cyc = cyc; return \1; }', code)
+    head = '    using namespace vu1jit;\n'
+    assert code.count(head) == 1
+    return code.replace(head, head + '    uint64_t cyc = J.cyc;\n', 1)
+
+
 def main():
-    if len(sys.argv) != 3:
+    args = sys.argv[1:]
+    parts = 0
+    if '--parts' in args:
+        i = args.index('--parts')
+        parts = int(args[i + 1])
+        del args[i:i + 2]
+    if len(args) != 2:
         print(__doc__)
         sys.exit(1)
-    src, dst = sys.argv[1], sys.argv[2]
+    src, dst = args
     global PC_MASK, UNIT
     progs = []
     progs0 = []
@@ -1137,19 +1184,59 @@ def main():
         if code is None:
             print('nao compilado %016x: %s' % (h, name))
             continue
-        lst.append((h, name, code))
+        lst.append((h, name, localize_cyc(code)))
         print('compilado %s %016x (%d entradas)' % (UNIT, h, len(entries)))
+    dbg_bail = ('static const int g_vu1DbgBail = [] { const char *e = std::getenv("VU1_BAIL"); '
+                'return e ? (int)std::strtol(e, nullptr, 16) : -1; }();\n')
+    out_dir = os.path.dirname(os.path.abspath(dst))
+    for fn in os.listdir(out_dir):
+        if re.fullmatch(r'vu1_jit_gen_\d+\.cpp', fn) and (parts == 0 or int(fn[12:-4]) >= parts):
+            os.remove(os.path.join(out_dir, fn))
+    if parts:
+        # divide pelo tamanho do codigo (o maior programa primeiro no arquivo mais vazio)
+        bins = [[] for _ in range(parts)]
+        sizes = [0] * parts
+        for item in sorted(progs + progs0, key=lambda it: -len(it[2])):
+            k = sizes.index(min(sizes))
+            bins[k].append(item)
+            sizes[k] += len(item[2])
+        for k in range(parts):
+            path = os.path.join(out_dir, 'vu1_jit_gen_%d.cpp' % k)
+            text = ['// GERADO por tools/gen_vu1.py -- nao editar. Parte %d de %d dos microprogramas compilados da VU.\n'
+                    % (k, parts),
+                    '#include "runtime/ps2_vu1.h"\n#include <cstdint>\n#include <cstdlib>\n#include <cstring>\n'
+                    '#include <xmmintrin.h>\n\n#include "vu1_jit_ops.h"\n\n',
+                    'namespace vu1jitgen\n{\n']
+            if _DBG_BAIL:
+                text.append(dbg_bail)
+            for h, name, code in sorted(bins[k], key=lambda it: it[1]):
+                assert code.startswith('static int ')
+                text.append(code[len('static '):] + '\n\n')
+            text.append('} // namespace vu1jitgen\n')
+            body = ''.join(text)
+            old = open(path, encoding='utf-8').read() if os.path.exists(path) else None
+            if old != body:  # so reescreve o que mudou (o resto nao recompila)
+                with open(path, 'w', newline='\n') as f:
+                    f.write(body)
     with open(dst, 'w', newline='\n') as f:
         f.write('// GERADO por tools/gen_vu1.py -- nao editar. %d programa(s) da VU1, %d da VU0.\n' % (len(progs), len(progs0)))
-        if _DBG_BAIL:
-            f.write('static const int g_vu1DbgBail = [] { const char *e = std::getenv("VU1_BAIL"); '
-                    'return e ? (int)std::strtol(e, nullptr, 16) : -1; }();\n')
-        for h, name, code in progs + progs0:
-            f.write(code + '\n\n')
+        if parts:
+            # incluido dentro do namespace anonimo do ps2_vu1_jit.cpp: as funcoes ficam nos vu1_jit_gen_<k>.cpp
+            f.write('} // namespace\nnamespace vu1jitgen\n{\n')
+            for h, name, code in progs + progs0:
+                f.write('int %s(VU1JitCtx &J, uint32_t pc);\n' % name)
+            f.write('} // namespace vu1jitgen\nnamespace\n{\n')
+            prefix = 'vu1jitgen::'
+        else:
+            if _DBG_BAIL:
+                f.write(dbg_bail)
+            for h, name, code in progs + progs0:
+                f.write(code + '\n\n')
+            prefix = ''
         for table, lst in (('kVu1JitPrograms', progs), ('kVu0JitPrograms', progs0)):
             f.write('static const VU1JitProgram %s[] = {\n' % table)
             for h, name, code in lst:
-                f.write('    {0x%016XULL, &%s},\n' % (h, name))
+                f.write('    {0x%016XULL, &%s%s},\n' % (h, prefix, name))
             f.write('    {0, nullptr}};\n')
     print('%d programa(s) da VU1 e %d da VU0 em %s' % (len(progs), len(progs0), dst))
 

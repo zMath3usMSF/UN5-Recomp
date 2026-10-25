@@ -17,6 +17,9 @@ namespace
     // Um bloco vai para a thread do GS quando junta isto de comandos (ou de bytes de upload), ou
     // antes, se ela estiver parada esperando trabalho.
     constexpr size_t kPublishCmds = 256;
+    // Com a thread parada, publica a partir disto (antes era a cada comando: uma notificacao e um despertar da
+    // thread da GS por primitiva quando ela dava conta). Flush/Sync/Present publicam o resto.
+    constexpr size_t kPublishCmdsIdle = 32;
     constexpr size_t kPublishBytes = 1u << 20;
     // Quantos blocos podem esperar na fila antes de quem chama parar (limita a memoria e o atraso). Com 16 (~4 mil
     // comandos, 20% de um quadro da luta do UN5) cada espera da GPU na thread da GS (descida de alvo) parava o EE.
@@ -99,8 +102,9 @@ GSThreadedBackend::Block &GSThreadedBackend::pendingUnlocked()
 void GSThreadedBackend::pushUnlocked(Op op, uint32_t index, uint32_t size, GSSyncReason reason)
 {
     m_pending->cmds.push_back(Cmd{op, reason, index, size});
-    if (m_pending->cmds.size() >= kPublishCmds || m_pending->bytes.size() >= kPublishBytes ||
-        m_workerIdle.load(std::memory_order_relaxed))
+    const size_t cmds = m_pending->cmds.size();
+    if (cmds >= kPublishCmds || m_pending->bytes.size() >= kPublishBytes ||
+        (cmds >= kPublishCmdsIdle && m_workerIdle.load(std::memory_order_relaxed)))
     {
         publishPendingUnlocked();
     }

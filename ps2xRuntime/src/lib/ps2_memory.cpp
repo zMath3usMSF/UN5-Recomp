@@ -11,6 +11,194 @@
 #include <algorithm>
 #include <string>
 #include <vector>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <thread>
+#if defined(_WIN32)
+extern "C" __declspec(dllimport) void *__stdcall GetCurrentThread();
+extern "C" __declspec(dllimport) long __stdcall SetThreadDescription(void *thread, const wchar_t *description);
+#endif
+
+// [VIF1 assincrono] PS2_VIF1_ASYNC=1: a cadeia de DMA do VIF1 (UNPACK, microprogramas da VU1, XGKICK e o GIF que
+// eles geram) roda numa thread propria enquanto o EE segue com o jogo. Na luta do UN5 o jogo manda UMA cadeia por
+// quadro (~6700 tags) e processa-la levava ~30 ms dentro do kick, com o EE parado.
+// - A cadeia ja e copiada no kick (o walker monta o chainData), entao o EE pode mexer na RAM depois.
+// - O canal fica ocupado (CHCR.STR=1, sem bit no D_STAT) ate a thread terminar; a conclusao e aplicada na thread do
+//   EE (evento Dmac do escalonador, ou numa leitura dos registradores do DMAC) e ai roda o handler do jogo.
+// - O EE espera a thread (fence) antes de tocar no que ela usa: registradores do GIF/VIF1 e FIFOs, memoria da VU1,
+//   registradores privilegiados da GS, chamadas ao frontend da GS e kicks de GIF/VIF0.
+// Desligado com o trace da GS (nao e thread-safe).
+namespace vif1async
+{
+    struct State
+    {
+        std::mutex m;
+        std::condition_variable work;
+        std::condition_variable idle;
+        std::deque<std::vector<uint8_t>> queue;
+        std::vector<std::vector<uint8_t>> freeBufs; // buffers usados, voltam para o pool do EE
+        uint32_t inFlight = 0;                       // na fila + rodando (sob m)
+        bool started = false;
+        PS2Memory *mem = nullptr;
+    };
+    State &state()
+    {
+        static State *s = new State(); // nunca destruido: a thread e destacada
+        return *s;
+    }
+    std::atomic<uint32_t> g_inFlight{0};
+    std::atomic<uint32_t> g_completed{0}; // cadeias terminadas que o EE ainda nao aplicou
+    std::atomic<uint64_t> g_fenceNs{0};
+    std::atomic<uint64_t> g_fenceCount{0};
+    std::atomic<uint64_t> g_workNs{0};
+    thread_local bool t_onWorker = false;
+    void (*g_notify)() = nullptr;
+
+    void workerLoop(State &s)
+    {
+        t_onWorker = true;
+#if defined(_WIN32)
+        SetThreadDescription(GetCurrentThread(), L"Vif1Thread");
+#endif
+        for (;;)
+        {
+            std::vector<uint8_t> job;
+            {
+                std::unique_lock<std::mutex> lock(s.m);
+                s.work.wait(lock, [&] { return !s.queue.empty(); });
+                job = std::move(s.queue.front());
+                s.queue.pop_front();
+            }
+            const auto t0 = std::chrono::steady_clock::now();
+            s.mem->processVIF1Data(job.data(), static_cast<uint32_t>(job.size()));
+            if (s.mem->m_gifArbiter)
+                s.mem->m_gifArbiter->drain();
+            g_workNs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                         std::chrono::steady_clock::now() - t0).count()),
+                               std::memory_order_relaxed);
+            {
+                std::lock_guard<std::mutex> lock(s.m);
+                job.clear();
+                if (s.freeBufs.size() < 8u)
+                    s.freeBufs.push_back(std::move(job));
+                --s.inFlight;
+                g_inFlight.store(s.inFlight, std::memory_order_release);
+                g_completed.fetch_add(1u, std::memory_order_acq_rel);
+                if (s.inFlight == 0u)
+                    s.idle.notify_all();
+            }
+            if (g_notify)
+                g_notify();
+        }
+    }
+}
+
+bool ps2Vif1AsyncEnabled()
+{
+    static const bool s_on = []
+    {
+        const char *e = std::getenv("PS2_VIF1_ASYNC");
+        const bool on = e && e[0] == '1' && !GsTrace::on();
+        std::fprintf(stderr, "[VIF1 async] %s\n", on ? "ligado: cadeia do VIF1 (VU1 + GIF) numa thread propria"
+                                                    : "desligado (PS2_VIF1_ASYNC=1 liga; o trace da GS desliga)");
+        return on;
+    }();
+    return s_on;
+}
+
+bool ps2Vif1AsyncOnWorker()
+{
+    return vif1async::t_onWorker;
+}
+
+void ps2Vif1AsyncSetNotify(void (*fn)())
+{
+    vif1async::g_notify = fn;
+}
+
+// O EE espera a thread do VIF1 esvaziar. Nao faz nada na propria thread nem com ela parada.
+void ps2Vif1AsyncFence()
+{
+    using namespace vif1async;
+    if (t_onWorker || g_inFlight.load(std::memory_order_acquire) == 0u)
+        return;
+    State &s = state();
+    const auto t0 = std::chrono::steady_clock::now();
+    {
+        std::unique_lock<std::mutex> lock(s.m);
+        s.idle.wait(lock, [&] { return s.inFlight == 0u; });
+    }
+    g_fenceNs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                  std::chrono::steady_clock::now() - t0).count()),
+                        std::memory_order_relaxed);
+    g_fenceCount.fetch_add(1u, std::memory_order_relaxed);
+}
+
+// Na thread do EE: aplica as conclusoes das cadeias que a thread terminou (CHCR.STR=0, bit 1 do D_STAT, causa do
+// DMAC na fila para o handler do jogo). Devolve quantas aplicou.
+uint32_t ps2Vif1AsyncApply(PS2Memory &mem)
+{
+    using namespace vif1async;
+    if (t_onWorker || g_completed.load(std::memory_order_acquire) == 0u)
+        return 0u;
+    const uint32_t n = g_completed.exchange(0u, std::memory_order_acq_rel);
+    for (uint32_t i = 0; i < n; ++i)
+    {
+        mem.m_ioRegisters[0x10009020u] = 0u; // QWC
+        mem.completeDmacChannel(0x10009000u, 1u);
+    }
+    if (n && g_inFlight.load(std::memory_order_acquire) != 0u)
+        mem.m_ioRegisters[0x10009000u] |= 0x100u; // outra cadeia ainda rodando
+    // estatistica a cada ~5 s
+    static auto s_last = std::chrono::steady_clock::now();
+    static uint64_t s_chains = 0;
+    s_chains += n;
+    const auto now = std::chrono::steady_clock::now();
+    const double secs = std::chrono::duration<double>(now - s_last).count();
+    if (secs >= 5.0)
+    {
+        std::fprintf(stderr, "[VIF1 async] %.1f cadeias/s, thread %.0f ms/s, EE esperando %.0f ms/s (%llu esperas)\n",
+                     s_chains / secs, g_workNs.exchange(0u) / 1e6 / secs, g_fenceNs.exchange(0u) / 1e6 / secs,
+                     static_cast<unsigned long long>(g_fenceCount.exchange(0u)));
+        s_chains = 0;
+        s_last = now;
+    }
+    return n;
+}
+
+namespace vif1async
+{
+    // Na thread do EE: manda uma cadeia para a thread (e devolve ao pool do EE os buffers que ja voltaram).
+    template <class Pool>
+    void enqueue(PS2Memory *mem, std::vector<uint8_t> &&job, Pool &&returnToPool)
+    {
+        State &s = state();
+        std::vector<std::vector<uint8_t>> back;
+        {
+            std::lock_guard<std::mutex> lock(s.m);
+            if (!s.started)
+            {
+                s.started = true;
+                s.mem = mem;
+                std::thread([&s] { workerLoop(s); }).detach();
+            }
+            back.swap(s.freeBufs);
+            ++s.inFlight;
+            g_inFlight.store(s.inFlight, std::memory_order_release);
+            s.queue.push_back(std::move(job));
+        }
+        s.work.notify_one();
+        for (auto &b : back)
+            returnToPool(std::move(b));
+    }
+}
+
+// Pacote GIF processado direto, sem copiar para a fila do arbitro, quando a fila esta vazia e o pacote seria drenado
+// sozinho logo em seguida (o caso do XGKICK: ~1700 pacotes e ~5 MB por quadro na luta do UN5). ps2_runtime.cpp
+// aponta para o GS do runtime; o arbitro tem o mesmo processPacketFn.
+GS *g_ps2DirectGifGs = nullptr;
+extern int g_un5CurGifPath; // gs_frontend.cpp
 
 namespace
 {
@@ -26,6 +214,12 @@ namespace
         t_chainBufPool.pop_back();
         v.clear();
         return v;
+    }
+
+    void returnChainBuffer(std::vector<uint8_t> &&v)
+    {
+        if (v.capacity() != 0u && t_chainBufPool.size() < 8u)
+            t_chainBufPool.push_back(std::move(v));
     }
 
     // Devolve os buffers das transferencias ja processadas e esvazia a lista.
@@ -559,6 +753,8 @@ uint8_t *PS2Memory::mapVuMemory(uint32_t physAddr, uint32_t size, uint32_t &offs
 
 const uint8_t *PS2Memory::mapVuMemory(uint32_t physAddr, uint32_t size, uint32_t &offset, uint32_t &limit) const
 {
+    if (physAddr >= 0x11008000u && physAddr < 0x11010000u)
+        ps2Vif1AsyncFence();
     auto mapRange = [&](uint32_t base, uint32_t rangeSize, const uint8_t *ptr) -> const uint8_t *
     {
         if (!ptr || physAddr < base)
@@ -769,6 +965,7 @@ uint32_t PS2Memory::read32(uint32_t address)
 
     if (isGsPrivReg(address))
     {
+        ps2Vif1AsyncFence();
         uint32_t off = address & 7;
         const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
         if (regOff == kGsCsrRegOffset)
@@ -817,6 +1014,7 @@ uint64_t PS2Memory::read64(uint32_t address)
 
     if (isGsPrivReg(address))
     {
+        ps2Vif1AsyncFence();
         const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
         if (regOff == kGsCsrRegOffset)
         {
@@ -978,6 +1176,7 @@ void PS2Memory::write32(uint32_t address, uint32_t value)
 
     if (isGsPrivReg(address))
     {
+        ps2Vif1AsyncFence();
         uint32_t off = address & 7;
         const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
         if (regOff == kGsCsrRegOffset)
@@ -1038,6 +1237,7 @@ void PS2Memory::write64(uint32_t address, uint64_t value)
 
     if (isGsPrivReg(address))
     {
+        ps2Vif1AsyncFence();
         const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
         if (regOff == kGsCsrRegOffset)
         {
@@ -1104,6 +1304,7 @@ void PS2Memory::write128(uint32_t address, __m128i value)
     }
     if (!scratch && physAddr == 0x10005000u) // VIF1_FIFO
     {
+        ps2Vif1AsyncFence();
         alignas(16) uint8_t fifoData[16];
         _mm_storeu_si128(reinterpret_cast<__m128i *>(fifoData), value);
         processVIF1Data(fifoData, sizeof(fifoData));
@@ -1149,6 +1350,14 @@ void PS2Memory::write128(uint32_t address, __m128i value)
 
 bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
 {
+    if (vif1async::g_inFlight.load(std::memory_order_relaxed) != 0u || vif1async::g_completed.load(std::memory_order_relaxed) != 0u)
+    {
+        if ((address >= 0x10003000u && address < 0x10003800u) || (address >= 0x10003C00u && address < 0x10004000u) ||
+            (address >= 0x10005000u && address < 0x10007000u))
+            ps2Vif1AsyncFence();
+        if (address >= 0x10008000u && address < 0x1000F000u)
+            ps2Vif1AsyncApply(*this);
+    }
     size_t timerIndex = 0u;
     uint32_t timerOffset = 0u;
     if (decodeEeTimerRegister(address, timerIndex, timerOffset))
@@ -1725,6 +1934,10 @@ void PS2Memory::completeDmacChannel(uint32_t channelBase, uint32_t cause)
 
 void PS2Memory::processPendingTransfers()
 {
+    const bool vif1Async = ps2Vif1AsyncEnabled() && !vif1async::t_onWorker;
+    if (vif1Async && (!m_pendingGifTransfers.empty() || !m_pendingVif0Transfers.empty()))
+        ps2Vif1AsyncFence();
+    bool vif1Queued = false;
     const bool hadGif = !m_pendingGifTransfers.empty();
     uint32_t observedGifQwc = 0u;
     for (const auto &transfer : m_pendingGifTransfers)
@@ -1864,7 +2077,54 @@ void PS2Memory::processPendingTransfers()
     }
     recycleChainBuffers(m_pendingVif0Transfers);
 
-    const bool hadVif1 = !m_pendingVif1Transfers.empty();
+    bool hadVif1 = !m_pendingVif1Transfers.empty();
+    if (vif1Async && hadVif1)
+    {
+        // O que o GIF/VIF0 deste kick deixou no arbitro sai agora: depois disso a thread do VIF1 usa o arbitro.
+        if (m_gifArbiter)
+            m_gifArbiter->drain();
+        uint32_t queued = 0u;
+        for (auto &p : m_pendingVif1Transfers)
+        {
+            std::vector<uint8_t> job;
+            if (!p.chainData.empty())
+                job.swap(p.chainData);
+            else if (p.qwc > 0)
+            {
+                // modo normal: copia agora, o EE pode reescrever a RAM depois do kick
+                job = takeChainBuffer();
+                uint32_t srcPhys = 0;
+                try
+                {
+                    srcPhys = translateAddress(p.srcAddr);
+                }
+                catch (const std::exception &)
+                {
+                    continue;
+                }
+                const uint8_t *base = p.fromScratchpad ? m_scratchpad : m_rdram;
+                const uint32_t limit = p.fromScratchpad ? PS2_SCRATCHPAD_SIZE : PS2_RAM_SIZE;
+                uint64_t bytesLeft = static_cast<uint64_t>(p.qwc) * 16ull;
+                while (bytesLeft > 0u)
+                {
+                    if (srcPhys >= limit)
+                        srcPhys = 0;
+                    const uint32_t chunk = static_cast<uint32_t>(std::min<uint64_t>(bytesLeft, limit - srcPhys));
+                    job.insert(job.end(), base + srcPhys, base + srcPhys + chunk);
+                    bytesLeft -= chunk;
+                    srcPhys += chunk;
+                }
+            }
+            if (job.empty())
+                continue;
+            vif1async::enqueue(this, std::move(job), [](std::vector<uint8_t> &&b) { returnChainBuffer(std::move(b)); });
+            ++queued;
+        }
+        // Com cadeia na thread, a conclusao (STR, D_STAT, handler) vem do ps2Vif1AsyncApply quando ela terminar.
+        vif1Queued = queued != 0u;
+        hadVif1 = !vif1Queued;
+    }
+    else
     for (auto &p : m_pendingVif1Transfers)
     {
         if (!p.chainData.empty())
@@ -1922,7 +2182,7 @@ void PS2Memory::processPendingTransfers()
     }
     recycleChainBuffers(m_pendingVif1Transfers);
 
-    if (m_gifArbiter)
+    if (m_gifArbiter && !vif1Queued)
         m_gifArbiter->drain();
 
     static constexpr uint32_t GIF_CHANNEL = 0x1000A000;
@@ -2010,6 +2270,8 @@ void PS2Memory::submitGifPacket(GifPathId pathId, const uint8_t *data, uint32_t 
 {
     if (!data || sizeBytes < 16)
         return;
+    if (!vif1async::t_onWorker)
+        ps2Vif1AsyncFence(); // o arbitro e o GS sao da thread do VIF1 enquanto ela roda
 
     // [UN5 diag] De onde vem cada pacote GIF (PATH1=VU1 XGKICK, PATH2=VIF1 DIRECT, PATH3=DMA GIF).
     {
@@ -2076,6 +2338,14 @@ void PS2Memory::submitGifPacket(GifPathId pathId, const uint8_t *data, uint32_t 
             return;
         }
         flushMaskedPath3Packets(false);
+    }
+
+    if (m_gifArbiter && drainImmediately && g_ps2DirectGifGs && m_gifArbiter->empty() && !GsTrace::on())
+    {
+        g_un5CurGifPath = static_cast<int>(pathId);
+        g_ps2DirectGifGs->processGIFPacket(data, sizeBytes);
+        g_un5CurGifPath = -1;
+        return;
     }
 
     if (m_gifArbiter)
@@ -2400,6 +2670,14 @@ int PS2Memory::pollDmaRegisters()
 
 uint32_t PS2Memory::readIORegister(uint32_t address)
 {
+    if (vif1async::g_inFlight.load(std::memory_order_relaxed) != 0u || vif1async::g_completed.load(std::memory_order_relaxed) != 0u)
+    {
+        if ((address >= 0x10003000u && address < 0x10003800u) || (address >= 0x10003C00u && address < 0x10004000u) ||
+            (address >= 0x10005000u && address < 0x10007000u))
+            ps2Vif1AsyncFence();
+        if (address >= 0x10008000u && address < 0x1000F000u)
+            ps2Vif1AsyncApply(*this);
+    }
     size_t timerIndex = 0u;
     uint32_t timerOffset = 0u;
     if (decodeEeTimerRegister(address, timerIndex, timerOffset))

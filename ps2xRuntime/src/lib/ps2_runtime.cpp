@@ -501,6 +501,12 @@ static void ShutdownParallelGs(PS2Runtime *rt)
 }
 #endif
 
+// [VIF1 async] ps2_memory.cpp
+bool ps2Vif1AsyncOnWorker();
+void ps2Vif1AsyncFence();
+void ps2Vif1AsyncSetNotify(void (*fn)());
+static PS2Runtime *s_vif1NotifyRuntime = nullptr;
+
 static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
 {
     static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
@@ -554,9 +560,35 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
     }
 
     {
-        // imagem da tela junto da captura do trace da GS (F11)
+        // imagem da tela junto da captura do trace da GS (F11), ou nos segundos de PS2_SHOT_SECS=a,b,c (shot_<s>.png
+        // no diretorio atual, sem precisar do trace)
         std::string shotPath;
-        if (GsTrace::takeShot(shotPath) && width && height && s_scratch.size() >= size_t(width) * height * 4u)
+        static const std::vector<double> s_shotSecs = []
+        {
+            std::vector<double> v;
+            for (const char *p = std::getenv("PS2_SHOT_SECS"); p && *p;)
+            {
+                char *end = nullptr;
+                const double t = std::strtod(p, &end);
+                if (end == p)
+                    break;
+                v.push_back(t);
+                p = (*end == ',') ? end + 1 : end;
+            }
+            return v;
+        }();
+        static const auto s_shotStart = std::chrono::steady_clock::now();
+        static size_t s_nextShot = 0u;
+        bool shot = GsTrace::takeShot(shotPath);
+        if (!shot && s_nextShot < s_shotSecs.size() &&
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - s_shotStart).count() >= s_shotSecs[s_nextShot])
+        {
+            char name[64];
+            std::snprintf(name, sizeof(name), "shot_%05.1f.png", s_shotSecs[s_nextShot++]);
+            shotPath = name;
+            shot = true;
+        }
+        if (shot && width && height && s_scratch.size() >= size_t(width) * height * 4u)
         {
             std::vector<uint8_t> rgba(s_scratch.begin(), s_scratch.begin() + size_t(width) * height * 4u);
             for (size_t i = 3; i < rgba.size(); i += 4)
@@ -616,6 +648,66 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
     outWidth = width;
     outHeight = height;
     s_hasUploadedFrame = true;
+}
+
+// [fps na tela] Contador no canto da janela. F3 liga/desliga; PS2_FPS_OVERLAY=0 comeca desligado.
+//   FPS = quadros do jogo por segundo: o override do jogo chama ps2NoteGameFrame() no flip (UN5); sem isso,
+//         quadros com desenho novo que chegaram ao present (o mesmo numero do [GS fps]).
+//   VPS = vsyncs emulados por segundo, e a velocidade em relacao ao modo de video (50/60 Hz).
+std::atomic<uint64_t> g_ps2GameFrames{0};
+void ps2NoteGameFrame()
+{
+    g_ps2GameFrames.fetch_add(1u, std::memory_order_relaxed);
+}
+extern std::atomic<uint64_t> g_gsNewFramesTotal; // gs_cpu_backend.cpp
+extern std::atomic<uint32_t> g_ps2VBlankPeriodUs; // EeScheduler.cpp
+
+static void DrawPerfOverlay(PS2Runtime *rt)
+{
+    static bool s_on = []
+    {
+        const char *e = std::getenv("PS2_FPS_OVERLAY");
+        return !(e && e[0] == '0');
+    }();
+    if (IsKeyPressed(KEY_F3))
+        s_on = !s_on;
+
+    using clock = std::chrono::steady_clock;
+    static clock::time_point s_start = clock::now();
+    static uint64_t s_game0 = g_ps2GameFrames.load(std::memory_order_relaxed);
+    static uint64_t s_gs0 = g_gsNewFramesTotal.load(std::memory_order_relaxed);
+    static uint64_t s_vsync0 = rt->eeScheduler().currentVSyncTick();
+    static uint32_t s_host = 0u;
+    static char s_text[2][96] = {"FPS --", ""};
+    ++s_host;
+    const auto now = clock::now();
+    const double secs = std::chrono::duration<double>(now - s_start).count();
+    if (secs >= 0.5)
+    {
+        const uint64_t game = g_ps2GameFrames.load(std::memory_order_relaxed);
+        const uint64_t gs = g_gsNewFramesTotal.load(std::memory_order_relaxed);
+        const uint64_t vsync = rt->eeScheduler().currentVSyncTick();
+        const bool gameCounts = game != s_game0;
+        const double fps = static_cast<double>(gameCounts ? game - s_game0 : gs - s_gs0) / secs;
+        const double vps = static_cast<double>(vsync - s_vsync0) / secs;
+        const double hz = 1.0e6 / std::max<uint32_t>(1u, g_ps2VBlankPeriodUs.load(std::memory_order_relaxed));
+        std::snprintf(s_text[0], sizeof(s_text[0]), "FPS %.1f", fps);
+        std::snprintf(s_text[1], sizeof(s_text[1]), "VPS %.0f/%.0f (%.0f%%)  janela %.0f", vps, hz, vps * 100.0 / hz,
+                      s_host / secs);
+        s_start = now;
+        s_game0 = game;
+        s_gs0 = gs;
+        s_vsync0 = vsync;
+        s_host = 0u;
+    }
+    if (!s_on)
+        return;
+    const int big = std::max(16, GetScreenHeight() / 30);
+    const int small = std::max(12, big * 2 / 3);
+    const int w = std::max(MeasureText(s_text[0], big), MeasureText(s_text[1], small)) + 16;
+    DrawRectangle(6, 6, w, big + small + 16, Color{0, 0, 0, 150});
+    DrawText(s_text[0], 14, 10, big, Color{120, 255, 120, 255});
+    DrawText(s_text[1], 14, 14 + big, small, Color{230, 230, 230, 255});
 }
 
 PS2Runtime::PS2Runtime()
@@ -813,10 +905,21 @@ bool PS2Runtime::syncCoreSubsystems()
     m_gs.init(gsVram, static_cast<uint32_t>(PS2_GS_VRAM_SIZE), &m_memory.gs());
     m_gifArbiter.setProcessPacketFn([this](const uint8_t *data, uint32_t size)
                                     { m_gs.processGIFPacket(data, size); });
+    extern GS *g_ps2DirectGifGs; // ps2_memory.cpp: o mesmo processamento, sem a copia da fila do arbitro
+    g_ps2DirectGifGs = &m_gs;
+    // [VIF1 async] a thread do VIF1 avisa o escalonador do EE quando termina uma cadeia (evento Dmac)
+    s_vif1NotifyRuntime = this;
+    ps2Vif1AsyncSetNotify([]
+                          {
+                              if (s_vif1NotifyRuntime)
+                                  s_vif1NotifyRuntime->postEeEvent(EeEvent{EeEventType::Dmac, 1u, 0u}); });
     m_memory.setGifArbiter(&m_gifArbiter);
     m_memory.setVu1MscalCallback([this](uint32_t startPC, uint32_t top, uint32_t itop)
                                  {
-                                     R5900Context *cpuContext = m_eeScheduler ? m_eeScheduler->currentContext() : nullptr;
+                                     // [VIF1 async] na thread do VIF1 o contexto do EE e de outra thread: usa um so dela
+                                     static R5900Context s_vif1ThreadContext{};
+                                     R5900Context *cpuContext = ps2Vif1AsyncOnWorker() ? &s_vif1ThreadContext
+                                                                : (m_eeScheduler ? m_eeScheduler->currentContext() : nullptr);
                                      if (!cpuContext)
                                      {
                                          cpuContext = &m_cpuContext;
@@ -834,7 +937,10 @@ bool PS2Runtime::syncCoreSubsystems()
                                          (m_vu1.state().stoppedByT ? 0x0400u : 0u); });
     m_memory.setVu1MscntCallback([this](uint32_t top, uint32_t itop)
                                  {
-                                     R5900Context *cpuContext = m_eeScheduler ? m_eeScheduler->currentContext() : nullptr;
+                                     // [VIF1 async] na thread do VIF1 o contexto do EE e de outra thread: usa um so dela
+                                     static R5900Context s_vif1ThreadContext{};
+                                     R5900Context *cpuContext = ps2Vif1AsyncOnWorker() ? &s_vif1ThreadContext
+                                                                : (m_eeScheduler ? m_eeScheduler->currentContext() : nullptr);
                                      if (!cpuContext)
                                      {
                                          cpuContext = &m_cpuContext;
@@ -2776,6 +2882,7 @@ void PS2Runtime::run()
             dstHeight};
         if (presentationTexture.id)
             DrawTexturePro(presentationTexture, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+        DrawPerfOverlay(this);
         if (m_debugUiInitialized && m_debugUiDrawCallback)
         {
             m_debugUiDrawCallback(*this, m_debugUiUserData);
@@ -2795,6 +2902,7 @@ void PS2Runtime::run()
     {
         gameThread.join();
     }
+    ps2Vif1AsyncFence(); // a thread do VIF1 termina a cadeia antes da GS ser desmontada
 
     if (m_debugUiInitialized && m_debugUiShutdownCallback)
     {

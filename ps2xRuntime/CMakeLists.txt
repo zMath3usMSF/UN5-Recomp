@@ -414,6 +414,12 @@ if(PS2X_GS_PARALLEL)
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/ParallelGS.cmake")
 endif()
 
+# Microprogramas da VU compilados (tools/gen_vu1.py --parts N): um .cpp por parte, compilam em paralelo.
+file(GLOB PS2X_VU1_JIT_PARTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/lib/vu/vu1_jit_gen_*.cpp")
+if(PS2X_VU1_JIT_PARTS)
+    target_sources(ps2_runtime PRIVATE ${PS2X_VU1_JIT_PARTS})
+endif()
+
 if(PS2X_ENABLE_RUNTIME_LOGS)
     target_compile_definitions(ps2_runtime PUBLIC
         PS2_RUNTIME_LOGS=1
@@ -600,6 +606,9 @@ endif()
 # Work around WinAPI vs raylib symbol clash for CloseWindow on x64
 if(MSVC)
     target_link_options(ps2EntryRunner PRIVATE "/FORCE:MULTIPLE")
+    # 16 MB de pilha reservada por thread (padrao 1 MB): cada microprograma compilado da VU1 (vu1_jit_gen_*.cpp)
+    # tem frame de ate ~900 KB, e a thread do jogo ainda tem a pilha do codigo recompilado do EE por cima.
+    target_link_options(ps2EntryRunner PRIVATE "/STACK:16777216")
 endif()
 
 # Vita: Work around for GCC 10's LTO plugin

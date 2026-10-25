@@ -19,6 +19,8 @@
 
 extern std::atomic<uint32_t> g_ps2VBlankPeriodUs; // EeScheduler.cpp
 
+extern std::atomic<uint64_t> g_gsNewFramesTotal; // gs_cpu_backend.cpp (contador de fps na tela)
+
 namespace
 {
     constexpr size_t VramSize = 4 * 1024 * 1024;
@@ -481,6 +483,7 @@ namespace
                 {
                     s_lastSerial = workSerial;
                     ++s_newFrames;
+                    g_gsNewFramesTotal.fetch_add(1u, std::memory_order_relaxed);
                 }
                 const auto now = std::chrono::steady_clock::now();
                 const double seconds = std::chrono::duration<double>(now - s_start).count();

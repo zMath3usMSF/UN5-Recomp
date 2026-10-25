@@ -5,6 +5,13 @@
 
 extern int g_un5CurGifPath; // [UN5 diag] definido em gs_frontend.cpp
 
+namespace
+{
+    // Buffers dos pacotes reaproveitados entre submit e drain: na luta do UN5 o XGKICK manda ~1200 pacotes
+    // por quadro e cada um alocava e liberava um vector.
+    thread_local std::vector<std::vector<uint8_t>> t_packetPool;
+}
+
 GifArbiter::GifArbiter(ProcessPacketFn processFn)
     : m_processFn(std::move(processFn))
 {
@@ -31,8 +38,12 @@ void GifArbiter::submit(GifPathId pathId, const uint8_t *data, uint32_t sizeByte
     pkt.path2DirectHl = (pathId == GifPathId::Path2) && path2DirectHl;
     pkt.path3Image = (pathId == GifPathId::Path3) && isImagePacket(data, sizeBytes);
     pkt.seq = static_cast<uint32_t>(m_queue.size());
-    pkt.data.resize(sizeBytes);
-    std::memcpy(pkt.data.data(), data, sizeBytes);
+    if (!t_packetPool.empty())
+    {
+        pkt.data = std::move(t_packetPool.back());
+        t_packetPool.pop_back();
+    }
+    pkt.data.assign(data, data + sizeBytes);
     m_queue.push_back(std::move(pkt));
 }
 
@@ -71,6 +82,14 @@ void GifArbiter::drain()
             g_un5CurGifPath = static_cast<int>(pkt.pathId);
             m_processFn(pkt.data.data(), static_cast<uint32_t>(pkt.data.size()));
             g_un5CurGifPath = -1;
+        }
+    }
+    for (auto &pkt : m_queue)
+    {
+        if (t_packetPool.size() < 64u && pkt.data.capacity() <= (1u << 20))
+        {
+            pkt.data.clear();
+            t_packetPool.push_back(std::move(pkt.data));
         }
     }
     m_queue.clear();

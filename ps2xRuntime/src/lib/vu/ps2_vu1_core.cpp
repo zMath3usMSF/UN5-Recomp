@@ -16,6 +16,39 @@
 #include <filesystem>
 #include <limits>
 #include <ps2_log.h>
+#include <atomic>
+#include <intrin.h>
+#include <mutex>
+
+namespace
+{
+    // [vu1 perf] custo do microcodigo compilado por ciclo da VU1 (independe da cena: compara builds do JIT).
+    // O tempo do GIF que o XGKICK processa dentro da execucao e descontado.
+    std::atomic<uint64_t> g_vu1PerfTicks{0}, g_vu1PerfCycles{0}, g_vu1PerfXgTicks{0}, g_vu1PerfRuns{0};
+    void vu1PerfReport()
+    {
+        static std::mutex s_mutex;
+        static auto s_t0 = std::chrono::steady_clock::now();
+        static uint64_t s_tsc0 = __rdtsc();
+        std::lock_guard<std::mutex> lock(s_mutex);
+        const auto now = std::chrono::steady_clock::now();
+        const double secs = std::chrono::duration<double>(now - s_t0).count();
+        if (secs < 5.0)
+            return;
+        const uint64_t tsc = __rdtsc();
+        const double ticksPerNs = static_cast<double>(tsc - s_tsc0) / (secs * 1e9);
+        const double ticks = static_cast<double>(g_vu1PerfTicks.exchange(0u));
+        const double xg = static_cast<double>(g_vu1PerfXgTicks.exchange(0u));
+        const double cycles = static_cast<double>(g_vu1PerfCycles.exchange(0u));
+        const double runs = static_cast<double>(g_vu1PerfRuns.exchange(0u));
+        if (cycles > 0.0 && ticksPerNs > 0.0)
+            std::fprintf(stderr, "[vu1 perf] microcodigo %.2f ns/ciclo VU (%.1f Mciclos/s, %.0f exec/s), microcodigo %.0f ms/s, GIF do xgkick %.0f ms/s\n",
+                         (ticks - xg) / ticksPerNs / cycles, cycles / secs / 1e6, runs / secs, (ticks - xg) / ticksPerNs / 1e6 / secs,
+                         xg / ticksPerNs / 1e6 / secs);
+        s_t0 = now;
+        s_tsc0 = tsc;
+    }
+}
 
 // [UN5 vu1] diagnostico: como cada programa do VU1 termina e quantos XGKICK saem.
 namespace
@@ -945,10 +978,13 @@ void VU1Interpreter::finishXgkick()
 
     if (m_unit == Unit::VU1)
         ++g_un5Vu1.xgFinish;
+    const uint64_t xgT0 = __rdtsc();
     if (m_activeMemory)
         m_activeMemory->submitGifPacket(GifPathId::Path1, m_xgkick.packet.data(), m_xgkick.totalBytes);
     else if (m_activeGs)
         m_activeGs->processGIFPacket(m_xgkick.packet.data(), m_xgkick.totalBytes);
+    if (m_unit == Unit::VU1)
+        g_vu1PerfXgTicks.fetch_add(__rdtsc() - xgT0, std::memory_order_relaxed);
     m_xgkick.active = false;
 }
 
@@ -1762,7 +1798,16 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
     bool programEnded = false;
     // Microprograma recompilado (ps2_vu1_jit.cpp): 0 = terminou, 1 = limite de ciclos,
     // 2 = o interpretador continua de m_state.pc, -1 = nao ha programa compilado.
+    const uint64_t perfCycle0 = m_cycle;
+    const uint64_t perfT0 = __rdtsc();
     const int jitResult = jitTryRun(vuCode, codeSize, vuData, dataSize, memory, budgetEnd);
+    if (m_unit == Unit::VU1 && jitResult >= 0)
+    {
+        g_vu1PerfTicks.fetch_add(__rdtsc() - perfT0, std::memory_order_relaxed);
+        g_vu1PerfCycles.fetch_add(m_cycle - perfCycle0, std::memory_order_relaxed);
+        if ((g_vu1PerfRuns.fetch_add(1u, std::memory_order_relaxed) & 4095u) == 4095u)
+            vu1PerfReport();
+    }
     if (jitResult == 0)
         programEnded = true;
     while (jitResult != 0 && jitResult != 1 && m_cycle < budgetEnd && !m_stopRequested)

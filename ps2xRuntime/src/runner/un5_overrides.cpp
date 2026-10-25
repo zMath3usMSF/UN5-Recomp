@@ -30,6 +30,7 @@ extern std::atomic<uint32_t> g_un5GetPicQueued;
 extern std::atomic<uint32_t> g_un5MpegSyncDropped;
 
 void ps2SetVideoModePal(bool pal); // EeScheduler.cpp
+void ps2NoteGameFrame();            // ps2_runtime.cpp (FPS do contador na tela)
 extern void (*g_un5DiagLog)(const char *line); // MPEG.cpp
 extern std::atomic<uint32_t> g_ps2VBlankPeriodUs; // EeScheduler.cpp
 
@@ -1560,6 +1561,7 @@ namespace
     PS2Runtime::RecompiledFunction g_origFlip = nullptr;
     void loggedFlip(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
+        ps2NoteGameFrame();
         using clock = std::chrono::steady_clock;
         static clock::time_point last{};
         static uint64_t lastTick = 0u;
