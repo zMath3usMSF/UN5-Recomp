@@ -103,9 +103,15 @@ def write_csv(path, src_csv, lo, hi, extra_starts):
     rows.sort(key=lambda x: x[1])
     # funcoes sem End (extras) terminam onde comeca a proxima
     fixed = []
+    # e as do Ghidra tambem vao ate a proxima: o Ghidra as vezes corta a funcao no meio
+    # (BTL 0x6d99f0 terminava em 0x6d9be0, antes do delay slot do proprio b), e o resto
+    # ficava fora de qualquer funcao -> missing-target no meio da luta.
     for i, (name, start, end) in enumerate(rows):
-        if end == 0:
-            end = rows[i + 1][1] if i + 1 < len(rows) else hi
+        nxt = rows[i + 1][1] if i + 1 < len(rows) else hi
+        # buracos grandes costumam ser dados (0x8ac800 virava um .cpp de 16 MB): so estende
+        # quando o resto ate a proxima funcao e curto
+        if end == 0 or (end < nxt and nxt - end <= 0x1000):
+            end = nxt
         fixed.append((name, start, end))
     with open(path, "w", newline="") as f:
         w = csv.writer(f)
