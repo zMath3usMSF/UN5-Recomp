@@ -14,6 +14,9 @@
 #include "ps2_host_backend.h"
 #include "ps2_iop_host.h"
 #include "ps2x/iop/iop_subsystem.h"
+#ifdef PS2X_GS_PARALLEL
+#include "gs/gs_parallel_backend.h"
+#endif
 
 #include <iostream>
 #include <stdexcept>
@@ -479,6 +482,25 @@ static void PollEeDumpKey(PS2Runtime *rt)
     std::fprintf(stderr, "[EE dump] F12: gravado %s\n", name);
 }
 
+#ifdef PS2X_GS_PARALLEL
+// PS2_GS_RENDERER=parallel: a GS roda no parallel-gs e o quadro chega como textura compartilhada.
+static bool s_parallelGs = false;
+static Texture2D s_parallelTex{};
+static float s_parallelAspect = 0.0f;
+
+static void ShutdownParallelGs(PS2Runtime *rt)
+{
+    if (!s_parallelGs)
+        return;
+    ParallelGSDropFrame();
+    if (s_parallelTex.id)
+        UnloadTexture(s_parallelTex);
+    s_parallelTex = {};
+    rt->gs().setRasterBackend(nullptr); // volta para o backend de CPU; o Vulkan sai antes do contexto GL
+    s_parallelGs = false;
+}
+#endif
+
 static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
 {
     static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
@@ -670,6 +692,9 @@ PS2Runtime::~PS2Runtime()
 
         if (IsWindowReady())
         {
+#ifdef PS2X_GS_PARALLEL
+            ShutdownParallelGs(this);
+#endif
             CloseWindow();
         }
 
@@ -856,6 +881,20 @@ bool PS2Runtime::initialize(const char *title)
         InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title);
         InitAudioDevice();
         m_audioBackend.setAudioReady(IsAudioDeviceReady());
+#endif
+#ifdef PS2X_GS_PARALLEL
+        if (ParallelGSRequested())
+        {
+            try
+            {
+                m_gs.setRasterBackend(CreateParallelGSBackend(m_memory.gs()));
+                s_parallelGs = true;
+            }
+            catch (const std::exception &e)
+            {
+                std::cerr << "[GS] parallel-gs indisponivel, seguindo com o backend padrao: " << e.what() << std::endl;
+            }
+        }
 #endif
         SetTargetFPS(60);
         if (m_debugUiInitCallback)
@@ -2677,7 +2716,45 @@ void PS2Runtime::run()
         });
         uint32_t presentWidth = FB_WIDTH;
         uint32_t presentHeight = DEFAULT_DISPLAY_HEIGHT;
-        UploadFrame(frameTex, this, presentWidth, presentHeight);
+        Texture2D presentationTexture = frameTex;
+        float aspectRatio = 0.0f;
+#ifdef PS2X_GS_PARALLEL
+        if (s_parallelGs)
+        {
+            static uint64_t s_lastParallelTick = std::numeric_limits<uint64_t>::max();
+            const uint64_t currentTick = m_eeScheduler->currentVSyncTick();
+            if (currentTick != s_lastParallelTick)
+            {
+                m_gs.latchHostPresentationFrame();
+                s_lastParallelTick = currentTick;
+            }
+            static ParallelGSFrame s_frame;
+            static uint64_t s_frameSerial = 0;
+            if (ParallelGSTakeFrame(s_frame, s_frameSerial))
+            {
+                for (size_t i = 3; i < s_frame.pixels.size(); i += 4)
+                    s_frame.pixels[i] = 0xFFu; // o alfa da GS nao e transparencia na tela
+                if (s_parallelTex.id == 0 || s_parallelTex.width != int(s_frame.width) || s_parallelTex.height != int(s_frame.height))
+                {
+                    if (s_parallelTex.id)
+                        UnloadTexture(s_parallelTex);
+                    Image image{s_frame.pixels.data(), int(s_frame.width), int(s_frame.height), 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+                    s_parallelTex = LoadTextureFromImage(image);
+                }
+                else
+                {
+                    UpdateTexture(s_parallelTex, s_frame.pixels.data());
+                }
+                s_parallelAspect = s_frame.aspectRatio;
+            }
+            presentationTexture = s_parallelTex;
+            presentWidth = s_parallelTex.id ? uint32_t(s_parallelTex.width) : FB_WIDTH;
+            presentHeight = s_parallelTex.id ? uint32_t(s_parallelTex.height) : DEFAULT_DISPLAY_HEIGHT;
+            aspectRatio = s_parallelAspect;
+        }
+        else
+#endif
+            UploadFrame(frameTex, this, presentWidth, presentHeight);
         PollEeDumpKey(this);
 
         BeginDrawing();
@@ -2686,8 +2763,10 @@ void PS2Runtime::run()
         const float srcHeight = static_cast<float>(std::max<uint32_t>(1u, presentHeight));
         const float screenWidth = static_cast<float>(GetScreenWidth());
         const float screenHeight = static_cast<float>(GetScreenHeight());
-        const float scale = std::min(screenWidth / srcWidth, screenHeight / srcHeight);
-        const float dstWidth = srcWidth * scale;
+        // O parallel-gs entrega na resolucao interna; o aspecto vem do modo de video.
+        const float displayWidth = aspectRatio > 0.0f ? srcHeight * aspectRatio : srcWidth;
+        const float scale = std::min(screenWidth / displayWidth, screenHeight / srcHeight);
+        const float dstWidth = displayWidth * scale;
         const float dstHeight = srcHeight * scale;
         const Rectangle srcRect{0.0f, 0.0f, srcWidth, srcHeight};
         const Rectangle dstRect{
@@ -2695,7 +2774,8 @@ void PS2Runtime::run()
             (screenHeight - dstHeight) * 0.5f,
             dstWidth,
             dstHeight};
-        DrawTexturePro(frameTex, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+        if (presentationTexture.id)
+            DrawTexturePro(presentationTexture, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
         if (m_debugUiInitialized && m_debugUiDrawCallback)
         {
             m_debugUiDrawCallback(*this, m_debugUiUserData);
@@ -2722,6 +2802,9 @@ void PS2Runtime::run()
         m_debugUiInitialized = false;
     }
     UnloadTexture(frameTex);
+#ifdef PS2X_GS_PARALLEL
+    ShutdownParallelGs(this);
+#endif
     CloseWindow();
 
     RUNTIME_LOG("[run] exiting loop");

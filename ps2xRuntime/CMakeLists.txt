@@ -401,6 +401,19 @@ add_library(ps2_runtime STATIC
     src/lib/games_database.cpp
 )
 
+# GS pelo parallel-gs (Vulkan), escolhido em tempo de execucao com PS2_GS_RENDERER=parallel.
+# O padrao continua sendo o backend OpenGL nosso. Desligado por padrao: baixa o parallel-gs e o
+# Granite na configuracao, e no UN5 ainda trava num upload IMAGE com GIFtag duplicado (pacote do VIF1).
+if(WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID))
+    option(PS2X_GS_PARALLEL "Compila o backend parallel-gs (Vulkan) da GS" OFF)
+else()
+    set(PS2X_GS_PARALLEL OFF)
+endif()
+if(PS2X_GS_PARALLEL)
+    message(STATUS "GS: parallel-gs disponivel (PS2_GS_RENDERER=parallel)")
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/ParallelGS.cmake")
+endif()
+
 if(PS2X_ENABLE_RUNTIME_LOGS)
     target_compile_definitions(ps2_runtime PUBLIC
         PS2_RUNTIME_LOGS=1

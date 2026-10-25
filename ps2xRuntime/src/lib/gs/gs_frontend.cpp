@@ -3,6 +3,7 @@
 #include "runtime/gs/gs_threaded_backend.h"
 #include "runtime/gs/gs_gl_backend.h"
 #include "runtime/gs/gs_trace.h"
+#include "gs_parallel_backend.h"
 #include "ps2_log.h"
 #include "runtime/ps2_memory.h"
 #include <atomic>
@@ -110,6 +111,9 @@ namespace
 
 namespace
 {
+    // Backend que recebe o GIF cru (parallel-gs). Estatico aqui para nao mexer no gs_frontend.h.
+    GSRawSink *s_rawSink = nullptr;
+
     // Rasterizador por software numa thread propria (PS2_GS_ASYNC=0 roda direto em quem chama).
     std::unique_ptr<GSRasterBackend> makeDefaultBackend()
     {
@@ -672,6 +676,12 @@ static uint64_t s_un5PktSeq = 0;
 void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
 {
     std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
+    if (s_rawSink)
+    {
+        if (data && sizeBytes && (sizeBytes & 15u) == 0u)
+            s_rawSink->ProcessGIF(g_un5CurGifPath > 0 ? static_cast<uint32_t>(g_un5CurGifPath) : 3u, data, sizeBytes);
+        return;
+    }
     if (!data || sizeBytes < 16 || !m_backend)
         return;
     s_un5CurPkt = data;
@@ -820,6 +830,13 @@ bool GS::processNativePackedGIFPacket(const uint8_t *data, uint32_t sizeBytes)
 
     if (!validatePackedGifPacket(data, sizeBytes))
         return false;
+
+    if (s_rawSink)
+    {
+        s_rawSink->ProcessGIF(3u, data, sizeBytes);
+        ++m_nativePackedGIFPacketCount;
+        return true;
+    }
 
     const bool trace = GsTrace::on();
     if (trace)
@@ -1151,6 +1168,11 @@ void GS::writeRegister(uint8_t regAddr, uint64_t value)
 
 void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
 {
+    if (s_rawSink)
+    {
+        s_rawSink->WriteRegisterRaw(regAddr, value);
+        return;
+    }
     const bool interestingReg =
         regAddr == GS_REG_PRIM ||
         regAddr == GS_REG_RGBAQ ||
@@ -1745,12 +1767,16 @@ void GS::processImageData(const uint8_t *data, uint32_t sizeBytes)
 bool GS::clearFramebufferContext(uint32_t contextIndex, uint32_t rgba)
 {
     std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
+    if (s_rawSink)
+        return m_backend && m_backend->ClearFramebuffer(s_rawSink->ContextState(contextIndex != 0u ? 1 : 0), rgba);
     return m_backend && m_backend->ClearFramebuffer(m_ctx[(contextIndex != 0u) ? 1 : 0], rgba);
 }
 
 bool GS::clearActiveFramebuffer(uint32_t rgba)
 {
     std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
+    if (s_rawSink)
+        return m_backend && m_backend->ClearFramebuffer(s_rawSink->ContextState(s_rawSink->ActiveContext()), rgba);
     return m_backend && m_backend->ClearFramebuffer(activeContext(), rgba);
 }
 
@@ -1786,6 +1812,7 @@ void GS::setRasterBackend(std::unique_ptr<GSRasterBackend> backend)
     }
 
     m_backend = std::move(backend);
+    s_rawSink = dynamic_cast<GSRawSink *>(m_backend.get());
     m_backend->Initialize(m_localMemoryStorage, m_localMemorySize);
 }
 
