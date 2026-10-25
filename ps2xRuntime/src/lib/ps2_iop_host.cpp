@@ -486,6 +486,12 @@ int32_t PS2IopHostAdapter::memoryCard(const ps2x::iop::MemoryCardRequest &reques
 
     // EE n32 ABI: the fifth argument travels in $t0, matching the sceMc* stubs.
     setRegU32(&context, 8, request.arguments[4]);
+    if (request.operation == ps2x::iop::MemoryCardOperation::GetDir)
+    {
+        // sceMcGetDir(port, slot, nome, modo, maxEntradas, tabela): o MCSERV manda a tabela no 4o argumento
+        setRegU32(&context, 7, 0u);
+        setRegU32(&context, 9, request.arguments[3]);
+    }
 
     handler(m_activeRdram ? m_activeRdram : m_runtime.memory().getRDRAM(),
             &context,

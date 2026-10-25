@@ -1,6 +1,10 @@
 #include "Common.h"
 #include "MemoryCard.h"
 
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+
 namespace ps2_stubs
 {
     namespace
@@ -360,8 +364,30 @@ namespace ps2_stubs
             return patternPos == pattern.size();
         }
 
+        // PS2_MC_TRACE=1: cada comando do cartao no stderr (detalhe preenchido pela funcao, resultado).
+        bool mcTraceOn()
+        {
+            static const bool s_on = [] { const char *e = std::getenv("PS2_MC_TRACE"); return e && e[0] == '1'; }();
+            return s_on;
+        }
+        thread_local char t_mcDetail[256] = "";
+        void mcDetail(const char *fmt, ...)
+        {
+            if (!mcTraceOn())
+                return;
+            va_list ap;
+            va_start(ap, fmt);
+            std::vsnprintf(t_mcDetail, sizeof(t_mcDetail), fmt, ap);
+            va_end(ap);
+        }
+
         void setMcCommandResultLocked(int32_t cmd, int32_t result)
         {
+            if (mcTraceOn())
+            {
+                std::fprintf(stderr, "[MC] cmd 0x%02x %s -> %d\n", cmd, t_mcDetail, result);
+                t_mcDetail[0] = 0;
+            }
             g_mcLastCmd = cmd;
             g_mcLastResult = result;
             g_mcCommandPending = true;
@@ -564,6 +590,7 @@ namespace ps2_stubs
     void sceMcClose(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const int32_t fd = static_cast<int32_t>(getRegU32(ctx, 4));
+        mcDetail("Close fd=%d", fd);
         int32_t result = kMcResultNoEntry;
         {
             std::lock_guard<std::mutex> lock(g_mcStateMutex);
@@ -586,6 +613,7 @@ namespace ps2_stubs
         const int32_t port = static_cast<int32_t>(getRegU32(ctx, 4));
         const int32_t slot = static_cast<int32_t>(getRegU32(ctx, 5));
         const std::string path = readPs2CStringBounded(rdram, getRegU32(ctx, 6), kMcMaxPathLen);
+        mcDetail("Delete port=%d slot=%d '%s'", port, slot, path.c_str());
 
         int32_t result = kMcResultNoEntry;
         {
@@ -651,6 +679,7 @@ namespace ps2_stubs
     void sceMcFlush(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const int32_t fd = static_cast<int32_t>(getRegU32(ctx, 4));
+        mcDetail("Flush fd=%d", fd);
         int32_t result = kMcResultNoEntry;
         {
             std::lock_guard<std::mutex> lock(g_mcStateMutex);
@@ -701,6 +730,7 @@ namespace ps2_stubs
         const std::string rawPath = readPs2CStringBounded(rdram, getRegU32(ctx, 6), kMcMaxPathLen);
         const int32_t maxEntries = static_cast<int32_t>(getRegU32(ctx, 8));
         const uint32_t tableAddr = getRegU32(ctx, 9);
+        mcDetail("GetDir port=%d slot=%d '%s' max=%d", port, slot, rawPath.c_str(), maxEntries);
 
         std::vector<SceMcTblGetDir> entries;
         int32_t result = kMcResultNoEntry;
@@ -863,6 +893,7 @@ namespace ps2_stubs
         const uint32_t typePtr = getRegU32(ctx, 6);
         const uint32_t freePtr = getRegU32(ctx, 7);
         const uint32_t formatPtr = getRegU32(ctx, 8);
+        mcDetail("GetInfo port=%d slot=%d", port, slot);
 
         int32_t cardType = 0;
         int32_t freeBlocks = 0;
@@ -941,6 +972,7 @@ namespace ps2_stubs
         const int32_t port = static_cast<int32_t>(getRegU32(ctx, 4));
         const int32_t slot = static_cast<int32_t>(getRegU32(ctx, 5));
         const std::string path = readPs2CStringBounded(rdram, getRegU32(ctx, 6), kMcMaxPathLen);
+        mcDetail("Mkdir port=%d slot=%d '%s'", port, slot, path.c_str());
 
         int32_t result = kMcResultNoEntry;
         {
@@ -986,6 +1018,7 @@ namespace ps2_stubs
         const int32_t slot = static_cast<int32_t>(getRegU32(ctx, 5));
         const std::string path = readPs2CStringBounded(rdram, getRegU32(ctx, 6), kMcMaxPathLen);
         const uint32_t flags = getRegU32(ctx, 7);
+        mcDetail("Open port=%d slot=%d '%s' flags=0x%x", port, slot, path.c_str(), flags);
 
         int32_t result = kMcResultNoEntry;
         {
@@ -1048,6 +1081,7 @@ namespace ps2_stubs
         const int32_t fd = static_cast<int32_t>(getRegU32(ctx, 4));
         const uint32_t dstAddr = getRegU32(ctx, 5);
         const int32_t size = static_cast<int32_t>(getRegU32(ctx, 6));
+        mcDetail("Read fd=%d size=%d", fd, size);
         uint8_t *dst = (size > 0) ? getMemPtr(rdram, dstAddr) : nullptr;
 
         int32_t result = kMcResultNoEntry;
@@ -1124,6 +1158,7 @@ namespace ps2_stubs
         const int32_t fd = static_cast<int32_t>(getRegU32(ctx, 4));
         const int32_t offset = static_cast<int32_t>(getRegU32(ctx, 5));
         const int32_t origin = static_cast<int32_t>(getRegU32(ctx, 6));
+        mcDetail("Seek fd=%d off=%d origin=%d", fd, offset, origin);
 
         int32_t result = kMcResultNoEntry;
         {
@@ -1162,6 +1197,7 @@ namespace ps2_stubs
         const int32_t port = static_cast<int32_t>(getRegU32(ctx, 4));
         const int32_t slot = static_cast<int32_t>(getRegU32(ctx, 5));
         const std::string path = readPs2CStringBounded(rdram, getRegU32(ctx, 6), kMcMaxPathLen);
+        mcDetail("SetFileInfo port=%d slot=%d '%s'", port, slot, path.c_str());
 
         int32_t result = kMcResultNoEntry;
         {
@@ -1269,6 +1305,7 @@ namespace ps2_stubs
         const int32_t fd = static_cast<int32_t>(getRegU32(ctx, 4));
         const uint32_t srcAddr = getRegU32(ctx, 5);
         const int32_t size = static_cast<int32_t>(getRegU32(ctx, 6));
+        mcDetail("Write fd=%d size=%d", fd, size);
         const uint8_t *src = (size > 0) ? getConstMemPtr(rdram, srcAddr) : nullptr;
 
         int32_t result = kMcResultNoEntry;

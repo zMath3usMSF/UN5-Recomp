@@ -845,17 +845,21 @@ namespace
         uint32_t nextU32()
         {
             uint32_t value = 0;
+            // EE (registradores de 64 bits): cada argumento variadico ocupa 8 bytes no va_list. Com passo de 4 a
+            // metade de cima (0) do argumento anterior virava o proximo: "(null)Yes(null)" no dialogo de salvar.
             (void)tryReadWordFromGuest(m_rdram, m_runtime, m_curr, value);
-            m_curr += 4;
+            m_curr += 8;
             return value;
         }
 
         uint64_t nextU64()
         {
             m_curr = (m_curr + 7u) & ~7u;
-            const uint64_t low = nextU32();
-            const uint64_t high = nextU32();
-            return low | (high << 32);
+            uint32_t low = 0, high = 0;
+            (void)tryReadWordFromGuest(m_rdram, m_runtime, m_curr, low);
+            (void)tryReadWordFromGuest(m_rdram, m_runtime, m_curr + 4u, high);
+            m_curr += 8;
+            return low | (static_cast<uint64_t>(high) << 32);
         }
 
     private:

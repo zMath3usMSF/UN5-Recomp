@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
+#include <cstdlib>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -243,7 +245,37 @@ namespace ps2x::iop::detail
                 }
 
                 writeResult(request.receive, result);
+                traceRpc(request, operation, result);
                 return response;
+            }
+
+            // PS2_MC_TRACE=1: cada chamada ao MCSERV no stderr (operacao, nome ou fd, resultado).
+            void traceRpc(const RpcRequest &request, Operation operation, int32_t result)
+            {
+                static const bool s_on = [] { const char *e = std::getenv("PS2_MC_TRACE"); return e && e[0] == '1'; }();
+                if (!s_on)
+                    return;
+                static const char *const kNames[] = {"Init", "GetInfo", "Open", "Close", "Seek", "Read", "Write", "Flush", "Chdir",
+                                                     "GetDir", "SetInfo", "Delete", "Format", "Unformat", "GetEnt", "ChangePriority", "?"};
+                char detail[160] = "";
+                if (usesNameParameter(operation))
+                {
+                    NameParameter p{};
+                    if (m_host.readGuest(request.send.address, &p, sizeof(p)))
+                    {
+                        p.name[sizeof(p.name) - 1] = 0;
+                        std::snprintf(detail, sizeof(detail), "port=%d slot=%d flags=0x%x max=%d ptr=0x%x '%s'", p.port, p.slot, p.flags,
+                                      p.maxEntries, p.pointer, p.name);
+                    }
+                }
+                else
+                {
+                    DescriptorParameter p{};
+                    if (m_host.readGuest(request.send.address, &p, sizeof(p)))
+                        std::snprintf(detail, sizeof(detail), "fd=%d port=%d slot=%d size=%d off=%d origin=%d buf=0x%x par=0x%x", p.fd, p.port,
+                                      p.slot, p.size, p.offset, p.origin, p.buffer, p.parameter);
+                }
+                std::fprintf(stderr, "[MC] %s (fn 0x%x) %s -> %d\n", kNames[static_cast<int>(operation)], request.function, detail, result);
             }
 
             void appendDebugMetrics(std::vector<DebugMetric> &metrics) const override
@@ -296,9 +328,11 @@ namespace ps2x::iop::detail
                 case Operation::Delete:
                     return call(MemoryCardOperation::Delete, port, slot, nameAddress);
                 case Operation::GetDir:
-                    // MCSERV normally DMA-writes entries. The existing HLE returns
-                    // zero entries instead of fabricating directory contents.
-                    return kSucceeded;
+                    // Lista a pasta do cartao no host e escreve as entradas (sceMcTblGetDir, 64 bytes) direto na tabela do
+                    // EE (o MCSERV de verdade manda por DMA). flags != 0 continua a listagem anterior: tudo ja foi na
+                    // primeira chamada, entao 0. Antes devolvia sempre 0: o jogo nunca achava o save ("sem dados").
+                    return call(MemoryCardOperation::GetDir, port, slot, nameAddress, parameter.pointer,
+                                parameter.flags == 0 ? static_cast<uint32_t>(std::max(parameter.maxEntries, 0)) : 0u);
                 case Operation::GetEnt:
                     return 1024;
                 default:

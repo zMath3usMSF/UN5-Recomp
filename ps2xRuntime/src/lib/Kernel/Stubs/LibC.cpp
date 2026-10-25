@@ -594,6 +594,18 @@ namespace ps2_stubs
             }
 
             std::string rendered = formatPs2StringWithArgs(rdram, ctx, runtime, formatOwned.c_str(), 2);
+            // %s com ponteiro nulo vira "(null)" no texto do jogo: avisa quem chamou e com que argumentos (ate 30).
+            if (rendered.find("(null)") != std::string::npos && formatOwned.find("%s") != std::string::npos)
+            {
+                static int s_nullLogs = 0;
+                if (s_nullLogs < 30)
+                {
+                    ++s_nullLogs;
+                    std::fprintf(stderr, "[sprintf] %%s nulo: ra=0x%x fmt=\"%s\" args=%x %x %x %x %x %x -> \"%s\"\n", getRegU32(ctx, 31),
+                                 sanitizeForLog(formatOwned.substr(0, 80)).c_str(), getRegU32(ctx, 6), getRegU32(ctx, 7), getRegU32(ctx, 8),
+                                 getRegU32(ctx, 9), getRegU32(ctx, 10), getRegU32(ctx, 11), sanitizeForLog(rendered.substr(0, 80)).c_str());
+                }
+            }
             if (rendered.size() >= kSafeSprintfBytes)
             {
                 rendered.resize(kSafeSprintfBytes - 1);
@@ -1129,7 +1141,7 @@ namespace ps2_stubs
 
         if (fp && format_addr != 0)
         {
-            std::string rendered = formatPs2StringWithVaList(rdram, runtime, formatOwned.c_str(), va_list_addr);
+            std::string rendered = formatPs2StringWithVaList(rdram, runtime, formatOwned.c_str(), va_list_addr); if (rendered.find("(null)") != std::string::npos) { static int s_n = 0; if (s_n++ < 30) std::fprintf(stderr, "[vsprintf] %%s nulo: ra=0x%x fmt=\"%s\" va=0x%x\n", getRegU32(ctx, 31), sanitizeForLog(formatOwned.substr(0, 80)).c_str(), va_list_addr); }
             ret = std::fprintf(fp, "%s", rendered.c_str());
         }
         else
@@ -1154,7 +1166,7 @@ namespace ps2_stubs
 
         if (format_addr != 0)
         {
-            std::string rendered = formatPs2StringWithVaList(rdram, runtime, formatOwned.c_str(), va_list_addr);
+            std::string rendered = formatPs2StringWithVaList(rdram, runtime, formatOwned.c_str(), va_list_addr); if (rendered.find("(null)") != std::string::npos) { static int s_n = 0; if (s_n++ < 30) std::fprintf(stderr, "[vsprintf] %%s nulo: ra=0x%x fmt=\"%s\" va=0x%x\n", getRegU32(ctx, 31), sanitizeForLog(formatOwned.substr(0, 80)).c_str(), va_list_addr); }
             if (rendered.size() >= kSafeVsprintfBytes)
             {
                 rendered.resize(kSafeVsprintfBytes - 1);
