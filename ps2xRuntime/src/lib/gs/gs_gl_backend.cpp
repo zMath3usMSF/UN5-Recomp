@@ -1095,13 +1095,24 @@ struct GSGLBackend::Impl
             return false;
         const uint32_t page = tx.tbp0 >> 5;
         const uint32_t texH = 1u << std::min<uint32_t>(tx.th, 10u);
+        // O alvo que comeca na pagina da textura e o dono dela e vem antes dos que a cobrem com deslocamento. O fb0 do
+        // UN5 tem 448 linhas, mas o bloom da luta volta para ele com scissor ate 511 (rows = 512): no laco abaixo ele
+        // vinha primeiro e casava com a textura no fb112 a partir da linha 448, e o blur de 0x10a6b0 (que le o fb112)
+        // amostrava linhas velhas do alvo do fb0 em vez da imagem que esta no fb112.
+        const auto exact = targets.find(static_cast<uint64_t>(page) << 1);
+        Target *const exactTarget = exact != targets.end() ? &exact->second : nullptr;
         // 1a passada: alvos com desenho que a VRAM nao tem. 2a: alvos limpos (iguais a VRAM), se nenhum alvo sujo
         // cobre as linhas que a primitiva le. Antes um alvo limpo (o fb0 depois do present) ia para a CPU: a copia
         // fb0 -> fb112 do UN5 (em faixas, textura de 1024x512) decodificava o fb0 e descia o fb112 a cada faixa.
-        for (int pass = 0; pass < 2; ++pass)
+        for (int round = 0; round < 3; ++round)
         for (auto &kv : targets)
         {
             Target &t = kv.second;
+            // round 0: so o alvo exato (sujo ou limpo); 1 e 2: as duas passadas com os outros
+            const bool isExact = &t == exactTarget;
+            if (isExact != (round == 0))
+                continue;
+            const int pass = round == 0 ? (t.gpuDirty ? 0 : 1) : round - 1;
             if (t.depth || t.gpuDirty != (pass == 0) || t.fbw != tx.tbw || is16(t.psm) != is16(psm) || page < t.fbp)
                 continue;
             const PsmGeom g = psmGeom(t.psm);
