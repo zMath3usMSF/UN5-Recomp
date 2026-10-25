@@ -604,7 +604,10 @@ namespace ps2_stubs
             return;
         }
 
-        const uint32_t rowBytes = bytesForPixels(img.psm, static_cast<uint32_t>(img.width));
+        // PSMT8H manda 8 bits por pixel e PSMT4HL/HH 4 bits (o bytesForPixels conta 4 bytes).
+        const uint32_t rowBytes = img.psm == 27u ? static_cast<uint32_t>(img.width)
+                                  : (img.psm == 36u || img.psm == 44u) ? (static_cast<uint32_t>(img.width) + 1u) / 2u
+                                  : bytesForPixels(img.psm, static_cast<uint32_t>(img.width));
         if (rowBytes == 0)
         {
             setReturnS32(ctx, -1);
@@ -617,28 +620,31 @@ namespace ps2_stubs
         const uint32_t imageQwc = (totalImageBytes + 15u) / 16u;
         const uint32_t totalQwc = headerQwc + imageQwc;
 
-        uint32_t pktAddr = runtime->guestMalloc(totalQwc * 16u, 16u);
-        if (pktAddr == 0)
-        {
-            setReturnS32(ctx, -1);
-            return;
-        }
+        // O pacote vai direto do host para o arbitro GIF (PATH3). Antes ele era copiado para um bloco do
+        // guestMalloc e enviado por DMA, mas esse heap so tem alguns KB: no UN5, 889 de 1130 envios do boot
+        // (texturas de efeito de 8 KB, limpezas de VRAM 64x32) falhavam e voltavam -1 sem enviar nada.
+        static const bool s_loadImageLog = [] { const char *e = std::getenv("PS2_GS_LOADIMAGE_LOG"); return e && e[0] == '1'; }();
+        if (s_loadImageLog)
+            std::fprintf(stderr, "[sceGsExecLoadImage] ra=0x%x dbp=%u dbw=%u psm=0x%x %ux%u bytes=%u\n", getRegU32(ctx, 31),
+                         static_cast<unsigned>(img.vram_addr), static_cast<unsigned>(fbw), static_cast<unsigned>(img.psm),
+                         static_cast<unsigned>(img.width), static_cast<unsigned>(img.height), totalImageBytes);
 
-        uint8_t *pkt = getMemPtr(rdram, pktAddr);
         const uint8_t *src = getConstMemPtr(rdram, srcAddr);
-        if (!pkt || !src)
+        if (!src)
         {
-            runtime->guestFree(pktAddr);
             setReturnS32(ctx, -1);
             return;
         }
+        std::vector<uint8_t> pkt(static_cast<size_t>(totalQwc) * 16u, 0u);
 
-        uint32_t dbp = (static_cast<uint32_t>(img.vram_addr) * 2048u) / 256u;
+        // sceGsSetDefLoadImage recebe o DBP ja em blocos de 64 words (vai direto no BITBLTBUF); o *8 mandava
+        // as texturas residentes do UN5 (efeitos no byte alto do fb/Z) para outro lugar da VRAM.
+        uint32_t dbp = static_cast<uint32_t>(img.vram_addr);
         uint32_t dsax = static_cast<uint32_t>(img.x);
         uint32_t dsay = static_cast<uint32_t>(img.y);
 
         // Full messy
-        uint64_t *q = reinterpret_cast<uint64_t *>(pkt);
+        uint64_t *q = reinterpret_cast<uint64_t *>(pkt.data());
         q[0] = makeGiftagAplusD(4u);
         q[1] = 0xEULL;
         q[2] = (static_cast<uint64_t>(img.psm & 0x3Fu) << 24) | (static_cast<uint64_t>(1u) << 16) |
@@ -655,16 +661,11 @@ namespace ps2_stubs
                 (1ULL << 15);
         q[11] = 0ULL;
 
-        std::memcpy(pkt + headerQwc * 16u, src, totalImageBytes);
+        std::memcpy(pkt.data() + headerQwc * 16u, src, totalImageBytes);
 
-        constexpr uint32_t GIF_CHANNEL = 0x1000A000;
-        constexpr uint32_t CHCR_STR_MODE0 = 0x101u;
         auto &mem = runtime->memory();
-        mem.writeIORegister(GIF_CHANNEL + 0x10u, pktAddr);
-        mem.writeIORegister(GIF_CHANNEL + 0x20u, totalQwc & 0xFFFFu);
-        mem.writeIORegister(GIF_CHANNEL + 0x00u, CHCR_STR_MODE0);
-        mem.processPendingTransfers();
-        runtime->guestFree(pktAddr);
+        mem.processPendingTransfers(); // o que ja foi disparado antes chega primeiro na GS
+        mem.processGIFPacket(pkt.data(), static_cast<uint32_t>(pkt.size()));
 
         setReturnS32(ctx, 0);
     }
@@ -681,7 +682,10 @@ namespace ps2_stubs
             return;
         }
 
-        const uint32_t rowBytes = bytesForPixels(img.psm, static_cast<uint32_t>(img.width));
+        // PSMT8H manda 8 bits por pixel e PSMT4HL/HH 4 bits (o bytesForPixels conta 4 bytes).
+        const uint32_t rowBytes = img.psm == 27u ? static_cast<uint32_t>(img.width)
+                                  : (img.psm == 36u || img.psm == 44u) ? (static_cast<uint32_t>(img.width) + 1u) / 2u
+                                  : bytesForPixels(img.psm, static_cast<uint32_t>(img.width));
         if (rowBytes == 0)
         {
             setReturnS32(ctx, -1);
@@ -698,7 +702,7 @@ namespace ps2_stubs
             return;
         }
 
-        uint32_t sbp = (static_cast<uint32_t>(img.vram_addr) * 2048u) / 256u;
+        uint32_t sbp = static_cast<uint32_t>(img.vram_addr); // em blocos de 64 words, como o DBP do LoadImage
         uint64_t bitbltbuf = (static_cast<uint64_t>(sbp & 0x3FFFu) << 0) |
                              (static_cast<uint64_t>(fbw & 0x3Fu) << 16) |
                              (static_cast<uint64_t>(img.psm & 0x3Fu) << 24) |
