@@ -183,8 +183,12 @@ void PS2Memory::processVIF0Data(const uint8_t *data, uint32_t sizeBytes)
                     copyBytes = PS2_VU0_CODE_SIZE - destAddr;
                 if (pos + copyBytes <= sizeBytes)
                 {
-                    std::memcpy(m_vu0Code + destAddr, data + pos, copyBytes);
-                    markVU0CodeModified();
+                    // Reenvio do mesmo microprograma nao invalida o codigo ja compilado.
+                    if (std::memcmp(m_vu0Code + destAddr, data + pos, copyBytes) != 0)
+                    {
+                        std::memcpy(m_vu0Code + destAddr, data + pos, copyBytes);
+                        markVU0CodeModified();
+                    }
                 }
             }
 
@@ -626,8 +630,12 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
             if (m_vu1Code && destAddr < PS2_VU1_CODE_SIZE && here > 0u)
             {
                 const uint32_t copyBytes = std::min<uint32_t>(here, PS2_VU1_CODE_SIZE - destAddr);
-                std::memcpy(m_vu1Code + destAddr, data + pos, copyBytes);
-                markVU1CodeModified();
+                // Reenvio do mesmo microprograma nao invalida o codigo ja compilado.
+                if (std::memcmp(m_vu1Code + destAddr, data + pos, copyBytes) != 0)
+                {
+                    std::memcpy(m_vu1Code + destAddr, data + pos, copyBytes);
+                    markVU1CodeModified();
+                }
             }
             if (here < mpgBytes)
             {
