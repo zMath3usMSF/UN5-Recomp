@@ -349,8 +349,10 @@ vec4 sampleTex()
         uf = v_tex.x / q * float(u_texSize.x);
         vf = v_tex.y / q * float(u_texSize.y);
     }
+    // Sem filtro a GS pega o texel floor(u). A interpolacao da GPU pode entregar n - 0.00001 num sprite 1:1 com u = n
+    // exato (agora o u e avaliado no pixel inteiro), entao vai uma folga de 1/1024 de texel.
     if (u_linear == 0)
-        return texel(int(uf), int(vf));
+        return texel(int(floor(uf + 1.0 / 1024.0)), int(floor(vf + 1.0 / 1024.0)));
     float su = uf - 0.5;
     float sv = vf - 0.5;
     int u0 = int(floor(su));
@@ -1528,8 +1530,8 @@ struct GSGLBackend::Impl
         }
 
         // vertices
-        const float ox = static_cast<float>(c.xyoffset.ofx >> 4);
-        const float oy = static_cast<float>(c.xyoffset.ofy >> 4);
+        const float ox = static_cast<float>(c.xyoffset.ofx) / 16.0f; // 12.4, com a fracao
+        const float oy = static_cast<float>(c.xyoffset.ofy) / 16.0f;
         const double zs = zt ? 1.0 / zScale(c.zbuf.psm) : 0.0;
         auto zOf = [&](double z) -> float
         {
@@ -1573,19 +1575,25 @@ struct GSGLBackend::Impl
         if (type == GS_PRIM_SPRITE)
         {
             const GSVertex &v0 = vv[0], &v1 = vv[1];
-            const float x0 = static_cast<float>(static_cast<int>(v0.x) - static_cast<int>(ox));
-            const float y0 = static_cast<float>(static_cast<int>(v0.y) - static_cast<int>(oy));
-            const float x1 = static_cast<float>(static_cast<int>(v1.x) - static_cast<int>(ox));
-            const float y1 = static_cast<float>(static_cast<int>(v1.y) - static_cast<int>(oy));
+            // Como a GS: o pixel (x, y) entra quando x0 <= x < x1 (amostra no pixel inteiro, posicao com 1/16) e a
+            // coordenada de textura e linear entre os dois vertices, avaliada no pixel inteiro, sem o +0.5 do centro.
+            // O HUD do UN5 usa y=17.5 e v=78.9375 com o v invertido; truncando tudo para inteiro a barra de vida subia
+            // meia linha e a textura escorregava uma linha (sumia o contorno escuro de cima). A copia fb0 -> fb112
+            // (uv 0.5..448.5) sai igual nos dois jeitos.
+            const float x0 = v0.x - ox, y0 = v0.y - oy, x1 = v1.x - ox, y1 = v1.y - oy;
+            const int px0 = static_cast<int>(std::ceil(std::min(x0, x1))), px1 = static_cast<int>(std::ceil(std::max(x0, x1))) - 1;
+            const int py0 = static_cast<int>(std::ceil(std::min(y0, y1))), py1 = static_cast<int>(std::ceil(std::max(y0, y1))) - 1;
+            if (px1 < px0 || py1 < py0)
+                return; // nao cobre nenhum pixel
             float u0 = 0, w0 = 0, u1 = 0, w1 = 0;
             if (st.prim.tme)
             {
                 if (st.prim.fst)
                 {
-                    u0 = static_cast<float>(v0.u >> 4);
-                    w0 = static_cast<float>(v0.v >> 4);
-                    u1 = static_cast<float>(v1.u >> 4);
-                    w1 = static_cast<float>(v1.v >> 4);
+                    u0 = static_cast<float>(v0.u) / 16.0f;
+                    w0 = static_cast<float>(v0.v) / 16.0f;
+                    u1 = static_cast<float>(v1.u) / 16.0f;
+                    w1 = static_cast<float>(v1.v) / 16.0f;
                 }
                 else
                 {
@@ -1596,20 +1604,23 @@ struct GSGLBackend::Impl
                     w1 = v1.t / q1 * static_cast<float>(texH);
                 }
             }
-            // A GS cobre [x0, x1) com amostra no pixel inteiro; aqui o quad vai de x0-0.5 a x1-0.5 (+0.5 no shader).
+            // O quad vai da borda do primeiro ao fim do ultimo pixel coberto (o shader soma 0.5: o pixel inteiro da GS cai
+            // no centro do pixel do OpenGL) e leva nos cantos o valor da reta u(p) = u0 + (p - x0) * (u1 - u0) / (x1 - x0),
+            // entao a interpolacao entrega u(px) exato em cada pixel.
             const float z = zOf(v1.z);
             const float fog = v1.fog;
-            const float qx0 = x0 - 0.5f, qx1 = x1 - 0.5f, qy0 = y0 - 0.5f, qy1 = y1 - 0.5f;
-            // Como o GSCpuBackend: u = u0 + (u1 - u0) * (px - x0 + 0.5) / largura, que e a interpolacao
-            // entre os cantos do quad no centro do pixel do OpenGL.
-            const float cu0 = u0, cu1 = u1, cv0 = w0, cv1 = w1;
+            const float qx0 = static_cast<float>(px0) - 0.5f, qx1 = static_cast<float>(px1) + 0.5f;
+            const float qy0 = static_cast<float>(py0) - 0.5f, qy1 = static_cast<float>(py1) + 0.5f;
+            auto at = [](float a, float b, float p0, float p1, float p) { return a + (p - p0) * (b - a) / (p1 - p0); };
+            const float cu0 = at(u0, u1, x0, x1, qx0), cu1 = at(u0, u1, x0, x1, qx1);
+            const float cv0 = at(w0, w1, y0, y1, qy0), cv1 = at(w0, w1, y0, y1, qy1);
             emit(qx0, qy0, z, v1, cu0, cv0, 1.0f, fog);
             emit(qx1, qy0, z, v1, cu1, cv0, 1.0f, fog);
             emit(qx0, qy1, z, v1, cu0, cv1, 1.0f, fog);
             emit(qx1, qy0, z, v1, cu1, cv0, 1.0f, fog);
             emit(qx1, qy1, z, v1, cu1, cv1, 1.0f, fog);
             emit(qx0, qy1, z, v1, cu0, cv1, 1.0f, fog);
-            maxY = std::max(y0, y1);
+            maxY = static_cast<float>(py1 + 1);
         }
         else if (type == GS_PRIM_POINT)
         {
