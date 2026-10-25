@@ -604,10 +604,7 @@ namespace ps2_stubs
             return;
         }
 
-        // PSMT8H manda 8 bits por pixel e PSMT4HL/HH 4 bits (o bytesForPixels conta 4 bytes).
-        const uint32_t rowBytes = img.psm == 27u ? static_cast<uint32_t>(img.width)
-                                  : (img.psm == 36u || img.psm == 44u) ? (static_cast<uint32_t>(img.width) + 1u) / 2u
-                                  : bytesForPixels(img.psm, static_cast<uint32_t>(img.width));
+        const uint32_t rowBytes = bytesForPixels(img.psm, static_cast<uint32_t>(img.width));
         if (rowBytes == 0)
         {
             setReturnS32(ctx, -1);
@@ -682,10 +679,7 @@ namespace ps2_stubs
             return;
         }
 
-        // PSMT8H manda 8 bits por pixel e PSMT4HL/HH 4 bits (o bytesForPixels conta 4 bytes).
-        const uint32_t rowBytes = img.psm == 27u ? static_cast<uint32_t>(img.width)
-                                  : (img.psm == 36u || img.psm == 44u) ? (static_cast<uint32_t>(img.width) + 1u) / 2u
-                                  : bytesForPixels(img.psm, static_cast<uint32_t>(img.width));
+        const uint32_t rowBytes = bytesForPixels(img.psm, static_cast<uint32_t>(img.width));
         if (rowBytes == 0)
         {
             setReturnS32(ctx, -1);

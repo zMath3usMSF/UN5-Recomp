@@ -1702,19 +1702,21 @@ namespace
         {
         case 0:  // PSMCT32
         case 1:  // PSMCT24 (treat as 32)
-        case 27: // PSMT8H (packed in 32-bit lanes)
-        case 36: // PSMT4HL (packed in 32-bit lanes)
-        case 44: // PSMT4HH (packed in 32-bit lanes)
             bytes = pixels * 4ull;
             break;
         case 2:  // PSMCT16
         case 10: // PSMCT16S
             bytes = pixels * 2ull;
             break;
+        // Na transferencia host <-> local, 8H e 4HL/4HH andam com 8 e 4 bits por pixel (como T8/T4);
+        // so na VRAM eles ocupam o byte alto de uma palavra de 32 bits.
         case 19: // PSMT8
+        case 27: // PSMT8H
             bytes = pixels;
             break;
         case 20: // PSMT4
+        case 36: // PSMT4HL
+        case 44: // PSMT4HH
             bytes = (pixels + 1ull) / 2ull;
             break;
         default:
