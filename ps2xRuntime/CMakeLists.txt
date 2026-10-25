@@ -418,6 +418,11 @@ endif()
 file(GLOB PS2X_VU1_JIT_PARTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/lib/vu/vu1_jit_gen_*.cpp")
 if(PS2X_VU1_JIT_PARTS)
     target_sources(ps2_runtime PRIVATE ${PS2X_VU1_JIT_PARTS})
+    if(MSVC)
+        # C4883 (desligado por padrao): o MSVC avisa quando desiste de otimizar uma funcao grande demais. Os
+        # programas sao divididos em pedacos (gen_vu1.py chunkify) para isso nao acontecer; o aviso mostra se voltar.
+        set_source_files_properties(${PS2X_VU1_JIT_PARTS} PROPERTIES COMPILE_OPTIONS "/w14883")
+    endif()
 endif()
 
 if(PS2X_ENABLE_RUNTIME_LOGS)

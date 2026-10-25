@@ -9,12 +9,15 @@
 
 namespace vu1jitgen
 {
-int vu1p_176970723ba910a5(VU1JitCtx &J, uint32_t pc)
+static int vu1p_176970723ba910a5_c0(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
 {
     using namespace vu1jit;
-    uint64_t cyc = J.cyc;
-dispatch:
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
     J.bkReg = -1;
+cdispatch:
     switch (pc)
     {
     case 0x0: goto L_0000;
@@ -30,52 +33,7 @@ dispatch:
     case 0x980: goto L_0980;
     case 0xB50: goto L_0B50;
     case 0xE38: goto L_0E38;
-    case 0x1800: goto L_1800;
-    case 0x1810: goto L_1810;
-    case 0x1820: goto L_1820;
-    case 0x18F8: goto L_18F8;
-    case 0x19C0: goto L_19C0;
-    case 0x1AE0: goto L_1AE0;
-    case 0x1B00: goto L_1B00;
-    case 0x1B38: goto L_1B38;
-    case 0x1B70: goto L_1B70;
-    case 0x1C00: goto L_1C00;
-    case 0x1C68: goto L_1C68;
-    case 0x1D78: goto L_1D78;
-    case 0x1EF0: goto L_1EF0;
-    case 0x1F48: goto L_1F48;
-    case 0x20C8: goto L_20C8;
-    case 0x20E0: goto L_20E0;
-    case 0x2258: goto L_2258;
-    case 0x22E0: goto L_22E0;
-    case 0x2318: goto L_2318;
-    case 0x2338: goto L_2338;
-    case 0x23C8: goto L_23C8;
-    case 0x2430: goto L_2430;
-    case 0x2670: goto L_2670;
-    case 0x2920: goto L_2920;
-    case 0x2978: goto L_2978;
-    case 0x2AF0: goto L_2AF0;
-    case 0x2C70: goto L_2C70;
-    case 0x3080: goto L_3080;
-    case 0x30F8: goto L_30F8;
-    case 0x3120: goto L_3120;
-    case 0x3148: goto L_3148;
-    case 0x3290: goto L_3290;
-    case 0x3518: goto L_3518;
-    case 0x3598: goto L_3598;
-    case 0x35C0: goto L_35C0;
-    case 0x3608: goto L_3608;
-    case 0x3808: goto L_3808;
-    case 0x3850: goto L_3850;
-    case 0x3878: goto L_3878;
-    case 0x39D8: goto L_39D8;
-    case 0x3C70: goto L_3C70;
-    case 0x3CC8: goto L_3CC8;
-    case 0x3CE8: goto L_3CE8;
-    case 0x3E70: goto L_3E70;
-    case 0x3F48: goto L_3F48;
-    default: syncAll(J); J.st.pc = pc; { J.cyc = cyc; return kNoEntry; }
+    default: cycIO = cyc; pcIO = pc; return kNext;
     }
 L_0000:
     {
@@ -4984,6 +4942,39 @@ L_17F8:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x1800; return kNext;
+}
+
+static int vu1p_176970723ba910a5_c1(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x1800: goto L_1800;
+    case 0x1810: goto L_1810;
+    case 0x1820: goto L_1820;
+    case 0x18F8: goto L_18F8;
+    case 0x19C0: goto L_19C0;
+    case 0x1AE0: goto L_1AE0;
+    case 0x1B00: goto L_1B00;
+    case 0x1B38: goto L_1B38;
+    case 0x1B70: goto L_1B70;
+    case 0x1C00: goto L_1C00;
+    case 0x1C68: goto L_1C68;
+    case 0x1D78: goto L_1D78;
+    case 0x1EF0: goto L_1EF0;
+    case 0x1F48: goto L_1F48;
+    case 0x20C8: goto L_20C8;
+    case 0x20E0: goto L_20E0;
+    case 0x2258: goto L_2258;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_1800:
     {
     }
@@ -7511,6 +7502,33 @@ L_22D8:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x22E0; return kNext;
+}
+
+static int vu1p_176970723ba910a5_c2(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x22E0: goto L_22E0;
+    case 0x2318: goto L_2318;
+    case 0x2338: goto L_2338;
+    case 0x23C8: goto L_23C8;
+    case 0x2430: goto L_2430;
+    case 0x2670: goto L_2670;
+    case 0x2920: goto L_2920;
+    case 0x2978: goto L_2978;
+    case 0x2AF0: goto L_2AF0;
+    case 0x2C70: goto L_2C70;
+    case 0x3080: goto L_3080;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_22E0:
     {
         J.st.vi[1] = (int16_t)(J.st.top & 0x3FF);
@@ -10986,6 +11004,31 @@ L_30F0:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x30F8; return kNext;
+}
+
+static int vu1p_176970723ba910a5_c3(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x30F8: goto L_30F8;
+    case 0x3120: goto L_3120;
+    case 0x3148: goto L_3148;
+    case 0x3290: goto L_3290;
+    case 0x3518: goto L_3518;
+    case 0x3598: goto L_3598;
+    case 0x35C0: goto L_35C0;
+    case 0x3608: goto L_3608;
+    case 0x3808: goto L_3808;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_30F8:
     {
         J.st.vi[1] = (int16_t)(J.st.vi[0] + (64));
@@ -12683,6 +12726,30 @@ L_3848:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x3850; return kNext;
+}
+
+static int vu1p_176970723ba910a5_c4(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x3850: goto L_3850;
+    case 0x3878: goto L_3878;
+    case 0x39D8: goto L_39D8;
+    case 0x3C70: goto L_3C70;
+    case 0x3CC8: goto L_3CC8;
+    case 0x3CE8: goto L_3CE8;
+    case 0x3E70: goto L_3E70;
+    case 0x3F48: goto L_3F48;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_3850:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
@@ -14607,14 +14674,103 @@ L_3FF8:
     }
     ++cyc;
     syncAll(J); J.st.pc = 0x0; { J.cyc = cyc; return kBail; }
+    cycIO = cyc; pcIO = 0x0; return kNext;
 }
 
-int vu1p_191404b899281e48(VU1JitCtx &J, uint32_t pc)
+int vu1p_176970723ba910a5(VU1JitCtx &J, uint32_t pc)
 {
     using namespace vu1jit;
     uint64_t cyc = J.cyc;
-dispatch:
     J.bkReg = -1;
+    for (;;)
+    {
+        int r_;
+        switch (pc)
+        {
+        case 0x0:
+        case 0x58:
+        case 0x78:
+        case 0x80:
+        case 0xC0:
+        case 0x140:
+        case 0x2B0:
+        case 0x488:
+        case 0x790:
+        case 0x7E8:
+        case 0x980:
+        case 0xB50:
+        case 0xE38:
+            r_ = vu1p_176970723ba910a5_c0(J, cyc, pc);
+            break;
+        case 0x1800:
+        case 0x1810:
+        case 0x1820:
+        case 0x18F8:
+        case 0x19C0:
+        case 0x1AE0:
+        case 0x1B00:
+        case 0x1B38:
+        case 0x1B70:
+        case 0x1C00:
+        case 0x1C68:
+        case 0x1D78:
+        case 0x1EF0:
+        case 0x1F48:
+        case 0x20C8:
+        case 0x20E0:
+        case 0x2258:
+            r_ = vu1p_176970723ba910a5_c1(J, cyc, pc);
+            break;
+        case 0x22E0:
+        case 0x2318:
+        case 0x2338:
+        case 0x23C8:
+        case 0x2430:
+        case 0x2670:
+        case 0x2920:
+        case 0x2978:
+        case 0x2AF0:
+        case 0x2C70:
+        case 0x3080:
+            r_ = vu1p_176970723ba910a5_c2(J, cyc, pc);
+            break;
+        case 0x30F8:
+        case 0x3120:
+        case 0x3148:
+        case 0x3290:
+        case 0x3518:
+        case 0x3598:
+        case 0x35C0:
+        case 0x3608:
+        case 0x3808:
+            r_ = vu1p_176970723ba910a5_c3(J, cyc, pc);
+            break;
+        case 0x3850:
+        case 0x3878:
+        case 0x39D8:
+        case 0x3C70:
+        case 0x3CC8:
+        case 0x3CE8:
+        case 0x3E70:
+        case 0x3F48:
+            r_ = vu1p_176970723ba910a5_c4(J, cyc, pc);
+            break;
+        default: syncAll(J); J.st.pc = pc; { J.cyc = cyc; return kNoEntry; }
+        }
+        if (r_ != kNext)
+            return r_;
+    }
+}
+
+static int vu1p_191404b899281e48_c0(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
     switch (pc)
     {
     case 0x0: goto L_0000;
@@ -14634,50 +14790,7 @@ dispatch:
     case 0xA58: goto L_0A58;
     case 0xB28: goto L_0B28;
     case 0xE38: goto L_0E38;
-    case 0x1800: goto L_1800;
-    case 0x1810: goto L_1810;
-    case 0x18F8: goto L_18F8;
-    case 0x19C0: goto L_19C0;
-    case 0x1AE0: goto L_1AE0;
-    case 0x1B00: goto L_1B00;
-    case 0x1B38: goto L_1B38;
-    case 0x1B70: goto L_1B70;
-    case 0x1C00: goto L_1C00;
-    case 0x1C68: goto L_1C68;
-    case 0x1D78: goto L_1D78;
-    case 0x1EF0: goto L_1EF0;
-    case 0x1F48: goto L_1F48;
-    case 0x20C8: goto L_20C8;
-    case 0x20E0: goto L_20E0;
-    case 0x2258: goto L_2258;
-    case 0x22E0: goto L_22E0;
-    case 0x2318: goto L_2318;
-    case 0x2338: goto L_2338;
-    case 0x23C8: goto L_23C8;
-    case 0x2430: goto L_2430;
-    case 0x2670: goto L_2670;
-    case 0x2920: goto L_2920;
-    case 0x2978: goto L_2978;
-    case 0x2AF0: goto L_2AF0;
-    case 0x2C70: goto L_2C70;
-    case 0x3080: goto L_3080;
-    case 0x3120: goto L_3120;
-    case 0x3148: goto L_3148;
-    case 0x3290: goto L_3290;
-    case 0x3518: goto L_3518;
-    case 0x3598: goto L_3598;
-    case 0x35C0: goto L_35C0;
-    case 0x3608: goto L_3608;
-    case 0x3808: goto L_3808;
-    case 0x3850: goto L_3850;
-    case 0x3878: goto L_3878;
-    case 0x39D8: goto L_39D8;
-    case 0x3C70: goto L_3C70;
-    case 0x3CC8: goto L_3CC8;
-    case 0x3CE8: goto L_3CE8;
-    case 0x3E70: goto L_3E70;
-    case 0x3F48: goto L_3F48;
-    default: syncAll(J); J.st.pc = pc; { J.cyc = cyc; return kNoEntry; }
+    default: cycIO = cyc; pcIO = pc; return kNext;
     }
 L_0000:
     {
@@ -17393,7 +17506,7 @@ L_0BA0:
         }
         ++cyc;
         if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        pc = tgt_; goto cdispatch_reset;
     }
 L_0BA8:
     {
@@ -17524,7 +17637,7 @@ L_0C18:
         }
         ++cyc;
         if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        pc = tgt_; goto cdispatch_reset;
     }
 L_0C20:
     {
@@ -19323,6 +19436,38 @@ L_17F8:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x1800; return kNext;
+}
+
+static int vu1p_191404b899281e48_c1(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x1800: goto L_1800;
+    case 0x1810: goto L_1810;
+    case 0x18F8: goto L_18F8;
+    case 0x19C0: goto L_19C0;
+    case 0x1AE0: goto L_1AE0;
+    case 0x1B00: goto L_1B00;
+    case 0x1B38: goto L_1B38;
+    case 0x1B70: goto L_1B70;
+    case 0x1C00: goto L_1C00;
+    case 0x1C68: goto L_1C68;
+    case 0x1D78: goto L_1D78;
+    case 0x1EF0: goto L_1EF0;
+    case 0x1F48: goto L_1F48;
+    case 0x20C8: goto L_20C8;
+    case 0x20E0: goto L_20E0;
+    case 0x2258: goto L_2258;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_1800:
     {
     }
@@ -21850,6 +21995,33 @@ L_22D8:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x22E0; return kNext;
+}
+
+static int vu1p_191404b899281e48_c2(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x22E0: goto L_22E0;
+    case 0x2318: goto L_2318;
+    case 0x2338: goto L_2338;
+    case 0x23C8: goto L_23C8;
+    case 0x2430: goto L_2430;
+    case 0x2670: goto L_2670;
+    case 0x2920: goto L_2920;
+    case 0x2978: goto L_2978;
+    case 0x2AF0: goto L_2AF0;
+    case 0x2C70: goto L_2C70;
+    case 0x3080: goto L_3080;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_22E0:
     {
         J.st.vi[1] = (int16_t)(J.st.top & 0x3FF);
@@ -25356,6 +25528,30 @@ L_3118:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x3120; return kNext;
+}
+
+static int vu1p_191404b899281e48_c3(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x3120: goto L_3120;
+    case 0x3148: goto L_3148;
+    case 0x3290: goto L_3290;
+    case 0x3518: goto L_3518;
+    case 0x3598: goto L_3598;
+    case 0x35C0: goto L_35C0;
+    case 0x3608: goto L_3608;
+    case 0x3808: goto L_3808;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_3120:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
@@ -27022,6 +27218,30 @@ L_3848:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x3850; return kNext;
+}
+
+static int vu1p_191404b899281e48_c4(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x3850: goto L_3850;
+    case 0x3878: goto L_3878;
+    case 0x39D8: goto L_39D8;
+    case 0x3C70: goto L_3C70;
+    case 0x3CC8: goto L_3CC8;
+    case 0x3CE8: goto L_3CE8;
+    case 0x3E70: goto L_3E70;
+    case 0x3F48: goto L_3F48;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_3850:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
@@ -28946,14 +29166,105 @@ L_3FF8:
     }
     ++cyc;
     syncAll(J); J.st.pc = 0x0; { J.cyc = cyc; return kBail; }
+    cycIO = cyc; pcIO = 0x0; return kNext;
 }
 
-int vu1p_6a8c8db94cf40064(VU1JitCtx &J, uint32_t pc)
+int vu1p_191404b899281e48(VU1JitCtx &J, uint32_t pc)
 {
     using namespace vu1jit;
     uint64_t cyc = J.cyc;
-dispatch:
     J.bkReg = -1;
+    for (;;)
+    {
+        int r_;
+        switch (pc)
+        {
+        case 0x0:
+        case 0x50:
+        case 0x78:
+        case 0x88:
+        case 0xC0:
+        case 0x150:
+        case 0x1B8:
+        case 0x328:
+        case 0x470:
+        case 0x5A8:
+        case 0x730:
+        case 0x7E8:
+        case 0x858:
+        case 0x980:
+        case 0xA58:
+        case 0xB28:
+        case 0xE38:
+            r_ = vu1p_191404b899281e48_c0(J, cyc, pc);
+            break;
+        case 0x1800:
+        case 0x1810:
+        case 0x18F8:
+        case 0x19C0:
+        case 0x1AE0:
+        case 0x1B00:
+        case 0x1B38:
+        case 0x1B70:
+        case 0x1C00:
+        case 0x1C68:
+        case 0x1D78:
+        case 0x1EF0:
+        case 0x1F48:
+        case 0x20C8:
+        case 0x20E0:
+        case 0x2258:
+            r_ = vu1p_191404b899281e48_c1(J, cyc, pc);
+            break;
+        case 0x22E0:
+        case 0x2318:
+        case 0x2338:
+        case 0x23C8:
+        case 0x2430:
+        case 0x2670:
+        case 0x2920:
+        case 0x2978:
+        case 0x2AF0:
+        case 0x2C70:
+        case 0x3080:
+            r_ = vu1p_191404b899281e48_c2(J, cyc, pc);
+            break;
+        case 0x3120:
+        case 0x3148:
+        case 0x3290:
+        case 0x3518:
+        case 0x3598:
+        case 0x35C0:
+        case 0x3608:
+        case 0x3808:
+            r_ = vu1p_191404b899281e48_c3(J, cyc, pc);
+            break;
+        case 0x3850:
+        case 0x3878:
+        case 0x39D8:
+        case 0x3C70:
+        case 0x3CC8:
+        case 0x3CE8:
+        case 0x3E70:
+        case 0x3F48:
+            r_ = vu1p_191404b899281e48_c4(J, cyc, pc);
+            break;
+        default: syncAll(J); J.st.pc = pc; { J.cyc = cyc; return kNoEntry; }
+        }
+        if (r_ != kNext)
+            return r_;
+    }
+}
+
+static int vu1p_6a8c8db94cf40064_c0(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
     switch (pc)
     {
     case 0x0: goto L_0000;
@@ -28978,51 +29289,7 @@ dispatch:
     case 0x980: goto L_0980;
     case 0xB50: goto L_0B50;
     case 0xE38: goto L_0E38;
-    case 0x1800: goto L_1800;
-    case 0x1810: goto L_1810;
-    case 0x1820: goto L_1820;
-    case 0x18F8: goto L_18F8;
-    case 0x19C0: goto L_19C0;
-    case 0x1AE0: goto L_1AE0;
-    case 0x1B00: goto L_1B00;
-    case 0x1B38: goto L_1B38;
-    case 0x1B70: goto L_1B70;
-    case 0x1C00: goto L_1C00;
-    case 0x1C68: goto L_1C68;
-    case 0x1D78: goto L_1D78;
-    case 0x1EF0: goto L_1EF0;
-    case 0x1F48: goto L_1F48;
-    case 0x20C8: goto L_20C8;
-    case 0x20E0: goto L_20E0;
-    case 0x2258: goto L_2258;
-    case 0x22E0: goto L_22E0;
-    case 0x2318: goto L_2318;
-    case 0x2338: goto L_2338;
-    case 0x23C8: goto L_23C8;
-    case 0x2430: goto L_2430;
-    case 0x2670: goto L_2670;
-    case 0x2920: goto L_2920;
-    case 0x2978: goto L_2978;
-    case 0x2AF0: goto L_2AF0;
-    case 0x2C70: goto L_2C70;
-    case 0x3080: goto L_3080;
-    case 0x3120: goto L_3120;
-    case 0x3148: goto L_3148;
-    case 0x3290: goto L_3290;
-    case 0x3518: goto L_3518;
-    case 0x3598: goto L_3598;
-    case 0x35C0: goto L_35C0;
-    case 0x3608: goto L_3608;
-    case 0x3808: goto L_3808;
-    case 0x3850: goto L_3850;
-    case 0x3878: goto L_3878;
-    case 0x39D8: goto L_39D8;
-    case 0x3C70: goto L_3C70;
-    case 0x3CC8: goto L_3CC8;
-    case 0x3CE8: goto L_3CE8;
-    case 0x3E70: goto L_3E70;
-    case 0x3F48: goto L_3F48;
-    default: syncAll(J); J.st.pc = pc; { J.cyc = cyc; return kNoEntry; }
+    default: cycIO = cyc; pcIO = pc; return kNext;
     }
 L_0000:
     {
@@ -29934,7 +30201,7 @@ L_0408:
         }
         ++cyc;
         if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        pc = tgt_; goto cdispatch_reset;
     }
 L_0410:
     {
@@ -30908,7 +31175,7 @@ L_08A0:
         }
         ++cyc;
         if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        pc = tgt_; goto cdispatch_reset;
     }
 L_08A8:
     {
@@ -30970,7 +31237,7 @@ L_08D0:
         }
         ++cyc;
         if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        pc = tgt_; goto cdispatch_reset;
     }
 L_08D8:
     {
@@ -31160,7 +31427,7 @@ L_0998:
         }
         ++cyc;
         if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        pc = tgt_; goto cdispatch_reset;
     }
 L_09A0:
     {
@@ -33645,6 +33912,39 @@ L_17F8:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x1800; return kNext;
+}
+
+static int vu1p_6a8c8db94cf40064_c1(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x1800: goto L_1800;
+    case 0x1810: goto L_1810;
+    case 0x1820: goto L_1820;
+    case 0x18F8: goto L_18F8;
+    case 0x19C0: goto L_19C0;
+    case 0x1AE0: goto L_1AE0;
+    case 0x1B00: goto L_1B00;
+    case 0x1B38: goto L_1B38;
+    case 0x1B70: goto L_1B70;
+    case 0x1C00: goto L_1C00;
+    case 0x1C68: goto L_1C68;
+    case 0x1D78: goto L_1D78;
+    case 0x1EF0: goto L_1EF0;
+    case 0x1F48: goto L_1F48;
+    case 0x20C8: goto L_20C8;
+    case 0x20E0: goto L_20E0;
+    case 0x2258: goto L_2258;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_1800:
     {
     }
@@ -36172,6 +36472,33 @@ L_22D8:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x22E0; return kNext;
+}
+
+static int vu1p_6a8c8db94cf40064_c2(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x22E0: goto L_22E0;
+    case 0x2318: goto L_2318;
+    case 0x2338: goto L_2338;
+    case 0x23C8: goto L_23C8;
+    case 0x2430: goto L_2430;
+    case 0x2670: goto L_2670;
+    case 0x2920: goto L_2920;
+    case 0x2978: goto L_2978;
+    case 0x2AF0: goto L_2AF0;
+    case 0x2C70: goto L_2C70;
+    case 0x3080: goto L_3080;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_22E0:
     {
         J.st.vi[1] = (int16_t)(J.st.top & 0x3FF);
@@ -39678,6 +40005,30 @@ L_3118:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x3120; return kNext;
+}
+
+static int vu1p_6a8c8db94cf40064_c3(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x3120: goto L_3120;
+    case 0x3148: goto L_3148;
+    case 0x3290: goto L_3290;
+    case 0x3518: goto L_3518;
+    case 0x3598: goto L_3598;
+    case 0x35C0: goto L_35C0;
+    case 0x3608: goto L_3608;
+    case 0x3808: goto L_3808;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_3120:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
@@ -41344,6 +41695,30 @@ L_3848:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x3850; return kNext;
+}
+
+static int vu1p_6a8c8db94cf40064_c4(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x3850: goto L_3850;
+    case 0x3878: goto L_3878;
+    case 0x39D8: goto L_39D8;
+    case 0x3C70: goto L_3C70;
+    case 0x3CC8: goto L_3CC8;
+    case 0x3CE8: goto L_3CE8;
+    case 0x3E70: goto L_3E70;
+    case 0x3F48: goto L_3F48;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_3850:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
@@ -43268,14 +43643,111 @@ L_3FF8:
     }
     ++cyc;
     syncAll(J); J.st.pc = 0x0; { J.cyc = cyc; return kBail; }
+    cycIO = cyc; pcIO = 0x0; return kNext;
 }
 
-int vu1p_881a4c3dba805241(VU1JitCtx &J, uint32_t pc)
+int vu1p_6a8c8db94cf40064(VU1JitCtx &J, uint32_t pc)
 {
     using namespace vu1jit;
     uint64_t cyc = J.cyc;
-dispatch:
     J.bkReg = -1;
+    for (;;)
+    {
+        int r_;
+        switch (pc)
+        {
+        case 0x0:
+        case 0x28:
+        case 0x50:
+        case 0x78:
+        case 0x128:
+        case 0x248:
+        case 0x310:
+        case 0x340:
+        case 0x408:
+        case 0x430:
+        case 0x4B0:
+        case 0x4F0:
+        case 0x530:
+        case 0x570:
+        case 0x5B0:
+        case 0x5F0:
+        case 0x660:
+        case 0x7C8:
+        case 0x7E8:
+        case 0x980:
+        case 0xB50:
+        case 0xE38:
+            r_ = vu1p_6a8c8db94cf40064_c0(J, cyc, pc);
+            break;
+        case 0x1800:
+        case 0x1810:
+        case 0x1820:
+        case 0x18F8:
+        case 0x19C0:
+        case 0x1AE0:
+        case 0x1B00:
+        case 0x1B38:
+        case 0x1B70:
+        case 0x1C00:
+        case 0x1C68:
+        case 0x1D78:
+        case 0x1EF0:
+        case 0x1F48:
+        case 0x20C8:
+        case 0x20E0:
+        case 0x2258:
+            r_ = vu1p_6a8c8db94cf40064_c1(J, cyc, pc);
+            break;
+        case 0x22E0:
+        case 0x2318:
+        case 0x2338:
+        case 0x23C8:
+        case 0x2430:
+        case 0x2670:
+        case 0x2920:
+        case 0x2978:
+        case 0x2AF0:
+        case 0x2C70:
+        case 0x3080:
+            r_ = vu1p_6a8c8db94cf40064_c2(J, cyc, pc);
+            break;
+        case 0x3120:
+        case 0x3148:
+        case 0x3290:
+        case 0x3518:
+        case 0x3598:
+        case 0x35C0:
+        case 0x3608:
+        case 0x3808:
+            r_ = vu1p_6a8c8db94cf40064_c3(J, cyc, pc);
+            break;
+        case 0x3850:
+        case 0x3878:
+        case 0x39D8:
+        case 0x3C70:
+        case 0x3CC8:
+        case 0x3CE8:
+        case 0x3E70:
+        case 0x3F48:
+            r_ = vu1p_6a8c8db94cf40064_c4(J, cyc, pc);
+            break;
+        default: syncAll(J); J.st.pc = pc; { J.cyc = cyc; return kNoEntry; }
+        }
+        if (r_ != kNext)
+            return r_;
+    }
+}
+
+static int vu1p_881a4c3dba805241_c0(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
     switch (pc)
     {
     case 0x0: goto L_0000;
@@ -43297,51 +43769,7 @@ dispatch:
     case 0xA58: goto L_0A58;
     case 0xB50: goto L_0B50;
     case 0xE38: goto L_0E38;
-    case 0x1800: goto L_1800;
-    case 0x1810: goto L_1810;
-    case 0x1820: goto L_1820;
-    case 0x18F8: goto L_18F8;
-    case 0x19C0: goto L_19C0;
-    case 0x1AE0: goto L_1AE0;
-    case 0x1B00: goto L_1B00;
-    case 0x1B38: goto L_1B38;
-    case 0x1B70: goto L_1B70;
-    case 0x1C00: goto L_1C00;
-    case 0x1C68: goto L_1C68;
-    case 0x1D78: goto L_1D78;
-    case 0x1EF0: goto L_1EF0;
-    case 0x1F48: goto L_1F48;
-    case 0x20C8: goto L_20C8;
-    case 0x20E0: goto L_20E0;
-    case 0x2258: goto L_2258;
-    case 0x22E0: goto L_22E0;
-    case 0x2318: goto L_2318;
-    case 0x2338: goto L_2338;
-    case 0x23C8: goto L_23C8;
-    case 0x2430: goto L_2430;
-    case 0x2670: goto L_2670;
-    case 0x2920: goto L_2920;
-    case 0x2978: goto L_2978;
-    case 0x2AF0: goto L_2AF0;
-    case 0x2C70: goto L_2C70;
-    case 0x3080: goto L_3080;
-    case 0x3120: goto L_3120;
-    case 0x3148: goto L_3148;
-    case 0x3290: goto L_3290;
-    case 0x3518: goto L_3518;
-    case 0x3598: goto L_3598;
-    case 0x35C0: goto L_35C0;
-    case 0x3608: goto L_3608;
-    case 0x3808: goto L_3808;
-    case 0x3850: goto L_3850;
-    case 0x3878: goto L_3878;
-    case 0x39D8: goto L_39D8;
-    case 0x3C70: goto L_3C70;
-    case 0x3CC8: goto L_3CC8;
-    case 0x3CE8: goto L_3CE8;
-    case 0x3E70: goto L_3E70;
-    case 0x3F48: goto L_3F48;
-    default: syncAll(J); J.st.pc = pc; { J.cyc = cyc; return kNoEntry; }
+    default: cycIO = cyc; pcIO = pc; return kNext;
     }
 L_0000:
     {
@@ -48020,6 +48448,39 @@ L_17F8:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x1800; return kNext;
+}
+
+static int vu1p_881a4c3dba805241_c1(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x1800: goto L_1800;
+    case 0x1810: goto L_1810;
+    case 0x1820: goto L_1820;
+    case 0x18F8: goto L_18F8;
+    case 0x19C0: goto L_19C0;
+    case 0x1AE0: goto L_1AE0;
+    case 0x1B00: goto L_1B00;
+    case 0x1B38: goto L_1B38;
+    case 0x1B70: goto L_1B70;
+    case 0x1C00: goto L_1C00;
+    case 0x1C68: goto L_1C68;
+    case 0x1D78: goto L_1D78;
+    case 0x1EF0: goto L_1EF0;
+    case 0x1F48: goto L_1F48;
+    case 0x20C8: goto L_20C8;
+    case 0x20E0: goto L_20E0;
+    case 0x2258: goto L_2258;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_1800:
     {
     }
@@ -50547,6 +51008,33 @@ L_22D8:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x22E0; return kNext;
+}
+
+static int vu1p_881a4c3dba805241_c2(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x22E0: goto L_22E0;
+    case 0x2318: goto L_2318;
+    case 0x2338: goto L_2338;
+    case 0x23C8: goto L_23C8;
+    case 0x2430: goto L_2430;
+    case 0x2670: goto L_2670;
+    case 0x2920: goto L_2920;
+    case 0x2978: goto L_2978;
+    case 0x2AF0: goto L_2AF0;
+    case 0x2C70: goto L_2C70;
+    case 0x3080: goto L_3080;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_22E0:
     {
         J.st.vi[1] = (int16_t)(J.st.top & 0x3FF);
@@ -54053,6 +54541,30 @@ L_3118:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x3120; return kNext;
+}
+
+static int vu1p_881a4c3dba805241_c3(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x3120: goto L_3120;
+    case 0x3148: goto L_3148;
+    case 0x3290: goto L_3290;
+    case 0x3518: goto L_3518;
+    case 0x3598: goto L_3598;
+    case 0x35C0: goto L_35C0;
+    case 0x3608: goto L_3608;
+    case 0x3808: goto L_3808;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_3120:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
@@ -55719,6 +56231,30 @@ L_3848:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x3850; return kNext;
+}
+
+static int vu1p_881a4c3dba805241_c4(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x3850: goto L_3850;
+    case 0x3878: goto L_3878;
+    case 0x39D8: goto L_39D8;
+    case 0x3C70: goto L_3C70;
+    case 0x3CC8: goto L_3CC8;
+    case 0x3CE8: goto L_3CE8;
+    case 0x3E70: goto L_3E70;
+    case 0x3F48: goto L_3F48;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_3850:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
@@ -57643,14 +58179,108 @@ L_3FF8:
     }
     ++cyc;
     syncAll(J); J.st.pc = 0x0; { J.cyc = cyc; return kBail; }
+    cycIO = cyc; pcIO = 0x0; return kNext;
 }
 
-int vu1p_f879c5a37832fb74(VU1JitCtx &J, uint32_t pc)
+int vu1p_881a4c3dba805241(VU1JitCtx &J, uint32_t pc)
 {
     using namespace vu1jit;
     uint64_t cyc = J.cyc;
-dispatch:
     J.bkReg = -1;
+    for (;;)
+    {
+        int r_;
+        switch (pc)
+        {
+        case 0x0:
+        case 0x28:
+        case 0x50:
+        case 0x78:
+        case 0x88:
+        case 0xC0:
+        case 0x128:
+        case 0x150:
+        case 0x248:
+        case 0x328:
+        case 0x470:
+        case 0x5A8:
+        case 0x730:
+        case 0x7E8:
+        case 0x858:
+        case 0x980:
+        case 0xA58:
+        case 0xB50:
+        case 0xE38:
+            r_ = vu1p_881a4c3dba805241_c0(J, cyc, pc);
+            break;
+        case 0x1800:
+        case 0x1810:
+        case 0x1820:
+        case 0x18F8:
+        case 0x19C0:
+        case 0x1AE0:
+        case 0x1B00:
+        case 0x1B38:
+        case 0x1B70:
+        case 0x1C00:
+        case 0x1C68:
+        case 0x1D78:
+        case 0x1EF0:
+        case 0x1F48:
+        case 0x20C8:
+        case 0x20E0:
+        case 0x2258:
+            r_ = vu1p_881a4c3dba805241_c1(J, cyc, pc);
+            break;
+        case 0x22E0:
+        case 0x2318:
+        case 0x2338:
+        case 0x23C8:
+        case 0x2430:
+        case 0x2670:
+        case 0x2920:
+        case 0x2978:
+        case 0x2AF0:
+        case 0x2C70:
+        case 0x3080:
+            r_ = vu1p_881a4c3dba805241_c2(J, cyc, pc);
+            break;
+        case 0x3120:
+        case 0x3148:
+        case 0x3290:
+        case 0x3518:
+        case 0x3598:
+        case 0x35C0:
+        case 0x3608:
+        case 0x3808:
+            r_ = vu1p_881a4c3dba805241_c3(J, cyc, pc);
+            break;
+        case 0x3850:
+        case 0x3878:
+        case 0x39D8:
+        case 0x3C70:
+        case 0x3CC8:
+        case 0x3CE8:
+        case 0x3E70:
+        case 0x3F48:
+            r_ = vu1p_881a4c3dba805241_c4(J, cyc, pc);
+            break;
+        default: syncAll(J); J.st.pc = pc; { J.cyc = cyc; return kNoEntry; }
+        }
+        if (r_ != kNext)
+            return r_;
+    }
+}
+
+static int vu1p_f879c5a37832fb74_c0(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
     switch (pc)
     {
     case 0x0: goto L_0000;
@@ -57679,52 +58309,7 @@ dispatch:
     case 0xA80: goto L_0A80;
     case 0xB28: goto L_0B28;
     case 0xE38: goto L_0E38;
-    case 0x1800: goto L_1800;
-    case 0x1810: goto L_1810;
-    case 0x1820: goto L_1820;
-    case 0x18F8: goto L_18F8;
-    case 0x19C0: goto L_19C0;
-    case 0x1AE0: goto L_1AE0;
-    case 0x1B00: goto L_1B00;
-    case 0x1B38: goto L_1B38;
-    case 0x1B70: goto L_1B70;
-    case 0x1C00: goto L_1C00;
-    case 0x1C68: goto L_1C68;
-    case 0x1D78: goto L_1D78;
-    case 0x1EF0: goto L_1EF0;
-    case 0x1F48: goto L_1F48;
-    case 0x20C8: goto L_20C8;
-    case 0x20E0: goto L_20E0;
-    case 0x2258: goto L_2258;
-    case 0x22E0: goto L_22E0;
-    case 0x2318: goto L_2318;
-    case 0x2338: goto L_2338;
-    case 0x23C8: goto L_23C8;
-    case 0x2430: goto L_2430;
-    case 0x2670: goto L_2670;
-    case 0x2920: goto L_2920;
-    case 0x2978: goto L_2978;
-    case 0x2AF0: goto L_2AF0;
-    case 0x2C70: goto L_2C70;
-    case 0x3080: goto L_3080;
-    case 0x30F8: goto L_30F8;
-    case 0x3120: goto L_3120;
-    case 0x3148: goto L_3148;
-    case 0x3290: goto L_3290;
-    case 0x3518: goto L_3518;
-    case 0x3598: goto L_3598;
-    case 0x35C0: goto L_35C0;
-    case 0x3608: goto L_3608;
-    case 0x3808: goto L_3808;
-    case 0x3850: goto L_3850;
-    case 0x3878: goto L_3878;
-    case 0x39D8: goto L_39D8;
-    case 0x3C70: goto L_3C70;
-    case 0x3CC8: goto L_3CC8;
-    case 0x3CE8: goto L_3CE8;
-    case 0x3E70: goto L_3E70;
-    case 0x3F48: goto L_3F48;
-    default: syncAll(J); J.st.pc = pc; { J.cyc = cyc; return kNoEntry; }
+    default: cycIO = cyc; pcIO = pc; return kNext;
     }
 L_0000:
     {
@@ -60668,7 +61253,7 @@ L_0AE8:
         }
         ++cyc;
         if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        pc = tgt_; goto cdispatch_reset;
     }
 L_0AF0:
     {
@@ -60846,7 +61431,7 @@ L_0B80:
         }
         ++cyc;
         if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        pc = tgt_; goto cdispatch_reset;
     }
 L_0B88:
     {
@@ -60903,7 +61488,7 @@ L_0BA0:
         }
         ++cyc;
         if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        pc = tgt_; goto cdispatch_reset;
     }
 L_0BA8:
     {
@@ -61057,7 +61642,7 @@ L_0C18:
         }
         ++cyc;
         if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        pc = tgt_; goto cdispatch_reset;
     }
 L_0C20:
     {
@@ -62883,6 +63468,39 @@ L_17F8:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x1800; return kNext;
+}
+
+static int vu1p_f879c5a37832fb74_c1(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x1800: goto L_1800;
+    case 0x1810: goto L_1810;
+    case 0x1820: goto L_1820;
+    case 0x18F8: goto L_18F8;
+    case 0x19C0: goto L_19C0;
+    case 0x1AE0: goto L_1AE0;
+    case 0x1B00: goto L_1B00;
+    case 0x1B38: goto L_1B38;
+    case 0x1B70: goto L_1B70;
+    case 0x1C00: goto L_1C00;
+    case 0x1C68: goto L_1C68;
+    case 0x1D78: goto L_1D78;
+    case 0x1EF0: goto L_1EF0;
+    case 0x1F48: goto L_1F48;
+    case 0x20C8: goto L_20C8;
+    case 0x20E0: goto L_20E0;
+    case 0x2258: goto L_2258;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_1800:
     {
     }
@@ -65839,6 +66457,33 @@ L_22D8:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x22E0; return kNext;
+}
+
+static int vu1p_f879c5a37832fb74_c2(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x22E0: goto L_22E0;
+    case 0x2318: goto L_2318;
+    case 0x2338: goto L_2338;
+    case 0x23C8: goto L_23C8;
+    case 0x2430: goto L_2430;
+    case 0x2670: goto L_2670;
+    case 0x2920: goto L_2920;
+    case 0x2978: goto L_2978;
+    case 0x2AF0: goto L_2AF0;
+    case 0x2C70: goto L_2C70;
+    case 0x3080: goto L_3080;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_22E0:
     {
         J.st.vi[1] = (int16_t)(J.st.top & 0x3FF);
@@ -70102,6 +70747,31 @@ L_30F0:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x30F8; return kNext;
+}
+
+static int vu1p_f879c5a37832fb74_c3(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x30F8: goto L_30F8;
+    case 0x3120: goto L_3120;
+    case 0x3148: goto L_3148;
+    case 0x3290: goto L_3290;
+    case 0x3518: goto L_3518;
+    case 0x3598: goto L_3598;
+    case 0x35C0: goto L_35C0;
+    case 0x3608: goto L_3608;
+    case 0x3808: goto L_3808;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_30F8:
     {
         J.st.vi[1] = (int16_t)(J.st.vi[0] + (64));
@@ -72087,6 +72757,30 @@ L_3848:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x3850; return kNext;
+}
+
+static int vu1p_f879c5a37832fb74_c4(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x3850: goto L_3850;
+    case 0x3878: goto L_3878;
+    case 0x39D8: goto L_39D8;
+    case 0x3C70: goto L_3C70;
+    case 0x3CC8: goto L_3CC8;
+    case 0x3CE8: goto L_3CE8;
+    case 0x3E70: goto L_3E70;
+    case 0x3F48: goto L_3F48;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_3850:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
@@ -74344,14 +75038,116 @@ L_3FF8:
     }
     ++cyc;
     syncAll(J); J.st.pc = 0x0; { J.cyc = cyc; return kBail; }
+    cycIO = cyc; pcIO = 0x0; return kNext;
 }
 
-int vu1p_fafc18565dc0acc1(VU1JitCtx &J, uint32_t pc)
+int vu1p_f879c5a37832fb74(VU1JitCtx &J, uint32_t pc)
 {
     using namespace vu1jit;
     uint64_t cyc = J.cyc;
-dispatch:
     J.bkReg = -1;
+    for (;;)
+    {
+        int r_;
+        switch (pc)
+        {
+        case 0x0:
+        case 0x28:
+        case 0x50:
+        case 0x78:
+        case 0x128:
+        case 0x200:
+        case 0x248:
+        case 0x380:
+        case 0x400:
+        case 0x440:
+        case 0x488:
+        case 0x6B8:
+        case 0x6C8:
+        case 0x718:
+        case 0x7E8:
+        case 0x820:
+        case 0x848:
+        case 0x870:
+        case 0x950:
+        case 0x980:
+        case 0x990:
+        case 0x9D0:
+        case 0xA10:
+        case 0xA80:
+        case 0xB28:
+        case 0xE38:
+            r_ = vu1p_f879c5a37832fb74_c0(J, cyc, pc);
+            break;
+        case 0x1800:
+        case 0x1810:
+        case 0x1820:
+        case 0x18F8:
+        case 0x19C0:
+        case 0x1AE0:
+        case 0x1B00:
+        case 0x1B38:
+        case 0x1B70:
+        case 0x1C00:
+        case 0x1C68:
+        case 0x1D78:
+        case 0x1EF0:
+        case 0x1F48:
+        case 0x20C8:
+        case 0x20E0:
+        case 0x2258:
+            r_ = vu1p_f879c5a37832fb74_c1(J, cyc, pc);
+            break;
+        case 0x22E0:
+        case 0x2318:
+        case 0x2338:
+        case 0x23C8:
+        case 0x2430:
+        case 0x2670:
+        case 0x2920:
+        case 0x2978:
+        case 0x2AF0:
+        case 0x2C70:
+        case 0x3080:
+            r_ = vu1p_f879c5a37832fb74_c2(J, cyc, pc);
+            break;
+        case 0x30F8:
+        case 0x3120:
+        case 0x3148:
+        case 0x3290:
+        case 0x3518:
+        case 0x3598:
+        case 0x35C0:
+        case 0x3608:
+        case 0x3808:
+            r_ = vu1p_f879c5a37832fb74_c3(J, cyc, pc);
+            break;
+        case 0x3850:
+        case 0x3878:
+        case 0x39D8:
+        case 0x3C70:
+        case 0x3CC8:
+        case 0x3CE8:
+        case 0x3E70:
+        case 0x3F48:
+            r_ = vu1p_f879c5a37832fb74_c4(J, cyc, pc);
+            break;
+        default: syncAll(J); J.st.pc = pc; { J.cyc = cyc; return kNoEntry; }
+        }
+        if (r_ != kNext)
+            return r_;
+    }
+}
+
+static int vu1p_fb380b2d6e1cbfc5_c0(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
     switch (pc)
     {
     case 0x0: goto L_0000;
@@ -74359,8 +75155,8 @@ dispatch:
     case 0x50: goto L_0050;
     case 0x78: goto L_0078;
     case 0x88: goto L_0088;
-    case 0x1A8: goto L_01A8;
-    case 0x250: goto L_0250;
+    case 0x128: goto L_0128;
+    case 0x248: goto L_0248;
     case 0x310: goto L_0310;
     case 0x340: goto L_0340;
     case 0x408: goto L_0408;
@@ -74380,54 +75176,10 @@ dispatch:
     case 0x980: goto L_0980;
     case 0x9C0: goto L_09C0;
     case 0xA58: goto L_0A58;
-    case 0xB28: goto L_0B28;
+    case 0xB18: goto L_0B18;
     case 0xD30: goto L_0D30;
     case 0xE38: goto L_0E38;
-    case 0x1800: goto L_1800;
-    case 0x1810: goto L_1810;
-    case 0x1820: goto L_1820;
-    case 0x18F8: goto L_18F8;
-    case 0x19C0: goto L_19C0;
-    case 0x1AE0: goto L_1AE0;
-    case 0x1B00: goto L_1B00;
-    case 0x1B38: goto L_1B38;
-    case 0x1B70: goto L_1B70;
-    case 0x1C00: goto L_1C00;
-    case 0x1C68: goto L_1C68;
-    case 0x1D78: goto L_1D78;
-    case 0x1EF0: goto L_1EF0;
-    case 0x1F48: goto L_1F48;
-    case 0x20C8: goto L_20C8;
-    case 0x20E0: goto L_20E0;
-    case 0x2258: goto L_2258;
-    case 0x22E0: goto L_22E0;
-    case 0x2318: goto L_2318;
-    case 0x2338: goto L_2338;
-    case 0x23C8: goto L_23C8;
-    case 0x2430: goto L_2430;
-    case 0x2670: goto L_2670;
-    case 0x2920: goto L_2920;
-    case 0x2978: goto L_2978;
-    case 0x2AF0: goto L_2AF0;
-    case 0x2C70: goto L_2C70;
-    case 0x3080: goto L_3080;
-    case 0x3120: goto L_3120;
-    case 0x3148: goto L_3148;
-    case 0x3290: goto L_3290;
-    case 0x3518: goto L_3518;
-    case 0x3598: goto L_3598;
-    case 0x35C0: goto L_35C0;
-    case 0x3608: goto L_3608;
-    case 0x3808: goto L_3808;
-    case 0x3850: goto L_3850;
-    case 0x3878: goto L_3878;
-    case 0x39D8: goto L_39D8;
-    case 0x3C70: goto L_3C70;
-    case 0x3CC8: goto L_3CC8;
-    case 0x3CE8: goto L_3CE8;
-    case 0x3E70: goto L_3E70;
-    case 0x3F48: goto L_3F48;
-    default: syncAll(J); J.st.pc = pc; { J.cyc = cyc; return kNoEntry; }
+    default: cycIO = cyc; pcIO = pc; return kNext;
     }
 L_0000:
     {
@@ -74493,518 +75245,501 @@ L_0048:
 L_0050:
     stallTo(J, cyc, J.vir[2]);
     {
-        storeVF<15>(J, 9, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (1))));
-        J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vfr[9][2] = cyc + 4; J.vfr[9][3] = cyc + 4;
+        storeVF<15>(J, 7, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (1))));
+        J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4; J.vfr[7][2] = cyc + 4; J.vfr[7][3] = cyc + 4;
     }
     ++cyc;
 L_0058:
-    stallTo(J, cyc, umax(J.vfr[9][3], J.vir[2]));
+    stallTo(J, cyc, J.vir[2]);
     {
-        const __m128 u_ = itof(V(J,9), 1.0f);
-        storeVF<14>(J, 13, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (0))));
-        storeVF<1>(J, 9, u_);
-        J.vfr[9][3] = cyc + 4; J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
-    }
-    ++cyc;
-L_0060:
-    stallTo(J, cyc, umax(J.vfr[9][3], J.vfr[5][3]));
-    {
-        const __m128 u_ = clampF(_mm_mul_ps(V(J,9), V(J,5)));
-        storeVF<1>(J, 9, u_);
-        J.vfr[9][3] = cyc + 4;
-    }
-    ++cyc;
-L_0068:
-    stallTo(J, cyc, umax(umax(J.vfr[13][0], J.vfr[13][1]), J.vfr[13][2]));
-    {
-        const __m128 u_ = itof(V(J,13), (1.0f/4096.0f));
-        storeVF<14>(J, 5, u_);
+        storeVF<14>(J, 5, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (0))));
         J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4;
     }
     ++cyc;
-L_0070:
-    stallTo(J, cyc, J.vfr[9][3]);
+L_0060:
     {
-        const __m128 u_ = ftoi(V(J,9), 1.0f);
-        storeVF<1>(J, 9, u_);
-        J.vfr[9][3] = cyc + 4;
+        J.st.vi[3] = (int16_t)(J.st.vi[0] + (32767));
+        J.vir[3] = cyc + 1;
+    }
+    ++cyc;
+L_0068:
+    {
+        J.st.vi[3] = (int16_t)(J.st.vi[4] & J.st.vi[3]);
+        J.vir[3] = cyc + 1;
+    }
+    ++cyc;
+L_0070:
+    {
+        const __m128 u_ = itof(V(J,7), 1.0f);
+        J.st.vi[3] = (int16_t)(J.st.vi[3] + J.st.vi[3]);
+        storeVF<1>(J, 7, u_);
+        J.vfr[7][3] = cyc + 4; J.vir[3] = cyc + 1;
     }
     ++cyc;
 L_0078:
-    stallTo(J, cyc, umax(umax(umax(J.vfr[1][0], J.vfr[1][1]), umax(J.vfr[1][2], J.vfr[1][3])), J.vfr[5][0]));
+    stallTo(J, cyc, J.vir[3]);
     {
-        const __m128 a_ = clampF(_mm_mul_ps(V(J,1), bc<0>(V(J,5))));
-        storeACC<15>(J, a_);
-        J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
+        J.st.vi[3] = (int16_t)(J.st.vi[3] + J.st.vi[3]);
+        J.vir[3] = cyc + 1;
     }
     ++cyc;
 L_0080:
-    stallTo(J, cyc, umax(umax(umax(J.vfr[2][0], J.vfr[2][1]), umax(J.vfr[2][2], J.vfr[2][3])), umax(J.vfr[5][1], J.vir[2])));
+    stallTo(J, cyc, umax(umax(J.vfr[5][0], J.vfr[5][1]), umax(J.vfr[5][2], J.vir[2])));
     {
-        const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,2), bc<1>(V(J,5)))));
-        storeVF<14>(J, 14, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (2))));
-        storeACC<15>(J, a_);
-        J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4; J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
+        const __m128 u_ = itof(V(J,5), (1.0f/4096.0f));
+        { uint32_t w_; std::memcpy(&w_, qw(J, J.st.vi[2] + (0)) + 12, 4); J.st.vi[4] = (int16_t)((int16_t)(w_ & 0xFFFF)); }
+        storeVF<14>(J, 5, u_);
+        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4; J.vir[4] = cyc + 4;
     }
     ++cyc;
 L_0088:
-    stallTo(J, cyc, umax(umax(umax(J.vfr[3][0], J.vfr[3][1]), umax(J.vfr[3][2], J.vfr[3][3])), umax(J.vfr[5][2], J.vir[2])));
+    stallTo(J, cyc, umax(umax(J.vfr[6][1], J.vfr[6][2]), J.vir[1]));
     {
-        const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,3), bc<2>(V(J,5)))));
-        storeVF<14>(J, 5, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (4))));
-        storeACC<15>(J, a_);
-        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4; J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
+        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,6));
     }
     ++cyc;
 L_0090:
-    stallTo(J, cyc, umax(umax(umax(J.vfr[4][0], J.vfr[4][1]), umax(J.vfr[4][2], J.vfr[4][3])), umax(umax(J.vfr[9][0], J.vfr[9][1]), umax(J.vfr[9][2], J.vfr[9][3]))));
+    stallTo(J, cyc, umax(umax(J.vfr[7][3], J.vfr[5][3]), umax(J.vir[2], J.vir[3])));
     {
-        const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-        storeVF<15>(J, 13, V(J,9));
-        storeVF<15>(J, 12, u_);
-        J.vfr[12][0] = cyc + 4; J.vfr[12][1] = cyc + 4; J.vfr[12][2] = cyc + 4; J.vfr[12][3] = cyc + 4; J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4; J.vfr[13][3] = cyc + 4;
+        const __m128 u_ = clampF(_mm_mul_ps(V(J,7), V(J,5)));
+        J.st.vi[3] = (int16_t)(J.st.vi[3] + J.st.vi[2]);
+        storeVF<1>(J, 7, u_);
+        J.vfr[7][3] = cyc + 4; J.vir[3] = cyc + 1;
     }
     ++cyc;
 L_0098:
     stallTo(J, cyc, J.vir[2]);
     {
-        storeVF<15>(J, 9, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (5))));
-        J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vfr[9][2] = cyc + 4; J.vfr[9][3] = cyc + 4;
+        J.st.vi[2] = (int16_t)(J.st.vi[2] + (4));
+        J.vir[2] = cyc + 1;
     }
     ++cyc;
 L_00A0:
     {
-        const __m128 u_ = itof(V(J,14), (1.0f/4096.0f));
-        storeVF<12>(J, 14, u_);
-        J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4;
-    }
-    ++cyc;
-L_00A8:
-    {
-        const __m128 u_ = itof(V(J,5), (1.0f/4096.0f));
-        storeVF<14>(J, 5, u_);
-        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4;
-    }
-    ++cyc;
-L_00B0:
-    {
-        waitQ(J, cyc);
-        const __m128 a_ = clampF(_mm_mul_ps(V(J,0), bc<2>(V(J,15))));
-        opDIV(J, cyc, vfLane(J,0,3), vfLane(J,12,3));
-        storeACC<1>(J, a_);
-        J.accr[3] = cyc + 1;
-    }
-    ++cyc;
-L_00B8:
-    {
-        const __m128 u_ = itof(V(J,9), 1.0f);
-        storeVF<1>(J, 9, u_);
-        J.vfr[9][3] = cyc + 4;
-    }
-    ++cyc;
-L_00C0:
-    {
-        const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,12), bc<3>(V(J,15)))));
-        storeVF<1>(J, 6, u_);
-        J.vfr[6][3] = cyc + 4;
-    }
-    ++cyc;
-L_00C8:
-    {
         const __m128 a_ = clampF(_mm_mul_ps(V(J,1), bc<0>(V(J,5))));
-        storeACC<15>(J, a_);
-        J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
-    }
-    ++cyc;
-L_00D0:
-    {
-        const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,2), bc<1>(V(J,5)))));
-        storeACC<15>(J, a_);
-        J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
-    }
-    ++cyc;
-L_00D8:
-    {
-        const __m128 u_ = clampF(_mm_mul_ps(V(J,9), V(J,5)));
-        storeVF<1>(J, 9, u_);
-        J.vfr[9][3] = cyc + 4;
-    }
-    ++cyc;
-L_00E0:
-    {
-        const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,3), bc<2>(V(J,5)))));
-        J.st.vi[3] = (int16_t)(J.st.vi[0] + (32767));
-        storeACC<15>(J, a_);
-        J.vir[3] = cyc + 1; J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
-    }
-    ++cyc;
-L_00E8:
-    {
-        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,12), _mm_set1_ps(J.st.q)));
-        J.st.vi[3] = (int16_t)(J.st.vi[4] & J.st.vi[3]);
-        storeVF<14>(J, 11, u_);
-        J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4; J.vfr[11][2] = cyc + 4; J.vir[3] = cyc + 1;
-    }
-    ++cyc;
-L_00F0:
-    {
-        const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-        J.st.vi[3] = (int16_t)(J.st.vi[3] + J.st.vi[3]);
-        storeVF<15>(J, 12, u_);
-        J.vfr[12][0] = cyc + 4; J.vfr[12][1] = cyc + 4; J.vfr[12][2] = cyc + 4; J.vfr[12][3] = cyc + 4; J.vir[3] = cyc + 1;
-    }
-    ++cyc;
-L_00F8:
-    {
-        const __m128 u_ = ftoi(V(J,9), 1.0f);
-        J.st.vi[3] = (int16_t)(J.st.vi[3] + J.st.vi[3]);
-        storeVF<1>(J, 9, u_);
-        J.vfr[9][3] = cyc + 4; J.vir[3] = cyc + 1;
-    }
-    ++cyc;
-L_0100:
-    {
-        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,14), _mm_set1_ps(J.st.q)));
-        storeVF<14>(J, 14, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (6))));
-        storeVF<14>(J, 10, u_);
-        J.vfr[10][0] = cyc + 4; J.vfr[10][1] = cyc + 4; J.vfr[10][2] = cyc + 4; J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4;
-    }
-    ++cyc;
-L_0108:
-    {
-        const __m128 u_ = ftoi(V(J,11), 16.0f);
-        storeVF<14>(J, 11, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (8))));
-        storeVF<14>(J, 5, u_);
-        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4; J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4; J.vfr[11][2] = cyc + 4;
-    }
-    ++cyc;
-L_0110:
-    {
-        waitQ(J, cyc);
-        const __m128 u_ = vmax(V(J,6), _mm_set1_ps(vfLane(J,15,0)));
-        opDIV(J, cyc, vfLane(J,0,3), vfLane(J,12,3));
-        storeVF<1>(J, 6, u_);
-        J.vfr[6][3] = cyc + 4;
-    }
-    ++cyc;
-L_0118:
-    {
-        const __m128 a_ = clampF(_mm_mul_ps(V(J,0), bc<2>(V(J,15))));
-        storeVF<15>(J, 7, V(J,9));
-        storeACC<1>(J, a_);
-        J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4; J.vfr[7][2] = cyc + 4; J.vfr[7][3] = cyc + 4; J.accr[3] = cyc + 1;
-    }
-    ++cyc;
-L_0120:
-    {
-        const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,12), bc<3>(V(J,15)))));
-        storeVF<15>(J, 9, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (9))));
-        storeVF<1>(J, 12, u_);
-        J.vfr[12][3] = cyc + 4; J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vfr[9][2] = cyc + 4; J.vfr[9][3] = cyc + 4;
-    }
-    ++cyc;
-L_0128:
-    {
-        const __m128 u_ = itof(V(J,11), (1.0f/4096.0f));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,6));
-        storeVF<14>(J, 11, u_);
-        J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4; J.vfr[11][2] = cyc + 4;
-    }
-    ++cyc;
-L_0130:
-    {
-        const __m128 u_ = vmin(V(J,6), _mm_set1_ps(vfLane(J,15,1)));
-        { uint32_t w_; std::memcpy(&w_, qw(J, J.st.vi[2] + (0)) + 12, 4); J.st.vi[4] = (int16_t)((int16_t)(w_ & 0xFFFF)); }
-        storeVF<1>(J, 6, u_);
-        J.vfr[6][3] = cyc + 4; J.vir[4] = cyc + 4;
-    }
-    ++cyc;
-L_0138:
-    {
-        const __m128 u_ = itof(V(J,14), (1.0f/4096.0f));
-        storeVF<15>(J, 8, V(J,13));
-        storeVF<12>(J, 14, u_);
-        J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[8][0] = cyc + 4; J.vfr[8][1] = cyc + 4; J.vfr[8][2] = cyc + 4; J.vfr[8][3] = cyc + 4;
-    }
-    ++cyc;
-L_0140:
-    {
-        const __m128 u_ = itof(V(J,9), 1.0f);
-        storeVF<15>(J, 13, V(J,7));
-        storeVF<1>(J, 9, u_);
-        J.vfr[9][3] = cyc + 4; J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4; J.vfr[13][3] = cyc + 4;
-    }
-    ++cyc;
-L_0148:
-    {
-        const __m128 a_ = clampF(_mm_mul_ps(V(J,1), bc<0>(V(J,11))));
-        storeVF<15>(J, 7, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (13))));
-        storeACC<15>(J, a_);
-        J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4; J.vfr[7][2] = cyc + 4; J.vfr[7][3] = cyc + 4; J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
-    }
-    ++cyc;
-L_0150:
-    {
-        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,12), _mm_set1_ps(J.st.q)));
-        { uint32_t w_; std::memcpy(&w_, qw(J, J.st.vi[2] + (4)) + 12, 4); J.st.vi[5] = (int16_t)((int16_t)(w_ & 0xFFFF)); }
-        storeVF<14>(J, 12, u_);
-        J.vfr[12][0] = cyc + 4; J.vfr[12][1] = cyc + 4; J.vfr[12][2] = cyc + 4; J.vir[5] = cyc + 4;
-    }
-    ++cyc;
-L_0158:
-    {
-        const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,2), bc<1>(V(J,11)))));
-        J.st.vi[3] = (int16_t)(J.st.vi[3] + J.st.vi[2]);
-        storeACC<15>(J, a_);
-        J.vir[3] = cyc + 1; J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
-    }
-    ++cyc;
-L_0160:
-    {
-        const __m128 u_ = clampF(_mm_mul_ps(V(J,9), V(J,5)));
         J.st.vi[4] = (int16_t)(J.st.vi[4] + (32767));
-        storeVF<1>(J, 9, u_);
-        J.vfr[9][3] = cyc + 4; J.vir[4] = cyc + 1;
-    }
-    ++cyc;
-L_0168:
-    {
-        const __m128 u_ = itof(V(J,7), 1.0f);
-        storeMem<1>(J, qw(J, J.st.vi[2] + (204)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
-        storeVF<1>(J, 7, u_);
-        J.vfr[7][3] = cyc + 4;
-    }
-    ++cyc;
-L_0170:
-    {
-        const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,3), bc<2>(V(J,11)))));
-        J.st.vi[4] = (int16_t)(J.st.vi[5] + (32767));
         storeACC<15>(J, a_);
         J.vir[4] = cyc + 1; J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
     ++cyc;
-L_0178:
+L_00A8:
     {
-        const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-        J.st.vi[2] = (int16_t)(J.st.vi[2] + (4));
-        storeVF<15>(J, 11, u_);
-        J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4; J.vfr[11][2] = cyc + 4; J.vfr[11][3] = cyc + 4; J.vir[2] = cyc + 1;
+        const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,2), bc<1>(V(J,5)))));
+        storeMem<1>(J, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeACC<15>(J, a_);
+        J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
     ++cyc;
-L_0180:
+L_00B0:
     {
-        const __m128 u_ = ftoi(V(J,9), 1.0f);
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,8));
-        storeVF<1>(J, 9, u_);
-        J.vfr[9][3] = cyc + 4;
-    }
-    ++cyc;
-L_0188:
-    {
-        const __m128 u_ = clampF(_mm_mul_ps(V(J,7), V(J,5)));
-        storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,5));
+        const __m128 u_ = ftoi(V(J,7), 1.0f);
+        const bool taken_ = (int16_t)rb(J,2) == (int16_t)rb(J,3);
         storeVF<1>(J, 7, u_);
         J.vfr[7][3] = cyc + 4;
-    }
-    ++cyc;
-L_0190:
-    {
-        const __m128 u_ = ftoi(V(J,12), 16.0f);
-        storeVF<14>(J, 12, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (8))));
-        storeVF<14>(J, 5, u_);
-        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4; J.vfr[12][0] = cyc + 4; J.vfr[12][1] = cyc + 4; J.vfr[12][2] = cyc + 4;
-    }
-    ++cyc;
-L_0198:
-    {
-        const __m128 u_ = vmax(V(J,12), _mm_set1_ps(vfLane(J,15,0)));
-        const bool taken_ = (int16_t)rb(J,2) == (int16_t)rb(J,3);
-        storeVF<1>(J, 12, u_);
-        J.vfr[12][3] = cyc + 4;
         ++cyc; J.bkReg = -1;
         {
-            resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,14), _mm_set1_ps(J.st.q)));
-            storeMem<14>(J, qw(J, J.st.vi[2] + (198)), V(J,10));
-            storeVF<14>(J, 14, u_);
-            J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4;
+            const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,3), bc<2>(V(J,5)))));
+            storeVF<14>(J, 5, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (-2))));
+            storeACC<15>(J, a_);
+            J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4; J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
         }
         ++cyc;
-        if (taken_) { goto L_0230; }
-        goto L_01A8;
+        if (taken_) { goto L_0200; }
+        goto L_00C0;
     }
-L_01A0:
-    stallTo(J, cyc, umax(umax(umax(J.vfr[14][0], J.vfr[14][1]), umax(J.vfr[14][2], J.vfr[10][0])), umax(umax(J.vfr[10][1], J.vfr[10][2]), J.vir[2])));
+L_00B8:
+    stallTo(J, cyc, umax(umax(umax(J.vfr[3][0], J.vfr[3][1]), umax(J.vfr[3][2], J.vfr[3][3])), umax(J.vfr[5][2], J.vir[2])));
     {
-        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,14), _mm_set1_ps(J.st.q)));
-        storeMem<14>(J, qw(J, J.st.vi[2] + (198)), V(J,10));
-        storeVF<14>(J, 14, u_);
-        J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4;
-    }
-    ++cyc;
-L_01A8:
-    stallTo(J, cyc, umax(J.vfr[7][3], J.vfr[11][3]));
-    {
-        waitQ(J, cyc);
-        const __m128 u_ = ftoi(V(J,7), 1.0f);
-        opDIV(J, cyc, vfLane(J,0,3), vfLane(J,11,3));
-        storeVF<1>(J, 7, u_);
-        J.vfr[7][3] = cyc + 4;
-    }
-    ++cyc;
-L_01B0:
-    stallTo(J, cyc, umax(umax(umax(J.vfr[15][2], J.vfr[9][0]), umax(J.vfr[9][1], J.vfr[9][2])), J.vfr[9][3]));
-    {
-        const __m128 a_ = clampF(_mm_mul_ps(V(J,0), bc<2>(V(J,15))));
-        storeVF<15>(J, 8, V(J,9));
-        storeACC<1>(J, a_);
-        J.vfr[8][0] = cyc + 4; J.vfr[8][1] = cyc + 4; J.vfr[8][2] = cyc + 4; J.vfr[8][3] = cyc + 4; J.accr[3] = cyc + 1;
-    }
-    ++cyc;
-L_01B8:
-    stallTo(J, cyc, umax(umax(J.vfr[12][0], J.vfr[12][1]), umax(J.vfr[12][2], J.vir[2])));
-    {
-        const __m128 u_ = itof(V(J,12), (1.0f/4096.0f));
-        storeVF<14>(J, 10, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (6))));
-        storeVF<14>(J, 12, u_);
-        J.vfr[12][0] = cyc + 4; J.vfr[12][1] = cyc + 4; J.vfr[12][2] = cyc + 4; J.vfr[10][0] = cyc + 4; J.vfr[10][1] = cyc + 4; J.vfr[10][2] = cyc + 4;
-    }
-    ++cyc;
-L_01C0:
-    {
-        const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,11), bc<3>(V(J,15)))));
-        storeMem<14>(J, qw(J, J.st.vi[2] + (202)), V(J,14));
-        storeVF<1>(J, 10, u_);
-        J.vfr[10][3] = cyc + 4;
-    }
-    ++cyc;
-L_01C8:
-    {
-        const __m128 u_ = ftoi(V(J,6), 16.0f);
-        storeVF<15>(J, 9, V(J,7));
-        storeVF<1>(J, 11, u_);
-        J.vfr[11][3] = cyc + 4; J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vfr[9][2] = cyc + 4; J.vfr[9][3] = cyc + 4;
-    }
-    ++cyc;
-L_01D0:
-    {
-        const __m128 u_ = vmin(V(J,12), _mm_set1_ps(vfLane(J,15,1)));
-        storeVF<15>(J, 7, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (13))));
-        storeVF<1>(J, 6, u_);
-        J.vfr[6][3] = cyc + 4; J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4; J.vfr[7][2] = cyc + 4; J.vfr[7][3] = cyc + 4;
-    }
-    ++cyc;
-L_01D8:
-    {
-        const __m128 u_ = itof(V(J,10), (1.0f/4096.0f));
-        { uint32_t w_; std::memcpy(&w_, qw(J, J.st.vi[2] + (4)) + 12, 4); J.st.vi[5] = (int16_t)((int16_t)(w_ & 0xFFFF)); }
-        storeVF<12>(J, 10, u_);
-        J.vfr[10][0] = cyc + 4; J.vfr[10][1] = cyc + 4; J.vir[5] = cyc + 4;
-    }
-    ++cyc;
-L_01E0:
-    {
-        const __m128 a_ = clampF(_mm_mul_ps(V(J,1), bc<0>(V(J,12))));
-        storeMem<15>(J, qw(J, J.st.vi[2] + (203)), V(J,13));
+        const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,3), bc<2>(V(J,5)))));
+        storeVF<14>(J, 5, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (-2))));
         storeACC<15>(J, a_);
-        J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
+        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4; J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
     ++cyc;
-L_01E8:
-    {
-        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,11), _mm_set1_ps(J.st.q)));
-        storeMem<1>(J, qw(J, J.st.vi[2] + (204)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
-        storeVF<14>(J, 13, u_);
-        J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
-    }
-    ++cyc;
-L_01F0:
-    {
-        const __m128 u_ = itof(V(J,7), 1.0f);
-        storeMem<1>(J, qw(J, J.st.vi[2] + (197)), V(J,11));
-        storeVF<1>(J, 7, u_);
-        J.vfr[7][3] = cyc + 4;
-    }
-    ++cyc;
-L_01F8:
-    {
-        const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,2), bc<1>(V(J,12)))));
-        storeACC<15>(J, a_);
-        J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
-    }
-    ++cyc;
-L_0200:
-    {
-        const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,3), bc<2>(V(J,12)))));
-        storeMem<14>(J, qw(J, J.st.vi[2] + (204)), V(J,5));
-        storeACC<15>(J, a_);
-        J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
-    }
-    ++cyc;
-L_0208:
+L_00C0:
+    stallTo(J, cyc, umax(umax(umax(J.vfr[4][0], J.vfr[4][1]), umax(J.vfr[4][2], J.vfr[4][3])), J.vir[2]));
     {
         const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-        J.st.vi[2] = (int16_t)(J.st.vi[2] + (4));
+        storeVF<14>(J, 8, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (0))));
         storeVF<15>(J, 11, u_);
-        J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4; J.vfr[11][2] = cyc + 4; J.vfr[11][3] = cyc + 4; J.vir[2] = cyc + 1;
+        J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4; J.vfr[11][2] = cyc + 4; J.vfr[11][3] = cyc + 4; J.vfr[8][0] = cyc + 4; J.vfr[8][1] = cyc + 4; J.vfr[8][2] = cyc + 4;
     }
     ++cyc;
-L_0210:
+L_00C8:
+    stallTo(J, cyc, umax(umax(umax(J.vfr[7][0], J.vfr[7][1]), umax(J.vfr[7][2], J.vfr[7][3])), J.vir[2]));
+    {
+        const __m128 u_ = vmax(V(J,7), V(J,7));
+        storeVF<15>(J, 7, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (1))));
+        storeVF<15>(J, 10, u_);
+        J.vfr[10][0] = cyc + 4; J.vfr[10][1] = cyc + 4; J.vfr[10][2] = cyc + 4; J.vfr[10][3] = cyc + 4; J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4; J.vfr[7][2] = cyc + 4; J.vfr[7][3] = cyc + 4;
+    }
+    ++cyc;
+L_00D0:
+    stallTo(J, cyc, umax(umax(J.vfr[8][0], J.vfr[8][1]), umax(J.vfr[8][2], J.vfr[11][3])));
+    {
+        waitQ(J, cyc);
+        const __m128 u_ = itof(V(J,8), (1.0f/4096.0f));
+        opDIV(J, cyc, vfLane(J,0,3), vfLane(J,11,3));
+        storeVF<14>(J, 8, u_);
+        J.vfr[8][0] = cyc + 4; J.vfr[8][1] = cyc + 4; J.vfr[8][2] = cyc + 4;
+    }
+    ++cyc;
+L_00D8:
+    stallTo(J, cyc, J.vfr[7][3]);
+    {
+        const __m128 u_ = itof(V(J,7), 1.0f);
+        { uint32_t w_; std::memcpy(&w_, qw(J, J.st.vi[2] + (0)) + 12, 4); J.st.vi[4] = (int16_t)((int16_t)(w_ & 0xFFFF)); }
+        storeVF<1>(J, 7, u_);
+        J.vfr[7][3] = cyc + 4; J.vir[4] = cyc + 4;
+    }
+    ++cyc;
+L_00E0:
+    {
+        const __m128 u_ = itof(V(J,5), (1.0f/4096.0f));
+        storeVF<12>(J, 5, u_);
+        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4;
+    }
+    ++cyc;
+L_00E8:
+    stallTo(J, cyc, J.vfr[8][0]);
+    {
+        const __m128 a_ = clampF(_mm_mul_ps(V(J,1), bc<0>(V(J,8))));
+        storeACC<15>(J, a_);
+        J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
+    }
+    ++cyc;
+L_00F0:
+    {
+        waitQ(J, cyc);
+    }
+    ++cyc;
+L_00F8:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,7), V(J,5)));
-        J.st.vi[4] = (int16_t)(J.st.vi[5] + (32767));
+        J.st.vi[4] = (int16_t)(J.st.vi[4] + (32767));
         storeVF<1>(J, 7, u_);
         J.vfr[7][3] = cyc + 4; J.vir[4] = cyc + 1;
     }
     ++cyc;
-L_0218:
+L_0100:
     {
-        const __m128 u_ = ftoi(V(J,13), 16.0f);
-        storeVF<14>(J, 12, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (8))));
+        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,5), _mm_set1_ps(J.st.q)));
+        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,10));
+        storeVF<14>(J, 10, u_);
+        J.vfr[10][0] = cyc + 4; J.vfr[10][1] = cyc + 4; J.vfr[10][2] = cyc + 4;
+    }
+    ++cyc;
+L_0108:
+    {
+        const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,2), bc<1>(V(J,8)))));
+        J.st.vi[2] = (int16_t)(J.st.vi[2] + (4));
+        storeACC<15>(J, a_);
+        J.vir[2] = cyc + 1; J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
+    }
+    ++cyc;
+L_0110:
+    {
+        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,11), _mm_set1_ps(J.st.q)));
+        storeMem<1>(J, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeVF<14>(J, 11, u_);
+        J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4; J.vfr[11][2] = cyc + 4;
+    }
+    ++cyc;
+L_0118:
+    {
+        const __m128 u_ = ftoi(V(J,7), 1.0f);
+        const bool taken_ = (int16_t)rb(J,2) == (int16_t)rb(J,3);
+        storeVF<1>(J, 7, u_);
+        J.vfr[7][3] = cyc + 4;
+        ++cyc; J.bkReg = -1;
+        {
+            const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,3), bc<2>(V(J,8)))));
+            storeVF<14>(J, 5, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (-2))));
+            storeACC<15>(J, a_);
+            J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4; J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
+        }
+        ++cyc;
+        if (taken_) { goto L_01B0; }
+        goto L_0128;
+    }
+L_0120:
+    stallTo(J, cyc, umax(umax(umax(J.vfr[3][0], J.vfr[3][1]), umax(J.vfr[3][2], J.vfr[3][3])), umax(J.vfr[8][2], J.vir[2])));
+    {
+        const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,3), bc<2>(V(J,8)))));
+        storeVF<14>(J, 5, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (-2))));
+        storeACC<15>(J, a_);
+        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4; J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
+    }
+    ++cyc;
+L_0128:
+    stallTo(J, cyc, umax(umax(umax(J.vfr[4][0], J.vfr[4][1]), umax(J.vfr[4][2], J.vfr[4][3])), J.vir[2]));
+    {
+        const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
+        { uint32_t w_; std::memcpy(&w_, qw(J, J.st.vi[2] + (0)) + 12, 4); J.st.vi[4] = (int16_t)((int16_t)(w_ & 0xFFFF)); }
+        storeVF<15>(J, 8, u_);
+        J.vfr[8][0] = cyc + 4; J.vfr[8][1] = cyc + 4; J.vfr[8][2] = cyc + 4; J.vfr[8][3] = cyc + 4; J.vir[4] = cyc + 4;
+    }
+    ++cyc;
+L_0130:
+    stallTo(J, cyc, J.vir[2]);
+    {
+        storeVF<14>(J, 9, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (0))));
+        J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vfr[9][2] = cyc + 4;
+    }
+    ++cyc;
+L_0138:
+    stallTo(J, cyc, umax(umax(umax(J.vfr[7][0], J.vfr[7][1]), umax(J.vfr[7][2], J.vfr[7][3])), J.vir[2]));
+    {
+        const __m128 u_ = vmax(V(J,7), V(J,7));
+        storeVF<15>(J, 7, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (1))));
+        storeVF<15>(J, 12, u_);
+        J.vfr[12][0] = cyc + 4; J.vfr[12][1] = cyc + 4; J.vfr[12][2] = cyc + 4; J.vfr[12][3] = cyc + 4; J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4; J.vfr[7][2] = cyc + 4; J.vfr[7][3] = cyc + 4;
+    }
+    ++cyc;
+L_0140:
+    {
+        storeMem<14>(J, qw(J, J.st.vi[2] + (194)), V(J,10));
+    }
+    ++cyc;
+L_0148:
+    {
+        const __m128 u_ = ftoi(V(J,11), 16.0f);
+        J.st.vi[4] = (int16_t)(J.st.vi[4] + (32767));
+        storeVF<14>(J, 10, u_);
+        J.vfr[10][0] = cyc + 4; J.vfr[10][1] = cyc + 4; J.vfr[10][2] = cyc + 4; J.vir[4] = cyc + 1;
+    }
+    ++cyc;
+L_0150:
+    {
+        waitQ(J, cyc);
+        opDIV(J, cyc, vfLane(J,0,3), vfLane(J,8,3));
+    }
+    ++cyc;
+L_0158:
+    {
+        const __m128 u_ = itof(V(J,7), 1.0f);
+        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,12));
+        storeVF<1>(J, 7, u_);
+        J.vfr[7][3] = cyc + 4;
+    }
+    ++cyc;
+L_0160:
+    {
+        const __m128 u_ = itof(V(J,9), (1.0f/4096.0f));
+        storeMem<1>(J, qw(J, J.st.vi[2] + (204)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeVF<14>(J, 9, u_);
+        J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vfr[9][2] = cyc + 4;
+    }
+    ++cyc;
+L_0168:
+    {
+        storeMem<14>(J, qw(J, J.st.vi[2] + (196)), V(J,10));
+    }
+    ++cyc;
+L_0170:
+    {
+        const __m128 u_ = itof(V(J,5), (1.0f/4096.0f));
+        storeVF<12>(J, 5, u_);
+        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4;
+    }
+    ++cyc;
+L_0178:
+    {
+        const __m128 u_ = clampF(_mm_mul_ps(V(J,7), V(J,5)));
+        storeVF<1>(J, 7, u_);
+        J.vfr[7][3] = cyc + 4;
+    }
+    ++cyc;
+L_0180:
+    {
+        const __m128 a_ = clampF(_mm_mul_ps(V(J,1), bc<0>(V(J,9))));
+        storeACC<15>(J, a_);
+        J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
+    }
+    ++cyc;
+L_0188:
+    {
+        const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,2), bc<1>(V(J,9)))));
+        storeACC<15>(J, a_);
+        J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
+    }
+    ++cyc;
+L_0190:
+    {
+        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,5), _mm_set1_ps(J.st.q)));
+        J.st.vi[2] = (int16_t)(J.st.vi[2] + (4));
+        storeVF<14>(J, 10, u_);
+        J.vfr[10][0] = cyc + 4; J.vfr[10][1] = cyc + 4; J.vfr[10][2] = cyc + 4; J.vir[2] = cyc + 1;
+    }
+    ++cyc;
+L_0198:
+    {
+        const __m128 u_ = ftoi(V(J,7), 1.0f);
+        storeVF<1>(J, 7, u_);
+        J.vfr[7][3] = cyc + 4;
+    }
+    ++cyc;
+L_01A0:
+    {
+        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,8), _mm_set1_ps(J.st.q)));
+        const bool taken_ = (int16_t)rb(J,2) != (int16_t)rb(J,3);
+        storeVF<14>(J, 11, u_);
+        J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4; J.vfr[11][2] = cyc + 4;
+        ++cyc; J.bkReg = -1;
+        {
+            const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,3), bc<2>(V(J,9)))));
+            storeVF<14>(J, 5, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (-2))));
+            storeACC<15>(J, a_);
+            J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4; J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
+        }
+        ++cyc;
+        if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x128; { J.cyc = cyc; return kBudget; } } goto L_0128; }
+        goto L_01B0;
+    }
+L_01A8:
+    stallTo(J, cyc, umax(umax(umax(J.vfr[3][0], J.vfr[3][1]), umax(J.vfr[3][2], J.vfr[3][3])), umax(J.vfr[9][2], J.vir[2])));
+    {
+        const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,3), bc<2>(V(J,9)))));
+        storeVF<14>(J, 5, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (-2))));
+        storeACC<15>(J, a_);
+        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4; J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
+    }
+    ++cyc;
+L_01B0:
+    stallTo(J, cyc, umax(umax(umax(J.vfr[4][0], J.vfr[4][1]), umax(J.vfr[4][2], J.vfr[4][3])), umax(umax(J.vfr[10][0], J.vfr[10][1]), umax(J.vfr[10][2], J.vir[2]))));
+    {
+        const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
+        storeMem<14>(J, qw(J, J.st.vi[2] + (194)), V(J,10));
+        storeVF<15>(J, 8, u_);
+        J.vfr[8][0] = cyc + 4; J.vfr[8][1] = cyc + 4; J.vfr[8][2] = cyc + 4; J.vfr[8][3] = cyc + 4;
+    }
+    ++cyc;
+L_01B8:
+    stallTo(J, cyc, umax(umax(J.vfr[5][0], J.vfr[5][1]), J.vfr[8][3]));
+    {
+        waitQ(J, cyc);
+        const __m128 u_ = itof(V(J,5), (1.0f/4096.0f));
+        opDIV(J, cyc, vfLane(J,0,3), vfLane(J,8,3));
+        storeVF<12>(J, 5, u_);
+        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4;
+    }
+    ++cyc;
+L_01C0:
+    {
+        waitQ(J, cyc);
+    }
+    ++cyc;
+L_01C8:
+    stallTo(J, cyc, umax(J.vfr[5][0], J.vfr[5][1]));
+    {
+        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,5), _mm_set1_ps(J.st.q)));
+        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,7));
         storeVF<14>(J, 5, u_);
-        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4; J.vfr[12][0] = cyc + 4; J.vfr[12][1] = cyc + 4; J.vfr[12][2] = cyc + 4;
+        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4;
+    }
+    ++cyc;
+L_01D0:
+    {
+        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,8), _mm_set1_ps(J.st.q)));
+        storeVF<14>(J, 8, u_);
+        J.vfr[8][0] = cyc + 4; J.vfr[8][1] = cyc + 4; J.vfr[8][2] = cyc + 4;
+    }
+    ++cyc;
+L_01D8:
+    {
+        const __m128 u_ = ftoi(V(J,11), 16.0f);
+        storeVF<14>(J, 11, u_);
+        J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4; J.vfr[11][2] = cyc + 4;
+    }
+    ++cyc;
+L_01E0:
+    stallTo(J, cyc, umax(umax(umax(J.vfr[8][0], J.vfr[8][1]), umax(J.vfr[8][2], J.vfr[5][0])), umax(J.vfr[5][1], J.vfr[5][2])));
+    {
+        const __m128 u_ = ftoi(V(J,8), 16.0f);
+        storeMem<14>(J, qw(J, J.st.vi[2] + (198)), V(J,5));
+        storeVF<14>(J, 5, u_);
+        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4;
+    }
+    ++cyc;
+L_01E8:
+    stallTo(J, cyc, umax(umax(J.vfr[11][0], J.vfr[11][1]), J.vfr[11][2]));
+    {
+        storeMem<14>(J, qw(J, J.st.vi[2] + (196)), V(J,11));
+    }
+    ++cyc;
+L_01F0:
+    {
+        const bool taken_ = true;
+        ++cyc; J.bkReg = -1;
+        stallTo(J, cyc, umax(umax(J.vfr[5][0], J.vfr[5][1]), J.vfr[5][2]));
+        {
+            storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,5));
+        }
+        ++cyc;
+        if (taken_) { goto L_0238; }
+        J.st.pc = 0; { J.cyc = cyc; return kBail; } // inalcancavel
+    }
+L_01F8:
+    stallTo(J, cyc, umax(umax(J.vfr[5][0], J.vfr[5][1]), umax(J.vfr[5][2], J.vir[2])));
+    {
+        storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,5));
+    }
+    ++cyc;
+L_0200:
+    stallTo(J, cyc, umax(umax(J.vfr[4][0], J.vfr[4][1]), umax(J.vfr[4][2], J.vfr[4][3])));
+    {
+        const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
+        storeVF<15>(J, 8, u_);
+        J.vfr[8][0] = cyc + 4; J.vfr[8][1] = cyc + 4; J.vfr[8][2] = cyc + 4; J.vfr[8][3] = cyc + 4;
+    }
+    ++cyc;
+L_0208:
+    stallTo(J, cyc, umax(umax(J.vfr[5][0], J.vfr[5][1]), J.vfr[8][3]));
+    {
+        waitQ(J, cyc);
+        const __m128 u_ = itof(V(J,5), (1.0f/4096.0f));
+        opDIV(J, cyc, vfLane(J,0,3), vfLane(J,8,3));
+        storeVF<12>(J, 5, u_);
+        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4;
+    }
+    ++cyc;
+L_0210:
+    {
+        waitQ(J, cyc);
+    }
+    ++cyc;
+L_0218:
+    stallTo(J, cyc, umax(J.vfr[5][0], J.vfr[5][1]));
+    {
+        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,5), _mm_set1_ps(J.st.q)));
+        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,7));
+        storeVF<14>(J, 5, u_);
+        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4;
     }
     ++cyc;
 L_0220:
     {
-        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,10), _mm_set1_ps(J.st.q)));
-        const bool taken_ = (int16_t)rb(J,2) != (int16_t)rb(J,3);
-        storeVF<14>(J, 14, u_);
-        J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4;
-        ++cyc; J.bkReg = -1;
-        {
-            const __m128 u_ = vmax(V(J,10), _mm_set1_ps(vfLane(J,15,0)));
-            storeVF<15>(J, 13, V(J,8));
-            storeVF<1>(J, 12, u_);
-            J.vfr[12][3] = cyc + 4; J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4; J.vfr[13][3] = cyc + 4;
-        }
-        ++cyc;
-        if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x1A8; { J.cyc = cyc; return kBudget; } } goto L_01A8; }
-        goto L_0230;
+        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,8), _mm_set1_ps(J.st.q)));
+        storeVF<14>(J, 8, u_);
+        J.vfr[8][0] = cyc + 4; J.vfr[8][1] = cyc + 4; J.vfr[8][2] = cyc + 4;
     }
+    ++cyc;
 L_0228:
-    stallTo(J, cyc, umax(umax(umax(J.vfr[10][3], J.vfr[15][0]), umax(J.vfr[8][0], J.vfr[8][1])), umax(J.vfr[8][2], J.vfr[8][3])));
+    stallTo(J, cyc, umax(umax(umax(J.vfr[8][0], J.vfr[8][1]), umax(J.vfr[8][2], J.vfr[5][0])), umax(J.vfr[5][1], J.vfr[5][2])));
     {
-        const __m128 u_ = vmax(V(J,10), _mm_set1_ps(vfLane(J,15,0)));
-        storeVF<15>(J, 13, V(J,8));
-        storeVF<1>(J, 12, u_);
-        J.vfr[12][3] = cyc + 4; J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4; J.vfr[13][3] = cyc + 4;
+        const __m128 u_ = ftoi(V(J,8), 16.0f);
+        storeMem<14>(J, qw(J, J.st.vi[2] + (198)), V(J,5));
+        storeVF<14>(J, 5, u_);
+        J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4;
     }
     ++cyc;
 L_0230:
-    stallTo(J, cyc, J.vfr[6][3]);
+    stallTo(J, cyc, umax(umax(J.vfr[5][0], J.vfr[5][1]), J.vfr[5][2]));
     {
-        const __m128 u_ = ftoi(V(J,6), 16.0f);
-        storeVF<1>(J, 6, u_);
-        J.vfr[6][3] = cyc + 4;
+        storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,5));
     }
     ++cyc;
 L_0238:
-    stallTo(J, cyc, umax(J.vfr[6][3], J.vir[2]));
-    {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (197)), V(J,6));
-    }
-    ++cyc;
-L_0240:
     stallTo(J, cyc, J.vir[1]);
     {
         J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
@@ -75013,36 +75748,36 @@ L_0240:
     {
     }
     ++cyc;
-    drainCycles(J, cyc); syncAll(J); J.st.pc = 0x250; { J.cyc = cyc; return kEnded; }
-L_0248:
+    drainCycles(J, cyc); syncAll(J); J.st.pc = 0x248; { J.cyc = cyc; return kEnded; }
+L_0240:
     {
     }
     ++cyc;
-L_0250:
+L_0248:
     {
         J.st.vi[2] = (int16_t)(J.st.top & 0x3FF);
         J.vir[2] = cyc + 1;
     }
     ++cyc;
-L_0258:
+L_0250:
     {
         { uint32_t w_; std::memcpy(&w_, qw(J, J.st.vi[2] + (0)) + 0, 4); J.st.vi[4] = (int16_t)((int16_t)(w_ & 0xFFFF)); }
         J.vir[4] = cyc + 4;
     }
     ++cyc;
-L_0260:
+L_0258:
     {
         J.st.vi[1] = (int16_t)(J.st.vi[2] + (209));
         J.vir[1] = cyc + 1;
     }
     ++cyc;
-L_0268:
+L_0260:
     {
         J.st.vi[2] = (int16_t)(J.st.vi[2] + (9));
         J.vir[2] = cyc + 1;
     }
     ++cyc;
-L_0270:
+L_0268:
     {
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
@@ -75053,6 +75788,12 @@ L_0270:
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x50; { J.cyc = cyc; return kBudget; } } goto L_0050; }
         J.st.pc = 0; { J.cyc = cyc; return kBail; } // inalcancavel
     }
+L_0270:
+    stallTo(J, cyc, umax(J.vir[1], J.vir[4]));
+    {
+        storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+    }
+    ++cyc;
 L_0278:
     stallTo(J, cyc, umax(J.vir[1], J.vir[4]));
     {
@@ -75350,7 +76091,7 @@ L_0408:
         }
         ++cyc;
         if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        pc = tgt_; goto cdispatch_reset;
     }
 L_0410:
     {
@@ -76334,7 +77075,7 @@ L_08A0:
         }
         ++cyc;
         if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        pc = tgt_; goto cdispatch_reset;
     }
 L_08A8:
     {
@@ -76402,7 +77143,7 @@ L_08D0:
         }
         ++cyc;
         if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        pc = tgt_; goto cdispatch_reset;
     }
 L_08D8:
     {
@@ -76595,7 +77336,7 @@ L_0998:
         }
         ++cyc;
         if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        pc = tgt_; goto cdispatch_reset;
     }
 L_09A0:
     {
@@ -76887,11 +77628,13 @@ L_0B10:
     }
     ++cyc;
 L_0B18:
+    stallTo(J, cyc, umax(umax(J.vfr[6][0], J.vfr[6][1]), umax(J.vfr[6][2], J.vir[2])));
     {
         storeMem<14>(J, qw(J, J.st.vi[2] + (-4)), V(J,6));
     }
     ++cyc;
 L_0B20:
+    stallTo(J, cyc, umax(umax(J.vfr[17][0], J.vfr[17][1]), umax(J.vfr[17][2], J.vir[2])));
     {
         storeMem<14>(J, qw(J, J.st.vi[2] + (-3)), V(J,17));
     }
@@ -76904,13 +77647,11 @@ L_0B28:
     }
     ++cyc;
 L_0B30:
-    stallTo(J, cyc, umax(umax(umax(J.vfr[16][0], J.vfr[16][1]), umax(J.vfr[16][2], J.vfr[16][3])), J.vir[2]));
     {
         storeMem<15>(J, qw(J, J.st.vi[2] + (-2)), V(J,16));
     }
     ++cyc;
 L_0B38:
-    stallTo(J, cyc, umax(umax(J.vfr[19][0], J.vfr[19][1]), umax(J.vfr[19][2], J.vir[2])));
     {
         storeMem<14>(J, qw(J, J.st.vi[2] + (-1)), V(J,19));
     }
@@ -76993,157 +77734,160 @@ L_0B98:
     }
     ++cyc;
 L_0BA0:
+    stallTo(J, cyc, umax(umax(J.vfr[19][0], J.vfr[19][1]), J.vfr[8][0]));
     {
-        stallTo(J, cyc, umax(umax(umax(J.vfr[17][0], J.vfr[17][1]), umax(J.vfr[17][2], J.vfr[17][3])), J.vir[14]));
-        const __m128 u_ = clampF(_mm_add_ps(V(J,17), bc<0>(V(J,0))));
-        const bool taken_ = true;
-        const uint32_t tgt_ = ((uint32_t)(uint16_t)rb(J,14) * 8u) & 0x3FFFU;
-        storeVF<15>(J, 18, u_);
-        J.vfr[18][0] = cyc + 4; J.vfr[18][1] = cyc + 4; J.vfr[18][2] = cyc + 4; J.vfr[18][3] = cyc + 4;
-        ++cyc; J.bkReg = -1;
-        {
-        }
-        ++cyc;
-        if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,8))));
+        storeVF<12>(J, 17, u_);
+        J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
     }
+    ++cyc;
 L_0BA8:
+    stallTo(J, cyc, umax(umax(J.vfr[20][0], J.vfr[20][1]), umax(J.vfr[20][2], J.vir[4])));
     {
+        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,20), _mm_set1_ps(J.st.q)));
+        { uint32_t w_; std::memcpy(&w_, qw(J, J.st.vi[4] + (-2)) + 12, 4); J.st.vi[1] = (int16_t)((int16_t)(w_ & 0xFFFF)); }
+        storeVF<14>(J, 20, u_);
+        J.vfr[20][0] = cyc + 4; J.vfr[20][1] = cyc + 4; J.vfr[20][2] = cyc + 4; J.vir[1] = cyc + 4;
     }
     ++cyc;
 L_0BB0:
-    stallTo(J, cyc, umax(J.vfr[29][3], J.vfr[19][1]));
+    stallTo(J, cyc, umax(umax(J.vfr[5][0], J.vfr[5][1]), umax(J.vfr[5][2], J.vfr[22][0])));
     {
-        const __m128 a_ = clampF(_mm_mul_ps(V(J,29), bc<1>(V(J,19))));
-        storeACC<1>(J, a_);
-        J.accr[3] = cyc + 1;
+        const __m128 a_ = clampF(_mm_mul_ps(V(J,5), bc<0>(V(J,22))));
+        storeACC<14>(J, a_);
+        J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
     ++cyc;
 L_0BB8:
     {
-        stallTo(J, cyc, umax(J.vfr[19][3], J.vfr[29][1]));
-        const __m128 u_ = clampF(_mm_sub_ps(ACC(J), _mm_mul_ps(V(J,19), bc<1>(V(J,29)))));
-        const bool taken_ = true;
-        storeVF<1>(J, 30, u_);
-        J.vfr[30][3] = cyc + 4;
-        ++cyc; J.bkReg = -1;
-        stallTo(J, cyc, umax(J.vfr[30][1], J.vfr[30][3]));
-        {
-            waitQ(J, cyc);
-            opDIV(J, cyc, vfLane(J,30,1), vfLane(J,30,3));
-        }
-        ++cyc;
-        if (taken_) { goto L_0BE0; }
-        J.st.pc = 0; { J.cyc = cyc; return kBail; } // inalcancavel
+        const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,6), bc<1>(V(J,22)))));
+        storeACC<14>(J, a_);
+        J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
+    ++cyc;
 L_0BC0:
-    stallTo(J, cyc, umax(J.vfr[30][1], J.vfr[30][3]));
     {
-        waitQ(J, cyc);
-        opDIV(J, cyc, vfLane(J,30,1), vfLane(J,30,3));
+        const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,7), bc<2>(V(J,22)))));
+        J.st.vi[4] = (int16_t)(J.st.vi[4] + (4));
+        storeVF<14>(J, 22, u_);
+        J.vfr[22][0] = cyc + 4; J.vfr[22][1] = cyc + 4; J.vfr[22][2] = cyc + 4; J.vir[4] = cyc + 1;
     }
     ++cyc;
 L_0BC8:
-    stallTo(J, cyc, umax(J.vfr[29][3], J.vfr[19][0]));
     {
-        const __m128 a_ = clampF(_mm_mul_ps(V(J,29), bc<0>(V(J,19))));
-        storeACC<1>(J, a_);
-        J.accr[3] = cyc + 1;
+        const __m128 u_ = clampF(_mm_sub_ps(V(J,16), V(J,20)));
+        storeVF<12>(J, 16, V(J,20));
+        storeVF<14>(J, 19, u_);
+        J.vfr[19][0] = cyc + 4; J.vfr[19][1] = cyc + 4; J.vfr[19][2] = cyc + 4; J.vfr[16][0] = cyc + 4; J.vfr[16][1] = cyc + 4;
     }
     ++cyc;
 L_0BD0:
-    stallTo(J, cyc, umax(J.vfr[19][3], J.vfr[29][0]));
     {
-        const __m128 u_ = clampF(_mm_sub_ps(ACC(J), _mm_mul_ps(V(J,19), bc<0>(V(J,29)))));
-        storeVF<1>(J, 30, u_);
-        J.vfr[30][3] = cyc + 4;
+        const __m128 u_ = ftoi(V(J,20), 16.0f);
+        J.st.vi[1] = (int16_t)(J.st.vi[1] - (32561));
+        storeVF<14>(J, 25, u_);
+        J.vfr[25][0] = cyc + 4; J.vfr[25][1] = cyc + 4; J.vfr[25][2] = cyc + 4; J.vir[1] = cyc + 1;
     }
     ++cyc;
 L_0BD8:
-    stallTo(J, cyc, umax(J.vfr[30][0], J.vfr[30][3]));
     {
-        waitQ(J, cyc);
-        opDIV(J, cyc, vfLane(J,30,0), vfLane(J,30,3));
+        const __m128 u_ = vmin(V(J,15), _mm_set1_ps(J.st.i));
+        J.st.vi[1] = (int16_t)(J.st.vi[1] - J.st.vi[9]);
+        storeVF<15>(J, 23, u_);
+        J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4; J.vfr[23][2] = cyc + 4; J.vfr[23][3] = cyc + 4; J.vir[1] = cyc + 1;
     }
     ++cyc;
 L_0BE0:
-    stallTo(J, cyc, umax(umax(J.vfr[18][0], J.vfr[18][1]), umax(J.vfr[18][2], J.vfr[18][3])));
     {
-        waitQ(J, cyc);
-        const __m128 a_ = clampF(_mm_add_ps(V(J,18), bc<0>(V(J,0))));
-        storeACC<15>(J, a_);
-        J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
+        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,21), _mm_set1_ps(J.st.q)));
+        const bool taken_ = (int16_t)rb(J,5) != (int16_t)rb(J,4);
+        storeVF<14>(J, 21, u_);
+        J.vfr[21][0] = cyc + 4; J.vfr[21][1] = cyc + 4; J.vfr[21][2] = cyc + 4;
+        ++cyc; J.bkReg = -1;
+        {
+            const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,8))));
+            J.st.vi[1] = (int16_t)(J.st.vi[6] + J.st.vi[1]);
+            storeVF<12>(J, 19, u_);
+            J.vfr[19][0] = cyc + 4; J.vfr[19][1] = cyc + 4; J.vir[1] = cyc + 1;
+        }
+        ++cyc;
+        if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0xB18; { J.cyc = cyc; return kBudget; } } goto L_0B18; }
+        goto L_0BF0;
     }
-    ++cyc;
 L_0BE8:
-    stallTo(J, cyc, umax(umax(J.vfr[19][0], J.vfr[19][1]), umax(J.vfr[19][2], J.vfr[19][3])));
+    stallTo(J, cyc, umax(umax(umax(J.vfr[19][0], J.vfr[19][1]), umax(J.vfr[8][0], J.vir[1])), J.vir[6]));
     {
-        resolveQ(J, cyc); const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,19), _mm_set1_ps(J.st.q))));
-        storeVF<15>(J, 19, u_);
-        J.vfr[19][0] = cyc + 4; J.vfr[19][1] = cyc + 4; J.vfr[19][2] = cyc + 4; J.vfr[19][3] = cyc + 4;
+        const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,8))));
+        J.st.vi[1] = (int16_t)(J.st.vi[6] + J.st.vi[1]);
+        storeVF<12>(J, 19, u_);
+        J.vfr[19][0] = cyc + 4; J.vfr[19][1] = cyc + 4; J.vir[1] = cyc + 1;
     }
     ++cyc;
 L_0BF0:
-    stallTo(J, cyc, umax(umax(umax(J.vfr[19][0], J.vfr[19][1]), umax(J.vfr[19][2], J.vfr[19][3])), J.vir[3]));
+    stallTo(J, cyc, umax(umax(umax(J.vfr[13][0], J.vfr[13][1]), umax(J.vfr[13][3], J.vfr[20][0])), umax(umax(J.vfr[20][1], J.vfr[20][3]), umax(J.vir[1], J.vir[4]))));
     {
-        storeMem<15>(J, qw(J, (uint16_t)J.st.vi[3]), V(J,19)); J.st.vi[3] = (int16_t)(J.st.vi[3] + 1);
-        J.vir[3] = cyc + 1;
+        const __m128 a_ = clampF(_mm_sub_ps(V(J,13), V(J,20)));
+        const uint32_t xm_ = exactMac<13, EX_SUB>(V(J,13), V(J,20), ACC(J));
+        const __m128 ax_ = fixExact<13>(a_, xm_);
+        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeACC<13>(J, ax_);
+        pushMac(J, cyc, xm_);
+        J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[3] = cyc + 1;
     }
     ++cyc;
 L_0BF8:
     {
-        const __m128 u_ = clampF(_mm_add_ps(V(J,17), bc<0>(V(J,0))));
-        const uint32_t xm_ = exactMac<15, EX_ADD>(V(J,17), bc<0>(V(J,0)), ACC(J));
-        const __m128 ux_ = fixExact<15>(u_, xm_);
-        const bool taken_ = (int16_t)rb(J,4) != (int16_t)rb(J,2);
-        storeVF<15>(J, 16, ux_);
-        pushMac(J, cyc, xm_);
-        J.vfr[16][0] = cyc + 4; J.vfr[16][1] = cyc + 4; J.vfr[16][2] = cyc + 4; J.vfr[16][3] = cyc + 4;
-        ++cyc; J.bkReg = -1;
-        {
-            storeVF<15>(J, 17, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (1))));
-            J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4; J.vfr[17][2] = cyc + 4; J.vfr[17][3] = cyc + 4;
-        }
-        ++cyc;
-        if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0xB28; { J.cyc = cyc; return kBudget; } } goto L_0B28; }
-        goto L_0C08;
     }
+    ++cyc;
 L_0C00:
-    stallTo(J, cyc, J.vir[2]);
+    stallTo(J, cyc, umax(umax(umax(umax(J.vfr[20][0], J.vfr[20][1]), umax(J.vfr[20][3], J.vfr[14][0])), umax(umax(J.vfr[14][1], J.vfr[14][3]), umax(J.vfr[25][0], J.vfr[25][1]))), umax(J.vfr[25][2], J.vir[4])));
     {
-        storeVF<15>(J, 17, _mm_loadu_ps((const float*)qw(J, J.st.vi[2] + (1))));
-        J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4; J.vfr[17][2] = cyc + 4; J.vfr[17][3] = cyc + 4;
+        const __m128 a_ = clampF(_mm_sub_ps(V(J,20), V(J,14)));
+        const uint32_t xm_ = exactMac<13, EX_SUB>(V(J,20), V(J,14), ACC(J));
+        const __m128 ax_ = fixExact<13>(a_, xm_);
+        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,25));
+        storeACC<13>(J, ax_);
+        pushMac(J, cyc, xm_);
+        J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[3] = cyc + 1;
     }
     ++cyc;
 L_0C08:
-    stallTo(J, cyc, umax(J.vir[3], J.vir[5]));
     {
-        J.st.vi[4] = (int16_t)(J.st.vi[3] - J.st.vi[5]);
-        J.vir[4] = cyc + 1;
+        const __m128 u_ = vmax(V(J,22), _mm_set1_ps(vfLane(J,0,0)));
+        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,21));
+        storeVF<14>(J, 15, u_);
+        J.vfr[15][0] = cyc + 4; J.vfr[15][1] = cyc + 4; J.vfr[15][2] = cyc + 4;
     }
     ++cyc;
 L_0C10:
     {
+        const __m128 a_ = clampF(zeroW(opProduct(V(J,17), V(J,19))));
+        const uint32_t xm_ = exactOpMul<14>(V(J,17), V(J,19));
+        const __m128 ax_ = fixExact<14>(a_, xm_);
+        resolveMac(J, cyc); J.st.vi[9] = (int32_t)(J.st.mac & (uint32_t)(uint16_t)J.st.vi[2]);
+        storeACC<14>(J, ax_);
+        pushMac(J, cyc, xm_);
+        J.vir[9] = cyc + 1; J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
     ++cyc;
 L_0C18:
     {
-        stallTo(J, cyc, J.vir[15]);
-        const bool taken_ = true;
-        const uint32_t tgt_ = ((uint32_t)(uint16_t)rb(J,15) * 8u) & 0x3FFFU;
-        ++cyc; J.bkReg = -1;
-        {
-        }
-        ++cyc;
-        if (cyc >= J.budget) { syncAll(J); J.st.pc = tgt_; { J.cyc = cyc; return kBudget; } }
-        pc = tgt_; goto dispatch;
+        const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,19), V(J,17)))));
+        const uint32_t xm_ = exactOpMsub<14>(V(J,19), V(J,17), ACC(J));
+        J.st.vi[5] = (int16_t)(J.st.vi[0] + (32));
+        pushMac(J, cyc, xm_);
+        J.vir[5] = cyc + 1;
     }
+    ++cyc;
 L_0C20:
     {
+        const __m128 u_ = ftoi(V(J,23), 1.0f);
+        resolveMac(J, cyc); J.st.vi[2] = (int32_t)(J.st.mac & (uint32_t)(uint16_t)J.st.vi[9]);
+        storeVF<15>(J, 23, u_);
+        J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4; J.vfr[23][2] = cyc + 4; J.vfr[23][3] = cyc + 4; J.vir[2] = cyc + 1;
     }
     ++cyc;
 L_0C28:
-    stallTo(J, cyc, umax(umax(umax(J.vfr[9][0], J.vfr[9][1]), umax(J.vfr[9][2], J.vfr[15][0])), umax(J.vir[2], J.vir[8])));
     {
         const __m128 a_ = clampF(_mm_mul_ps(V(J,9), bc<0>(V(J,15))));
         const uint32_t xm_ = exactMac<14, EX_MUL>(V(J,9), bc<0>(V(J,15)), ACC(J));
@@ -77155,7 +77899,6 @@ L_0C28:
     }
     ++cyc;
 L_0C30:
-    stallTo(J, cyc, umax(umax(J.vfr[8][0], J.vfr[8][2]), umax(J.vir[2], J.vir[7])));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<2>(V(J,8))));
         const uint32_t xm_ = exactMac<8, EX_MUL>(V(J,8), bc<2>(V(J,8)), ACC(J));
@@ -77167,7 +77910,6 @@ L_0C30:
     }
     ++cyc;
 L_0C38:
-    stallTo(J, cyc, umax(umax(umax(J.vfr[10][0], J.vfr[10][1]), umax(J.vfr[10][2], J.vfr[15][1])), J.vir[2]));
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,10), bc<1>(V(J,15)))));
         const uint32_t xm_ = exactMac<14, EX_MADD>(V(J,10), bc<1>(V(J,15)), ACC(J));
@@ -78958,6 +79700,39 @@ L_17F8:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x1800; return kNext;
+}
+
+static int vu1p_fb380b2d6e1cbfc5_c1(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x1800: goto L_1800;
+    case 0x1810: goto L_1810;
+    case 0x1820: goto L_1820;
+    case 0x18F8: goto L_18F8;
+    case 0x19C0: goto L_19C0;
+    case 0x1AE0: goto L_1AE0;
+    case 0x1B00: goto L_1B00;
+    case 0x1B38: goto L_1B38;
+    case 0x1B70: goto L_1B70;
+    case 0x1C00: goto L_1C00;
+    case 0x1C68: goto L_1C68;
+    case 0x1D78: goto L_1D78;
+    case 0x1EF0: goto L_1EF0;
+    case 0x1F48: goto L_1F48;
+    case 0x20C8: goto L_20C8;
+    case 0x20E0: goto L_20E0;
+    case 0x2258: goto L_2258;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_1800:
     {
     }
@@ -81485,6 +82260,33 @@ L_22D8:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x22E0; return kNext;
+}
+
+static int vu1p_fb380b2d6e1cbfc5_c2(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x22E0: goto L_22E0;
+    case 0x2318: goto L_2318;
+    case 0x2338: goto L_2338;
+    case 0x23C8: goto L_23C8;
+    case 0x2430: goto L_2430;
+    case 0x2670: goto L_2670;
+    case 0x2920: goto L_2920;
+    case 0x2978: goto L_2978;
+    case 0x2AF0: goto L_2AF0;
+    case 0x2C70: goto L_2C70;
+    case 0x3080: goto L_3080;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_22E0:
     {
         J.st.vi[1] = (int16_t)(J.st.top & 0x3FF);
@@ -84991,6 +85793,30 @@ L_3118:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x3120; return kNext;
+}
+
+static int vu1p_fb380b2d6e1cbfc5_c3(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x3120: goto L_3120;
+    case 0x3148: goto L_3148;
+    case 0x3290: goto L_3290;
+    case 0x3518: goto L_3518;
+    case 0x3598: goto L_3598;
+    case 0x35C0: goto L_35C0;
+    case 0x3608: goto L_3608;
+    case 0x3808: goto L_3808;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_3120:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
@@ -86657,6 +87483,30 @@ L_3848:
     {
     }
     ++cyc;
+    cycIO = cyc; pcIO = 0x3850; return kNext;
+}
+
+static int vu1p_fb380b2d6e1cbfc5_c4(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)
+{
+    using namespace vu1jit;
+    uint64_t cyc = cycIO;
+    uint32_t pc = pcIO;
+    goto cdispatch;
+cdispatch_reset:
+    J.bkReg = -1;
+cdispatch:
+    switch (pc)
+    {
+    case 0x3850: goto L_3850;
+    case 0x3878: goto L_3878;
+    case 0x39D8: goto L_39D8;
+    case 0x3C70: goto L_3C70;
+    case 0x3CC8: goto L_3CC8;
+    case 0x3CE8: goto L_3CE8;
+    case 0x3E70: goto L_3E70;
+    case 0x3F48: goto L_3F48;
+    default: cycIO = cyc; pcIO = pc; return kNext;
+    }
 L_3850:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
@@ -88581,6 +89431,107 @@ L_3FF8:
     }
     ++cyc;
     syncAll(J); J.st.pc = 0x0; { J.cyc = cyc; return kBail; }
+    cycIO = cyc; pcIO = 0x0; return kNext;
+}
+
+int vu1p_fb380b2d6e1cbfc5(VU1JitCtx &J, uint32_t pc)
+{
+    using namespace vu1jit;
+    uint64_t cyc = J.cyc;
+    J.bkReg = -1;
+    for (;;)
+    {
+        int r_;
+        switch (pc)
+        {
+        case 0x0:
+        case 0x28:
+        case 0x50:
+        case 0x78:
+        case 0x88:
+        case 0x128:
+        case 0x248:
+        case 0x310:
+        case 0x340:
+        case 0x408:
+        case 0x430:
+        case 0x4B0:
+        case 0x4F0:
+        case 0x530:
+        case 0x570:
+        case 0x5A8:
+        case 0x5B0:
+        case 0x5F0:
+        case 0x660:
+        case 0x730:
+        case 0x7C8:
+        case 0x7E8:
+        case 0x820:
+        case 0x980:
+        case 0x9C0:
+        case 0xA58:
+        case 0xB18:
+        case 0xD30:
+        case 0xE38:
+            r_ = vu1p_fb380b2d6e1cbfc5_c0(J, cyc, pc);
+            break;
+        case 0x1800:
+        case 0x1810:
+        case 0x1820:
+        case 0x18F8:
+        case 0x19C0:
+        case 0x1AE0:
+        case 0x1B00:
+        case 0x1B38:
+        case 0x1B70:
+        case 0x1C00:
+        case 0x1C68:
+        case 0x1D78:
+        case 0x1EF0:
+        case 0x1F48:
+        case 0x20C8:
+        case 0x20E0:
+        case 0x2258:
+            r_ = vu1p_fb380b2d6e1cbfc5_c1(J, cyc, pc);
+            break;
+        case 0x22E0:
+        case 0x2318:
+        case 0x2338:
+        case 0x23C8:
+        case 0x2430:
+        case 0x2670:
+        case 0x2920:
+        case 0x2978:
+        case 0x2AF0:
+        case 0x2C70:
+        case 0x3080:
+            r_ = vu1p_fb380b2d6e1cbfc5_c2(J, cyc, pc);
+            break;
+        case 0x3120:
+        case 0x3148:
+        case 0x3290:
+        case 0x3518:
+        case 0x3598:
+        case 0x35C0:
+        case 0x3608:
+        case 0x3808:
+            r_ = vu1p_fb380b2d6e1cbfc5_c3(J, cyc, pc);
+            break;
+        case 0x3850:
+        case 0x3878:
+        case 0x39D8:
+        case 0x3C70:
+        case 0x3CC8:
+        case 0x3CE8:
+        case 0x3E70:
+        case 0x3F48:
+            r_ = vu1p_fb380b2d6e1cbfc5_c4(J, cyc, pc);
+            break;
+        default: syncAll(J); J.st.pc = pc; { J.cyc = cyc; return kNoEntry; }
+        }
+        if (r_ != kNext)
+            return r_;
+    }
 }
 
 } // namespace vu1jitgen

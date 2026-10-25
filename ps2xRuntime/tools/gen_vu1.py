@@ -1144,6 +1144,141 @@ def localize_cyc(code):
     return code.replace(head, head + '    uint64_t cyc = J.cyc;\n', 1)
 
 
+# Pedacos: o MSVC desliga a otimizacao de funcoes grandes demais (aviso C4883, desligado por padrao) e o programa
+# inteiro numa funcao (2048 pares) rodava como codigo de debug: ~20 ns por ciclo da VU contra ~4.6 ns otimizado. Cada
+# programa vira funcoes de ~CHUNK pares cortadas em inicios de bloco fora de lacos (o laco fica inteiro num pedaco) e
+# uma funcao de despacho. Um goto para fora do pedaco devolve o PC ao despacho (kNext); o JR passa pelo switch do
+# proprio pedaco. VU1_CHUNK=0 gera uma funcao so.
+CHUNK = int(os.environ.get('VU1_CHUNK', '160'))
+CHUNK_MAX = 4 * CHUNK
+
+
+def chunkify(code, name):
+    if CHUNK <= 0:
+        return code
+    lines = code.split('\n')
+    sig = 'static int %s(VU1JitCtx &J, uint32_t pc)' % name
+    assert lines[0] == sig and lines[-1] == '}', (lines[0], lines[-1])
+    i = lines.index('    switch (pc)')
+    head = lines[1:i]
+    assert head == ['{', '    using namespace vu1jit;', '    uint64_t cyc = J.cyc;', 'dispatch:', '    J.bkReg = -1;'], head
+    j = lines.index('    }', i)
+    entries = [int(m.group(1), 16) for m in (re.match(r'    case 0x([0-9A-F]+): goto L_[0-9A-F]+;$', ln) for ln in lines[i + 2:j]) if m]
+    default = lines[j - 1]
+    assert default.startswith('    default: syncAll(J); J.st.pc = pc;'), default
+    body = lines[j + 1:-1]
+    # segmentos: um por rotulo
+    segs = []
+    for ln in body:
+        m = re.match(r'L_([0-9A-F]{4}):$', ln)
+        if m:
+            segs.append([int(m.group(1), 16), [ln]])
+        else:
+            assert segs, ln
+            segs[-1][1].append(ln)
+    index = {pc: k for k, (pc, _) in enumerate(segs)}
+    targets = set()
+    loops = []
+    for k, (pc, seg) in enumerate(segs):
+        for ln in seg:
+            for t in re.findall(r'goto L_([0-9A-F]{4});', ln):
+                t = int(t, 16)
+                targets.add(t)
+                if index[t] <= k:
+                    loops.append((index[t], k))
+    inloop = [0] * (len(segs) + 1)
+    for a, b in loops:
+        for k in range(a + 1, b + 1):
+            inloop[k] = 1
+    cand = set(targets) | set(entries)
+    cuts = [0]
+    size = 0
+    for k in range(len(segs)):
+        if k > cuts[-1] and size >= CHUNK and segs[k][0] in cand and (not inloop[k] or size >= CHUNK_MAX):
+            cuts.append(k)
+            size = 0
+        size += 1
+    cuts.append(len(segs))
+    chunk_of = {}
+    for c in range(len(cuts) - 1):
+        for k in range(cuts[c], cuts[c + 1]):
+            chunk_of[segs[k][0]] = c
+    # entradas de cada pedaco: primeiro rotulo, entradas reais e alvos de goto vindos de outro pedaco
+    cross = set()
+    for k, (pc, seg) in enumerate(segs):
+        for ln in seg:
+            for t in re.findall(r'goto L_([0-9A-F]{4});', ln):
+                t = int(t, 16)
+                if chunk_of[t] != chunk_of[pc]:
+                    cross.add(t)
+    out = []
+    main_cases = {}
+    entry_set = set(entries)
+    for c in range(len(cuts) - 1):
+        seg_list = segs[cuts[c]:cuts[c + 1]]
+        mine = {pc for pc, _ in seg_list}
+        ent = [pc for pc, _ in seg_list if pc == seg_list[0][0] or pc in entry_set or pc in cross]
+        for pc in ent:
+            main_cases[pc] = c
+        cname = '%s_c%d' % (name, c)
+        out.append('static int %s(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO)' % cname)
+        out.append('{')
+        out.append('    using namespace vu1jit;')
+        out.append('    uint64_t cyc = cycIO;')
+        out.append('    uint32_t pc = pcIO;')
+        out.append('    goto cdispatch;')
+        out.append('cdispatch_reset:')
+        out.append('    J.bkReg = -1;')
+        out.append('cdispatch:')
+        out.append('    switch (pc)')
+        out.append('    {')
+        for pc in ent:
+            out.append('    case 0x%X: goto L_%04X;' % (pc, pc))
+        out.append('    default: cycIO = cyc; pcIO = pc; return kNext;')
+        out.append('    }')
+
+        def fix(ln):
+            ln = ln.replace('goto dispatch;', 'goto cdispatch_reset;')
+            return re.sub(r'goto L_([0-9A-F]{4});',
+                          lambda m: m.group(0) if int(m.group(1), 16) in mine else
+                          '{ cycIO = cyc; pcIO = 0x%X; return kNext; }' % int(m.group(1), 16), ln)
+        for pc, seg in seg_list:
+            for ln in seg:
+                out.append(fix(ln))
+        if cuts[c + 1] < len(segs):
+            # continua no proximo pedaco (se o ultimo par caiu adiante)
+            out.append('    cycIO = cyc; pcIO = 0x%X; return kNext;' % segs[cuts[c + 1]][0])
+        else:
+            out.append('    cycIO = cyc; pcIO = 0x%X; return kNext;' % ((seg_list[-1][0] + 8) & PC_MASK))
+        out.append('}')
+        out.append('')
+    out.append(sig)
+    out.append('{')
+    out.append('    using namespace vu1jit;')
+    out.append('    uint64_t cyc = J.cyc;')
+    out.append('    J.bkReg = -1;')
+    out.append('    for (;;)')
+    out.append('    {')
+    out.append('        int r_;')
+    out.append('        switch (pc)')
+    out.append('        {')
+    by_chunk = {}
+    for pc, c in sorted(main_cases.items()):
+        by_chunk.setdefault(c, []).append(pc)
+    for c in sorted(by_chunk):
+        for pc in by_chunk[c]:
+            out.append('        case 0x%X:' % pc)
+        out.append('            r_ = %s_c%d(J, cyc, pc);' % (name, c))
+        out.append('            break;')
+    out.append('        ' + default.strip())
+    out.append('        }')
+    out.append('        if (r_ != kNext)')
+    out.append('            return r_;')
+    out.append('    }')
+    out.append('}')
+    return '\n'.join(out)
+
+
 def main():
     args = sys.argv[1:]
     parts = 0
@@ -1184,7 +1319,7 @@ def main():
         if code is None:
             print('nao compilado %016x: %s' % (h, name))
             continue
-        lst.append((h, name, localize_cyc(code)))
+        lst.append((h, name, chunkify(localize_cyc(code), name)))
         print('compilado %s %016x (%d entradas)' % (UNIT, h, len(entries)))
     dbg_bail = ('static const int g_vu1DbgBail = [] { const char *e = std::getenv("VU1_BAIL"); '
                 'return e ? (int)std::strtol(e, nullptr, 16) : -1; }();\n')
@@ -1210,8 +1345,9 @@ def main():
             if _DBG_BAIL:
                 text.append(dbg_bail)
             for h, name, code in sorted(bins[k], key=lambda it: it[1]):
-                assert code.startswith('static int ')
-                text.append(code[len('static '):] + '\n\n')
+                sig = 'static int %s(VU1JitCtx &J, uint32_t pc)' % name
+                assert code.count(sig) == 1
+                text.append(code.replace(sig, sig[len('static '):]) + '\n\n')
             text.append('} // namespace vu1jitgen\n')
             body = ''.join(text)
             old = open(path, encoding='utf-8').read() if os.path.exists(path) else None

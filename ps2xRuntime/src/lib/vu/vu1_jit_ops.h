@@ -75,7 +75,8 @@ namespace vu1jit
         kEnded = 0,  // E-bit: programa terminou, st.pc = proximo par
         kBudget = 1, // estourou o limite de ciclos, st.pc = onde continuar
         kBail = 2,   // o interpretador continua em st.pc
-        kNoEntry = 3 // st.pc nao e entrada do despacho (gen_vu1.py so aceita entradas reais): como kBail
+        kNoEntry = 3, // st.pc nao e entrada do despacho (gen_vu1.py so aceita entradas reais): como kBail
+        kNext = 4    // so entre os pedacos de um programa (gen_vu1.py chunkify): continua em pcIO
     };
 
     static VJ_FI float f32bits(uint32_t bits)
