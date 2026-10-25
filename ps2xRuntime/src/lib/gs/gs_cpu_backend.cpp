@@ -2196,23 +2196,23 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
         }
     }
 
-    int x0 = static_cast<int>(v0.x) - ofx;
-    int y0 = static_cast<int>(v0.y) - ofy;
-    int x1 = static_cast<int>(v1.x) - ofx;
-    int y1 = static_cast<int>(v1.y) - ofy;
+    // Como a GS: o pixel (x, y) entra quando x0 <= x < x1 (amostra no pixel inteiro, posicao com 1/16) e a
+    // coordenada de textura e linear entre os dois vertices, avaliada no pixel inteiro (sem o +0.5 do centro), o que
+    // tambem espelha a textura quando x0 > x1. O HUD do UN5 usa y=17.5 e v=78.9375 com o v invertido; truncando tudo
+    // para inteiro a barra de vida subia meia linha e a textura escorregava uma linha.
+    const float fx0 = v0.x - static_cast<float>(ctx.xyoffset.ofx) / 16.0f;
+    const float fy0 = v0.y - static_cast<float>(ctx.xyoffset.ofy) / 16.0f;
+    const float fx1 = v1.x - static_cast<float>(ctx.xyoffset.ofx) / 16.0f;
+    const float fy1 = v1.y - static_cast<float>(ctx.xyoffset.ofy) / 16.0f;
     u32 z1 = static_cast<u32>(v1.z);
 
-    if (x0 > x1)
-        std::swap(x0, x1);
-    if (y0 > y1)
-        std::swap(y0, y1);
-
-    const int unclippedX0 = x0;
-    const int unclippedY0 = y0;
-    const int spanX = std::max(1, x1 - x0);
-    const int spanY = std::max(1, y1 - y0);
-    const int unclippedX1 = unclippedX0 + spanX - 1;
-    const int unclippedY1 = unclippedY0 + spanY - 1;
+    const int unclippedX0 = static_cast<int>(std::ceil(std::min(fx0, fx1)));
+    const int unclippedY0 = static_cast<int>(std::ceil(std::min(fy0, fy1)));
+    const int unclippedX1 = static_cast<int>(std::ceil(std::max(fx0, fx1))) - 1;
+    const int unclippedY1 = static_cast<int>(std::ceil(std::max(fy0, fy1))) - 1;
+    if (unclippedX1 < unclippedX0 || unclippedY1 < unclippedY0)
+        return; // nao cobre nenhum pixel
+    const int spanX = unclippedX1 - unclippedX0 + 1;
 
     // If the sprite rectangle is fully outside scissor, nothing should render.
     if (unclippedX1 < ctx.scissor.x0 || unclippedX0 > ctx.scissor.x1 ||
@@ -2256,10 +2256,10 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
         float u0f, v0f, u1f, v1f;
         if (state.prim.fst)
         {
-            u0f = static_cast<float>(v0.u >> 4);
-            v0f = static_cast<float>(v0.v >> 4);
-            u1f = static_cast<float>(v1.u >> 4);
-            v1f = static_cast<float>(v1.v >> 4);
+            u0f = static_cast<float>(v0.u) / 16.0f;
+            v0f = static_cast<float>(v0.v) / 16.0f;
+            u1f = static_cast<float>(v1.u) / 16.0f;
+            v1f = static_cast<float>(v1.v) / 16.0f;
         }
         else
         {
@@ -2270,26 +2270,27 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
             u1f = (v1.s / q1) * static_cast<float>(texW);
             v1f = (v1.t / q1) * static_cast<float>(texH);
         }
-
-        float spriteW = static_cast<float>(spanX);
-        float spriteH = static_cast<float>(spanY);
-        if (spriteW < 1.0f)
-            spriteW = 1.0f;
-        if (spriteH < 1.0f)
-            spriteH = 1.0f;
+        // coordenada de textura no pixel inteiro (coluna x ou linha y)
+        const float duDx = (u1f - u0f) / (fx1 - fx0);
+        const float dvDy = (v1f - v0f) / (fy1 - fy0);
+        auto texUAt = [&](int x) { return u0f + (static_cast<float>(x) - fx0) * duDx; };
+        auto texVAt = [&](int y) { return v0f + (static_cast<float>(y) - fy0) * dvDy; };
 
         // Caminho rapido: sprite com 1 texel por pixel na horizontal (a vertical pode escalar,
         // como a copia fb0 448 linhas -> fb112 512 linhas e os quadros de video), textura 32/24
         // bits, fb 32 bits, sem blend, fog, alpha test, DATE ou Z. Na horizontal cada pixel cai
-        // no centro do texel (peso bilinear 0); na vertical a linha e os pesos sao calculados uma
-        // vez por linha com a mesma conta do SampleTexture. Mesmo resultado, bem menos trabalho.
+        // inteiro num texel (peso bilinear 0: u com fracao .5 no bilinear, como o uv 0.5 da copia); na
+        // vertical a linha e os pesos sao calculados uma vez por linha com a mesma conta do SampleTexture.
+        // Mesmo resultado, bem menos trabalho.
         {
             const uint64_t test = ctx.test;
             const bool zte = ((test >> 16) & 1u) != 0u;
             const bool zOk = !zte || ((((test >> 17) & 3u) == 1u) && ctx.zbuf.zmask);
-            const int u0i = static_cast<int>(u0f);
-            const bool rowCopy = state.prim.fst &&
-                                 (u1f - u0f) == static_cast<float>(spanX) &&
+            // texel da coluna x = x + u0i (u0 - x0 menos o meio texel do bilinear, quando inteiro)
+            const float uOff = u0f - fx0 - (state.linearFilter ? 0.5f : 0.0f);
+            const int u0i = static_cast<int>(std::floor(uOff)) + unclippedX0;
+            const bool rowCopy = state.prim.fst && duDx == 1.0f &&
+                                 (!state.linearFilter || uOff == std::floor(uOff)) &&
                                  u0i >= 0 && u0i + spanX <= texW &&
                                  (ctx.clamp & 0x2u) == 0u; // U em REPEAT/CLAMP: dentro da textura nao muda nada
             const bool fast = rowCopy && !state.prim.abe && !state.prim.fge &&
@@ -2344,8 +2345,7 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
                         for (int y = rowBegin; y <= rowEnd; ++y)
                         {
                             // Mesma conta de linha/peso do drawRowsFast abaixo.
-                            const float ty = (static_cast<float>(y - unclippedY0) + 0.5f) / spriteH;
-                            const float texVf = v0f + (v1f - v0f) * ty;
+                            const float texVf = texVAt(y);
                             const int fixedV = clampInt(static_cast<int>((texVf * 16.0f) + 0.5f), 0, 0xFFFF);
                             const float sampleVf = static_cast<float>(fixedV) / 16.0f;
                             int rowA = 0;
@@ -2429,8 +2429,7 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
                 {
                     for (int y = rowBegin; y <= rowEnd; ++y)
                     {
-                        const float ty = (static_cast<float>(y - unclippedY0) + 0.5f) / spriteH;
-                        const float texVf = v0f + (v1f - v0f) * ty;
+                        const float texVf = texVAt(y);
                         const int fixedV = clampInt(static_cast<int>((texVf * 16.0f) + 0.5f), 0, 0xFFFF);
                         const float sampleVf = static_cast<float>(fixedV) / 16.0f;
                         int rowA = 0;
@@ -2493,8 +2492,7 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
         s_slowFixedU.resize(static_cast<size_t>(std::max(colCount, 0)));
         for (int i = 0; i < colCount; ++i)
         {
-            const float tx = (static_cast<float>(drawX0 + i - unclippedX0) + 0.5f) / spriteW;
-            const float texUf = u0f + (u1f - u0f) * tx;
+            const float texUf = texUAt(drawX0 + i);
             s_slowU[static_cast<size_t>(i)] = texUf / static_cast<float>(texW);
             s_slowFixedU[static_cast<size_t>(i)] = static_cast<uint16_t>(clampInt(static_cast<int>((texUf * 16.0f) + 0.5f), 0, 0xFFFF));
         }
@@ -2504,8 +2502,7 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
         {
         for (int y = rowBegin; y <= rowEnd; ++y)
         {
-            float ty = (static_cast<float>(y - unclippedY0) + 0.5f) / spriteH;
-            float texVf = v0f + (v1f - v0f) * ty;
+            const float texVf = texVAt(y);
             const uint16_t sampleV = static_cast<uint16_t>(clampInt(static_cast<int>((texVf * 16.0f) + 0.5f), 0, 0xFFFF));
             const float texT = texVf / static_cast<float>(texH);
 
