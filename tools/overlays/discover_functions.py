@@ -18,15 +18,20 @@ DEFAULT_GAME_DIR = "C:/Users/zMath3usMSF/Desktop/UN5Decomp"
 JR_RA = 0x03E00008
 
 
+is_jr_jalr = fg.is_jr_jalr
+
+
 def looks_like_function(w, s, hi, limit=0x10000):
     """Bloco que termina num 'jr ra' sem desvios para antes do inicio nem alem do fim e sem
-    ponteiros para o proprio overlay (dados nao passam disso)."""
+    ponteiros para o proprio overlay (dados nao passam disso). O 'jr v0' de um switch nao conta
+    como ponteiro: antes ele derrubava folhas como a 0x6d5f70 do ADV (o jogo travava no modo RPG
+    ao chama-la por ponteiro)."""
     max_tgt = s
     a = s
     end = min(hi, s + limit)
     while a < end:
         x = w(a)
-        if 0x00100000 <= x < hi and (x & 3) == 0:
+        if 0x00100000 <= x < hi and (x & 3) == 0 and not is_jr_jalr(x):
             return False
         t = fg.branch_target(a, x)
         if t is not None:

@@ -75,6 +75,11 @@ namespace
     }
 }
 
+// [diag] tempo (ns) que quem desenha (o EE) esperou a fila da GS ter espaco e as chamadas sincronas (call) terminarem.
+// Lido pelo PS2_PACELOG ([ritmo tela]).
+std::atomic<uint64_t> g_ps2GsQueueFullNs{0};
+std::atomic<uint64_t> g_ps2GsCallWaitNs{0};
+
 struct GSThreadedBackendCallSlot
 {
     const std::function<void()> *fn = nullptr;
@@ -145,8 +150,14 @@ void GSThreadedBackend::publishPendingUnlocked()
         GsTrace::gsQueueWait(static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()));
     }
-    else
+    else if (m_queue.size() >= kMaxQueuedBlocks)
+    {
+        const auto t0 = std::chrono::steady_clock::now();
         m_spaceCv.wait(lock, [this] { return m_queue.size() < kMaxQueuedBlocks; });
+        g_ps2GsQueueFullNs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                         std::chrono::steady_clock::now() - t0).count()),
+                                     std::memory_order_relaxed);
+    }
     enqueuePendingLocked();
     lock.unlock();
     m_queueCv.notify_one();
@@ -197,8 +208,12 @@ void GSThreadedBackend::call(const std::function<void()> &fn) const
         b.cmds.push_back(Cmd{Op::Call, GSSyncReason::Finish, static_cast<uint32_t>(b.calls.size() - 1u), 0u});
         self->publishPendingUnlocked();
     }
+    const auto t0 = std::chrono::steady_clock::now();
     std::unique_lock<std::mutex> lock(m_queueMutex);
     m_doneCv.wait(lock, [&] { return slot.done; });
+    g_ps2GsCallWaitNs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                    std::chrono::steady_clock::now() - t0).count()),
+                                std::memory_order_relaxed);
 }
 
 void GSThreadedBackend::workerLoop()

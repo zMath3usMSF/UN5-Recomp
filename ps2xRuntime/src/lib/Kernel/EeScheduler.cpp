@@ -14,6 +14,24 @@
 #include <limits>
 #include <stdexcept>
 
+// [diag] tempo (ns) em que o EE ficou parado esperando o relogio do host ou um evento (nada para rodar). Lido pelo
+// PS2_PACELOG ([ritmo tela]).
+std::atomic<uint64_t> g_ps2EeIdleNs{0};
+
+namespace
+{
+    struct EeIdleTimer
+    {
+        std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+        ~EeIdleTimer()
+        {
+            g_ps2EeIdleNs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                        std::chrono::steady_clock::now() - t0).count()),
+                                    std::memory_order_relaxed);
+        }
+    };
+}
+
 // UN5: periodo do vsync em microssegundos. 16667 (NTSC, 60 Hz) ate o jogo pedir PAL no SetGsCrt;
 // ai vira 20000 (50 Hz), como no PS2/PCSX2. Com 60 Hz o video PAL de 25 fps caia em 2 ou 3
 // vsyncs por quadro e parecia pular quadros. Forcar: PS2_VSYNC_HZ=50 ou 60.
@@ -1939,9 +1957,12 @@ void EeScheduler::processDueDeadlines()
 
             if (now < pacingDeadline)
             {
-                m_eventCv.wait_until(lock, pacingDeadline, [this]()
-                                     { return !m_events.empty() ||
-                                              m_stopRequested.load(std::memory_order_acquire); });
+                {
+                    EeIdleTimer idle;
+                    m_eventCv.wait_until(lock, pacingDeadline, [this]()
+                                         { return !m_events.empty() ||
+                                                  m_stopRequested.load(std::memory_order_acquire); });
+                }
                 if (!m_events.empty() || m_stopRequested.load(std::memory_order_acquire))
                 {
                     updateNextDeadline();
@@ -2006,6 +2027,7 @@ void EeScheduler::processDueDeadlines()
 
 class GS;
 void ps2GsQueueVsyncPresent(GS &gs); // gs_frontend.cpp
+
 
 void EeScheduler::processEvent(const EeEvent &event)
 {
@@ -2160,6 +2182,7 @@ void EeScheduler::waitForEvent()
     const bool hasTimerDeadline = timerCycles != std::numeric_limits<uint64_t>::max();
     if (m_deadlines.empty() && !hasTimerDeadline)
     {
+        EeIdleTimer idle;
         m_eventCv.wait(lock, [this]()
                        { return !m_events.empty() || m_stopRequested.load(std::memory_order_acquire); });
         return;
@@ -2191,9 +2214,13 @@ void EeScheduler::waitForEvent()
         }
     }
 
-    const bool signaled = m_eventCv.wait_until(lock, hostDeadline, [this]()
-                                               { return !m_events.empty() ||
-                                                        m_stopRequested.load(std::memory_order_acquire); });
+    bool signaled;
+    {
+        EeIdleTimer idle;
+        signaled = m_eventCv.wait_until(lock, hostDeadline, [this]()
+                                        { return !m_events.empty() ||
+                                                 m_stopRequested.load(std::memory_order_acquire); });
+    }
     if (!signaled)
     {
         const uint64_t elapsed = deadlineCycle > m_eeCycle ? deadlineCycle - m_eeCycle : 0u;

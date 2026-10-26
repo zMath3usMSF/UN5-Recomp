@@ -35,6 +35,12 @@ def branch_target(addr, x):
     return None
 
 
+def is_jr_jalr(x):
+    """'jr rs' / 'jalr rd, rs': numericamente parecem ponteiros (jr v0 = 0x00400008), mas sao o
+    salto de um switch ou uma chamada por ponteiro."""
+    return (x & 0xFC1FFFFF) == 0x00000008 or (x & 0xFC1F07FF) == 0x00000009
+
+
 def split_gap(w, g0, g1, lo, hi):
     found = []
     a = g0
@@ -52,7 +58,7 @@ def split_gap(w, g0, g1, lo, hi):
         ok = True
         while a < g1:
             x = w(a)
-            if lo <= x < hi and (x & 3) == 0 and x >= 0x00100000:
+            if lo <= x < hi and (x & 3) == 0 and x >= 0x00100000 and not is_jr_jalr(x):
                 ok = False  # ponteiro para o overlay: tabela de dados
                 break
             t = branch_target(a, x)

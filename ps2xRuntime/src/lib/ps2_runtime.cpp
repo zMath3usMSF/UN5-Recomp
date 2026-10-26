@@ -507,6 +507,11 @@ void ps2Vif1AsyncFence();
 void ps2Vif1AsyncSetNotify(void (*fn)());
 static PS2Runtime *s_vif1NotifyRuntime = nullptr;
 
+extern std::atomic<uint64_t> g_ps2GameFrames; // flips do jogo (abaixo)
+extern std::atomic<uint64_t> g_ps2EeIdleNs;      // EeScheduler.cpp
+extern std::atomic<uint64_t> g_ps2GsQueueFullNs; // gs_threaded_backend.cpp
+extern std::atomic<uint64_t> g_ps2GsCallWaitNs;
+
 static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
 {
     static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
@@ -543,10 +548,23 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
         const double secs = std::chrono::duration<double>(now - s_paceT0).count();
         if (secs >= 5.0)
         {
-            std::fprintf(stderr, "[ritmo tela] janela %.1f/s (maior intervalo %.0f ms, >25ms %u, >40ms %u) | imagens novas %.1f/s, "
-                                 "atualizacoes por imagem 1:%u 2:%u 3:%u 4:%u 5+:%u\n",
-                         s_paceHost / secs, s_paceMax, s_paceOver25, s_paceOver40, s_paceNew / secs, s_paceHist[1], s_paceHist[2],
-                         s_paceHist[3], s_paceHist[4], s_paceHist[5]);
+            // com o tempo desde o inicio e o fps do jogo (flips) e dos vsyncs, para cruzar com o profiler
+            static const auto s_paceStart = now;
+            static uint64_t s_paceGame0 = 0u, s_paceVsync0 = 0u;
+            const uint64_t game = g_ps2GameFrames.load(std::memory_order_relaxed);
+            const uint64_t vsync = rt->eeScheduler().currentVSyncTick();
+            // EE: parado sem nada para rodar (esperando o relogio/vsync), esperando a fila da GS e chamadas sincronas da GS
+            const double idleMs = static_cast<double>(g_ps2EeIdleNs.exchange(0u, std::memory_order_relaxed)) / 1e6 / secs;
+            const double queueMs = static_cast<double>(g_ps2GsQueueFullNs.exchange(0u, std::memory_order_relaxed)) / 1e6 / secs;
+            const double callMs = static_cast<double>(g_ps2GsCallWaitNs.exchange(0u, std::memory_order_relaxed)) / 1e6 / secs;
+            std::fprintf(stderr, "[ritmo tela] t=%.0fs jogo %.1f fps, vsync %.1f/s, EE ms/s: ocioso %.0f fila GS cheia %.0f chamadas GS %.0f | "
+                                 "janela %.1f/s (maior intervalo %.0f ms, >25ms %u, >40ms %u) | "
+                                 "imagens novas %.1f/s, atualizacoes por imagem 1:%u 2:%u 3:%u 4:%u 5+:%u\n",
+                         std::chrono::duration<double>(now - s_paceStart).count() + secs, (game - s_paceGame0) / secs,
+                         (vsync - s_paceVsync0) / secs, idleMs, queueMs, callMs, s_paceHost / secs, s_paceMax, s_paceOver25,
+                         s_paceOver40, s_paceNew / secs, s_paceHist[1], s_paceHist[2], s_paceHist[3], s_paceHist[4], s_paceHist[5]);
+            s_paceGame0 = game;
+            s_paceVsync0 = vsync;
             s_paceT0 = now;
             s_paceMax = 0.0;
             s_paceHost = s_paceOver25 = s_paceOver40 = s_paceNew = 0u;
