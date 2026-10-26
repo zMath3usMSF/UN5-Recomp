@@ -91,6 +91,7 @@ void GSThreadedBackend::Block::clear()
     contexts.clear();
     bytes.clear();
     calls.clear();
+    presents.clear();
 }
 
 bool GSThreadedBackend::EnabledByEnvironment()
@@ -282,9 +283,17 @@ void GSThreadedBackend::workerLoop()
                 uint64_t serial;
                 {
                     std::lock_guard<std::mutex> lock(m_presentMutex);
-                    request = m_presentRequest; // o pedido mais novo (pedidos que chegaram com este na fila se juntam)
-                    serial = m_presentReqSerial;
-                    m_presentQueued = false;
+                    if (cmd.size == 1u)
+                    {
+                        request = block->presents[cmd.index]; // do vsync, com os registradores daquele momento
+                        serial = m_presentDoneSerial;         // nao atende pedido do host
+                    }
+                    else
+                    {
+                        request = m_presentRequest; // do host: o mais novo (pedidos com este na fila se juntam)
+                        serial = m_presentReqSerial;
+                        m_presentQueued = false;
+                    }
                 }
                 PresentationFrame frame = presentOnWorker(request);
                 {
@@ -404,6 +413,13 @@ PresentationFrame GSThreadedBackend::Present(const GSPresentationRequest &reques
         return frame;
     }
     m_presentThread.store(std::this_thread::get_id(), std::memory_order_relaxed);
+    if (m_vsyncPresents.load(std::memory_order_acquire))
+    {
+        // o EE ja poe um present na fila a cada vsync: leva o ultimo quadro pronto
+        std::lock_guard<std::mutex> lock(m_presentMutex);
+        if (m_hasPresented)
+            return m_presentedFrame;
+    }
     bool push = false, first = false;
     uint64_t serial;
     {
@@ -432,6 +448,18 @@ PresentationFrame GSThreadedBackend::Present(const GSPresentationRequest &reques
     else
         m_presentCv.wait_for(lock, presentWait(), [&] { return m_presentDoneSerial >= serial; });
     return m_presentedFrame;
+}
+
+bool GSThreadedBackend::QueueVsyncPresent(const GSPresentationRequest &request)
+{
+    if (!asyncPresent())
+        return false;
+    m_vsyncPresents.store(true, std::memory_order_release);
+    std::lock_guard<std::mutex> lock(m_pendingMutex);
+    m_pending->presents.push_back(request);
+    pushUnlocked(Op::Present, static_cast<uint32_t>(m_pending->presents.size() - 1u), 1u, GSSyncReason::Presentation);
+    publishPendingUnlocked(); // a tela quer o quadro logo
+    return true;
 }
 
 bool GSThreadedBackend::ClearFramebuffer(const GSContext &context, uint32_t rgba)

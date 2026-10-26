@@ -50,6 +50,10 @@ public:
     // Liga a thread do GS? (PS2_GS_ASYNC, padrao ligado)
     static bool EnabledByEnvironment();
 
+    // Present no vsync do PS2, chamado pelo EE (na ordem dos comandos, como a tela do console mostraria). Com isso
+    // o Present do host so leva o ultimo quadro pronto, sem pedir nem esperar. false: desligado (PS2_GS_PRESENT_SYNC=1).
+    bool QueueVsyncPresent(const GSPresentationRequest &request);
+
 private:
     enum class Op : uint8_t
     {
@@ -84,6 +88,7 @@ private:
         std::vector<GSContext> contexts;
         std::vector<uint8_t> bytes;
         std::vector<void *> calls; // GSThreadedBackendCallSlot*
+        std::vector<GSPresentationRequest> presents; // Present do vsync (Cmd.size == 1)
 
         void clear();
         bool empty() const { return cmds.empty(); }
@@ -122,6 +127,7 @@ private:
     uint64_t m_presentReqSerial = 0;  // pedidos do host
     uint64_t m_presentDoneSerial = 0; // ultimo pedido que a thread do GS atendeu
     std::atomic<std::thread::id> m_presentThread{};
+    std::atomic<bool> m_vsyncPresents{false}; // o EE ja pede o present no vsync
 
     // Bloco sendo preenchido por quem chama (protegido por m_pendingMutex).
     mutable std::mutex m_pendingMutex;

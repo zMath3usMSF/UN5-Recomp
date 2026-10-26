@@ -555,7 +555,14 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
     }
 
     const uint64_t currentTick = rt->eeScheduler().currentVSyncTick();
-    const bool needsLatch = !s_hasLatchedInitialFrame || currentTick != s_lastPresentationTick;
+    // Com o present no vsync (padrao) o latch so copia o ultimo quadro pronto: a cada atualizacao da janela, para o
+    // quadro aparecer assim que fica pronto. PS2_GS_PRESENT_SYNC=1: so quando o vsync muda (o latch espera a fila).
+    static const bool s_latchEveryFrame = []
+    {
+        const char *e = std::getenv("PS2_GS_PRESENT_SYNC");
+        return !(e && e[0] == '1');
+    }();
+    const bool needsLatch = !s_hasLatchedInitialFrame || currentTick != s_lastPresentationTick || s_latchEveryFrame;
     if (needsLatch)
     {
         rt->gs().latchHostPresentationFrame();

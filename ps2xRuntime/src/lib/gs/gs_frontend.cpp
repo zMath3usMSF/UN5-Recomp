@@ -553,6 +553,21 @@ GSPresentationRequest GS::buildPresentationRequestUnlocked() const
     return request;
 }
 
+namespace
+{
+    thread_local bool t_vsyncPresent = false;
+}
+
+// No VBlankStart (thread do EE): o present daquele vsync entra na fila da thread do GS, na ordem dos comandos. O host
+// so pega o ultimo quadro pronto, a cada atualizacao da janela. Antes o host pedia o present no proprio relogio (60 Hz)
+// e os quadros chegavam em pares (um ficava 1 atualizacao, o outro 4).
+void ps2GsQueueVsyncPresent(GS &gs)
+{
+    t_vsyncPresent = true;
+    gs.latchHostPresentationFrame();
+    t_vsyncPresent = false;
+}
+
 void GS::latchHostPresentationFrame()
 {
     GSPresentationRequest request{};
@@ -567,6 +582,14 @@ void GS::latchHostPresentationFrame()
             return;
         }
         request = buildPresentationRequestUnlocked();
+    }
+
+    if (t_vsyncPresent)
+    {
+        std::lock_guard<std::mutex> backendLock(m_backendLifetimeMutex);
+        if (auto *threaded = dynamic_cast<GSThreadedBackend *>(m_backend.get()))
+            threaded->QueueVsyncPresent(request);
+        return;
     }
 
     PresentationFrame frame{};

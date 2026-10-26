@@ -2004,6 +2004,9 @@ void EeScheduler::processDueDeadlines()
     }
 }
 
+class GS;
+void ps2GsQueueVsyncPresent(GS &gs); // gs_frontend.cpp
+
 void EeScheduler::processEvent(const EeEvent &event)
 {
     switch (event.type)
@@ -2033,6 +2036,7 @@ void EeScheduler::processEvent(const EeEvent &event)
         }
         m_vsyncFlagAddress = 0u;
         m_vsyncTickAddress = 0u;
+        ps2GsQueueVsyncPresent(m_runtime.gs()); // a tela do vsync, na ordem dos comandos do GS
         completeVSync(m_vsyncTick);
         if (m_gsVSyncCallback != 0u && m_runtime.hasFunction(m_gsVSyncCallback))
         {
