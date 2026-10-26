@@ -1854,6 +1854,16 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
         const bool hasUpperWrite = upperWrite.reg != 0u;
         const bool hasLowerWrite = lowerWrite.reg != 0u && decoded.suppressedLowerVf != lowerWrite.reg;
         const bool hasDistinctLowerWrite = hasLowerWrite && (!hasUpperWrite || lowerWrite.reg != upperWrite.reg);
+        // Escrita do upper no vf0 (OPMSUB vf0, ... so pelas flags) e descartada no hardware: o lower do mesmo par le a
+        // constante (0,0,0,1). Antes o vf0 so voltava no fim do par e o MR32.xz vf6, vf0 do UN5 pegava o resultado do
+        // OPMSUB (o JIT ja fazia certo).
+        auto restoreVf0BeforeLower = [this]
+        {
+            m_state.vf[0][0] = 0.0f;
+            m_state.vf[0][1] = 0.0f;
+            m_state.vf[0][2] = 0.0f;
+            m_state.vf[0][3] = 1.0f;
+        };
         float oldUpperVf[4]{};
         float newUpperVf[4]{};
         float oldLowerVf[4]{};
@@ -1888,6 +1898,7 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
             std::memcpy(m_state.vf[decoded.upperVfShadowReg],
                         oldVf,
                         sizeof(oldVf));
+            restoreVf0BeforeLower();
             execLower(decoded.lower, vuData, dataSize, gs, memory, decoded.upper);
             std::memcpy(m_state.vf[decoded.upperVfShadowReg],
                         upperVf,
@@ -1896,6 +1907,7 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
         else
         {
             execUpper(decoded.upper);
+            restoreVf0BeforeLower();
             execLower(decoded.lower, vuData, dataSize, gs, memory, decoded.upper);
         }
 
