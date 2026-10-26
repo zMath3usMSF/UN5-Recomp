@@ -14,10 +14,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <xmmintrin.h>
 
@@ -49,11 +51,28 @@ namespace
     }
 
     using VuJitFn = int (*)(VU1JitCtx &, uint32_t);
+    // PS2X_VUJIT_ALLOW=<arquivo>: so os hashes listados no arquivo (hex, um por linha) usam o JIT; o resto vai para o
+    // interpretador. Para isolar um programa compilado errado sem perder a velocidade dos outros.
     std::unordered_map<uint64_t, VuJitFn> vuJitTable(const VU1JitProgram *programs)
     {
+        static const std::unordered_set<uint64_t> s_allow = []
+        {
+            std::unordered_set<uint64_t> allow;
+            if (const char *path = std::getenv("PS2X_VUJIT_ALLOW"))
+            {
+                std::ifstream in(path);
+                std::string line;
+                while (std::getline(in, line))
+                    if (!line.empty())
+                        allow.insert(std::strtoull(line.c_str(), nullptr, 16));
+                std::fprintf(stderr, "[vu1jit] PS2X_VUJIT_ALLOW: %zu programas no JIT, o resto no interpretador\n", allow.size());
+            }
+            return allow;
+        }();
         std::unordered_map<uint64_t, VuJitFn> t;
         for (const VU1JitProgram *p = programs; p->fn; ++p)
-            t.emplace(p->hash, p->fn);
+            if (s_allow.empty() || s_allow.count(p->hash))
+                t.emplace(p->hash, p->fn);
         return t;
     }
 

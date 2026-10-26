@@ -1328,13 +1328,11 @@ def main():
         if re.fullmatch(r'vu1_jit_gen_\d+\.cpp', fn) and (parts == 0 or int(fn[12:-4]) >= parts):
             os.remove(os.path.join(out_dir, fn))
     if parts:
-        # divide pelo tamanho do codigo (o maior programa primeiro no arquivo mais vazio)
+        # cada programa vai sempre para a mesma parte (pelo hash): programas novos so mudam as partes onde caem, e
+        # o resto nao recompila (antes, dividido pelo tamanho, um programa novo reembaralhava as 40 partes: ~40 min)
         bins = [[] for _ in range(parts)]
-        sizes = [0] * parts
-        for item in sorted(progs + progs0, key=lambda it: -len(it[2])):
-            k = sizes.index(min(sizes))
-            bins[k].append(item)
-            sizes[k] += len(item[2])
+        for item in progs + progs0:
+            bins[item[0] % parts].append(item)
         for k in range(parts):
             path = os.path.join(out_dir, 'vu1_jit_gen_%d.cpp' % k)
             text = ['// GERADO por tools/gen_vu1.py -- nao editar. Parte %d de %d dos microprogramas compilados da VU.\n'
