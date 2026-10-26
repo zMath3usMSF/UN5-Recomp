@@ -3663,6 +3663,27 @@ PresentationFrame GSCpuBackend::PresentFromLocalMemory(const GSPresentationReque
         return true;
     };
 
+    // Os dois circuitos mostrando o mesmo buffer do mesmo jeito (a luta do UN5: PMODE 0x7f07, DISPFB1 == DISPFB2,
+    // DISPLAY1 == DISPLAY2): o circuito 2 cobre a tela toda e a mistura do 1 por cima da a mesma cor (delta 0), entao o
+    // resultado e uma copia so. Antes: duas copias, o fundo e a mistura pixel a pixel (~3 ms por quadro).
+    if (valid1 && valid2 && !pmode.slbg && request.dispfb1 == request.dispfb2 && request.display1 == request.display2)
+    {
+        GSFrameReg selected{};
+        bool preferred = false;
+        if (copySource(displayFrame1, origin1, width1, height1, false, true, selected, result.pixels, preferred))
+        {
+            result.width = width1;
+            result.height = height1;
+            normalizePresentationAlpha(result.pixels, result.width, result.height);
+            if (fieldMode)
+                applyFieldPresentation(result.pixels, result.width, result.height, oddField);
+            result.displayFbp = displayFrame1.fbp;
+            result.sourceFbp = selected.fbp;
+            return result;
+        }
+        result.pixels.clear();
+    }
+
     if (valid1 && valid2)
     {
         GSFrameReg selected1{}, selected2{};
@@ -3740,9 +3761,55 @@ void GSCpuBackend::DecodeTextureRgba(const GSDrawState &state, uint32_t w, uint3
             out[static_cast<size_t>(y) * w + x] = SamplePoint(sampler, static_cast<int>(x), static_cast<int>(y));
 }
 
+namespace
+{
+    // Retangulos de 32 bits por pixel (CT32/CT24/Z32/Z24) com o endereco linha + coluna, sem a funcao de leitura por
+    // pixel: o backend OpenGL sobe e desce alvos inteiros por aqui. PS2_VRAMRECT_CHECK=1 confere com o caminho generico.
+    bool vramRect32(uint32_t psm, bool &z, uint32_t &mask)
+    {
+        if (psm != GS_PSM_CT32 && psm != GS_PSM_CT24 && psm != GS_PSM_Z32 && psm != GS_PSM_Z24)
+            return false;
+        z = psm == GS_PSM_Z32 || psm == GS_PSM_Z24;
+        mask = (psm == GS_PSM_CT24 || psm == GS_PSM_Z24) ? 0x00FFFFFFu : 0xFFFFFFFFu;
+        return true;
+    }
+
+    const bool kVramRectCheck = []
+    {
+        const char *e = std::getenv("PS2_VRAMRECT_CHECK");
+        return e && e[0] == '1';
+    }();
+}
+
 void GSCpuBackend::ReadVramRect(uint32_t psm, uint32_t base, uint32_t bw, uint32_t x0, uint32_t y0, uint32_t w, uint32_t h, uint32_t *out) const
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    bool z = false;
+    uint32_t mask = 0u;
+    if (m_vram && m_vramSize >= 0x400000u && bw != 0u && vramRect32(psm, z, mask))
+    {
+        thread_local std::vector<uint32_t> s_col;
+        s_col.resize(w);
+        for (uint32_t x = 0; x < w; ++x)
+            s_col[x] = z ? un5Z32ColBytes(x0 + x) : un5C32ColBytes(x0 + x);
+        uint32_t bad = 0u;
+        for (uint32_t y = 0; y < h; ++y)
+        {
+            const uint32_t row = z ? un5Z32RowBytes(base, bw, y0 + y) : un5C32RowBytes(base, bw, y0 + y);
+            uint32_t *dst = out + static_cast<size_t>(y) * w;
+            for (uint32_t x = 0; x < w; ++x)
+            {
+                uint32_t v;
+                std::memcpy(&v, m_vram + ((row + s_col[x]) & kUn5VramMask4), 4u);
+                dst[x] = v & mask;
+                if (kVramRectCheck && dst[x] != ReadVramUnlocked(psm, base, bw, x0 + x, y0 + y))
+                    ++bad;
+            }
+        }
+        if (kVramRectCheck)
+            std::fprintf(stderr, "[vramrect] leitura psm=0x%x %ux%u: %u diferentes\n", psm, w, h, bad);
+        return;
+    }
     for (uint32_t y = 0; y < h; ++y)
         for (uint32_t x = 0; x < w; ++x)
             out[static_cast<size_t>(y) * w + x] = ReadVramUnlocked(psm, base, bw, x0 + x, y0 + y);
@@ -3751,6 +3818,44 @@ void GSCpuBackend::ReadVramRect(uint32_t psm, uint32_t base, uint32_t bw, uint32
 void GSCpuBackend::WriteVramRect(uint32_t psm, uint32_t base, uint32_t bw, uint32_t x0, uint32_t y0, uint32_t w, uint32_t h, const uint32_t *in)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    bool z = false;
+    uint32_t mask = 0u;
+    if (m_vram && m_vramSize >= 0x400000u && bw != 0u && vramRect32(psm, z, mask))
+    {
+        thread_local std::vector<uint32_t> s_col;
+        s_col.resize(w);
+        for (uint32_t x = 0; x < w; ++x)
+            s_col[x] = z ? un5Z32ColBytes(x0 + x) : un5C32ColBytes(x0 + x);
+        for (uint32_t y = 0; y < h; ++y)
+        {
+            const uint32_t row = z ? un5Z32RowBytes(base, bw, y0 + y) : un5C32RowBytes(base, bw, y0 + y);
+            const uint32_t *src = in + static_cast<size_t>(y) * w;
+            for (uint32_t x = 0; x < w; ++x)
+            {
+                uint8_t *ptr = m_vram + ((row + s_col[x]) & kUn5VramMask4);
+                uint32_t v = src[x];
+                if (mask != 0xFFFFFFFFu)
+                {
+                    // 24 bits: o byte alto da VRAM fica
+                    uint32_t old;
+                    std::memcpy(&old, ptr, 4u);
+                    v = (old & 0xFF000000u) | (v & 0x00FFFFFFu);
+                }
+                std::memcpy(ptr, &v, 4u);
+            }
+        }
+        if (kVramRectCheck)
+        {
+            uint32_t bad = 0u;
+            for (uint32_t y = 0; y < h; ++y)
+                for (uint32_t x = 0; x < w; ++x)
+                    if (ReadVramUnlocked(psm, base, bw, x0 + x, y0 + y) != (in[static_cast<size_t>(y) * w + x] & mask))
+                        ++bad;
+            std::fprintf(stderr, "[vramrect] escrita psm=0x%x %ux%u: %u diferentes\n", psm, w, h, bad);
+        }
+        ++m_workSerial;
+        return;
+    }
     for (uint32_t y = 0; y < h; ++y)
         for (uint32_t x = 0; x < w; ++x)
             WriteVramUnlocked(psm, base, bw, x0 + x, y0 + y, in[static_cast<size_t>(y) * w + x]);

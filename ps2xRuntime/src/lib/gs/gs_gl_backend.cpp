@@ -805,6 +805,11 @@ struct GSGLBackend::Impl
     std::unordered_map<uint64_t, uint64_t> readOk; // textura (endereco, formato, tamanho) -> readGen em que a VRAM ja servia
     uint64_t xferSerial = 0;
     uint64_t readbacks = 0; // descidas feitas (o present ve se o buffer de exibicao tinha desenho novo)
+    double msRead = 0.0, msWrite = 0.0; // [diag] tempo em glReadPixels e na escrita na VRAM das descidas
+    // ultima imagem do present e a chave (pedido + geracao das paginas lidas) com que saiu
+    PresentationFrame lastPresent{};
+    uint64_t lastPresentKey = 0;
+    bool hasLastPresent = false;
     struct XferPrecise
     {
         uint64_t key;
@@ -1014,6 +1019,7 @@ struct GSGLBackend::Impl
         pageGen.fill(0u);
         readOk.clear();
         xferPrecise.clear();
+        hasLastPresent = false;
         ++readGen;
     }
 
@@ -1177,12 +1183,16 @@ struct GSGLBackend::Impl
         else
         {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, fboFor(t.tex, 0));
+            const auto tr0 = std::chrono::steady_clock::now();
             glReadPixels(0, static_cast<GLint>(y0), static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_RGBA, GL_UNSIGNED_BYTE, scratch.data());
+            msRead += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tr0).count();
             if (is16(t.psm))
                 for (uint32_t &c : scratch)
                     c = ((c >> 3) & 0x1Fu) | (((c >> 11) & 0x1Fu) << 5) | (((c >> 19) & 0x1Fu) << 10) | ((c & 0x80000000u) ? 0x8000u : 0u);
         }
+        const auto tw0 = std::chrono::steady_clock::now();
         mem.WriteVramRect(t.psm, t.fbp * 32u, std::max<uint32_t>(t.fbw, 1u), 0u, y0, w, h, scratch.data());
+        msWrite += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tw0).count();
         ++readbacks;
         bumpPages(written);
         t.gpuDirty = false;
@@ -2583,12 +2593,15 @@ void GSGLBackend::Sync(GSSyncReason reason)
 
 PresentationFrame GSGLBackend::Present(const GSPresentationRequest &request)
 {
-    if (m_impl->ensure())
+    if (!m_impl->ensure())
+        return m_memory->Present(request);
+    Impl &im = *m_impl;
+    const auto t0 = std::chrono::steady_clock::now();
+    const double read0 = im.msRead, write0 = im.msWrite;
+    const uint64_t readbacks0 = im.readbacks;
     {
-        Impl &im = *m_impl;
         im.syncWhy = "present";
         im.flushBatch();
-        const uint64_t readbacks0 = im.readbacks;
         // So o que pode aparecer na tela desce da GPU: os buffers de exibicao (e a fonte preferida).
         auto syncDisplay = [&](uint64_t dispfb)
         {
@@ -2606,14 +2619,73 @@ PresentationFrame GSGLBackend::Present(const GSPresentationRequest &request)
         if (request.hasPreferredSource)
             im.syncToVram(pageSpan(request.preferredSource.fbp, request.preferredSource.fbw, request.preferredSource.psm, 512u, 0u, false));
         im.syncWhy = "?";
-        // [diag] PS2_GL_SYNCLOG=1: a cada 5 s, presents com desenho novo no buffer de exibicao (quadros que chegam na tela)
-        // e o maior intervalo, em presents (vsyncs), sem quadro novo: 1 = ritmo certo a 25 fps em PAL.
+    }
+    const auto t1 = std::chrono::steady_clock::now();
+    // Nada novo para a tela (o host pede a cada vsync e a luta do UN5 desenha a cada 2): o pedido e as paginas que o
+    // present pode ler (buffers de exibicao, fonte preferida, FRAMEs dos contextos) nao mudaram desde o anterior ->
+    // a mesma imagem, sem refazer a conversao na CPU (~4 ms). Toda escrita na VRAM passa por bumpPages.
+    static const bool s_fieldBob = [] { const char *e = std::getenv("PS2_GS_FIELD_BOB"); return e && e[0] == '1'; }();
+    uint64_t key = 0x9e5ull;
+    for (const uint64_t v : {request.pmode, request.smode2, request.dispfb1, request.display1, request.dispfb2, request.display2, request.bgcolor,
+                             static_cast<uint64_t>(request.preferredDestFbp), static_cast<uint64_t>(request.hasPreferredSource ? 1u : 0u),
+                             s_fieldBob ? (request.vsyncTick & 1ull) : 0ull})
+        key = hashMix(key, v);
+    auto hashSpan = [&](const PageSpan &span)
+    {
+        key = hashMix(key, (static_cast<uint64_t>(span.first) << 32) | span.last);
+        for (uint32_t p = span.first; p < span.last && p < span.first + kPages; ++p)
+            key = hashMix(key, im.pageGen[p % kPages]);
+    };
+    // as mesmas 512 linhas que o syncToVram acima desce
+    auto hashFrame = [&](uint32_t fbp, uint32_t fbw, uint32_t psm)
+    {
+        key = hashMix(key, (static_cast<uint64_t>(fbp) << 32) | (static_cast<uint64_t>(fbw) << 8) | psm);
+        hashSpan(pageSpan(fbp, fbw, psm, 512u, 0u, false));
+    };
+    hashFrame(static_cast<uint32_t>(request.dispfb1 & 0x1FFu), static_cast<uint32_t>((request.dispfb1 >> 9) & 0x3Fu),
+              static_cast<uint32_t>((request.dispfb1 >> 15) & 0x1Fu));
+    hashFrame(static_cast<uint32_t>(request.dispfb2 & 0x1FFu), static_cast<uint32_t>((request.dispfb2 >> 9) & 0x3Fu),
+              static_cast<uint32_t>((request.dispfb2 >> 15) & 0x1Fu));
+    if (request.hasPreferredSource)
+    {
+        // fbp da fonte preferida: o present da CPU le em blocos; o syncToVram acima trata como paginas. As duas.
+        hashFrame(request.preferredSource.fbp, request.preferredSource.fbw, request.preferredSource.psm);
+        hashFrame(request.preferredSource.fbp >> 5, request.preferredSource.fbw, request.preferredSource.psm);
+    }
+    // um buffer de exibicao 0 todo preto faz o present da CPU procurar a imagem nos FRAMEs dos contextos
+    if (((request.pmode & 1u) && (request.dispfb1 & 0x1FFu) == 0u) || ((request.pmode & 2u) && (request.dispfb2 & 0x1FFu) == 0u))
+        for (const GSFrameReg &cf : request.contextFrames)
+            hashFrame(cf.fbp, cf.fbw, cf.psm);
+    const bool cached = im.hasLastPresent && key == im.lastPresentKey;
+    PresentationFrame frame;
+    if (cached)
+        frame = im.lastPresent;
+    else
+    {
+        frame = m_memory->Present(request);
+        im.lastPresent = frame;
+        im.lastPresentKey = key;
+        // Os FRAMEs dos contextos so entram quando o buffer de exibicao 0 sai todo preto (a imagem vem de outro lugar):
+        // ai nao guarda (eles fora da chave).
+        im.hasLastPresent = frame.usedPreferred || frame.sourceFbp == frame.displayFbp;
+    }
+    {
+        // [diag] PS2_GL_SYNCLOG=1: a cada 5 s, presents com desenho novo no buffer de exibicao (quadros que chegam na tela),
+        // o maior intervalo, em presents (vsyncs), sem quadro novo (1 = ritmo certo a 25 fps em PAL) e o custo medio de
+        // cada present: espera da GPU (glReadPixels), escrita na VRAM e conversao para a tela na CPU.
         static const bool s_tela = std::getenv("PS2_GL_SYNCLOG") != nullptr;
         if (s_tela)
         {
-            static uint32_t s_presents = 0, s_new = 0, s_gap = 0, s_maxGap = 0;
+            static uint32_t s_presents = 0, s_new = 0, s_gap = 0, s_maxGap = 0, s_cached = 0;
             static uint32_t s_gapHist[5] = {};
+            s_cached += cached ? 1u : 0u;
+            static double s_msSync = 0.0, s_msCpu = 0.0, s_msRead = 0.0, s_msWrite = 0.0;
             static auto s_t0 = std::chrono::steady_clock::now();
+            const auto t2 = std::chrono::steady_clock::now();
+            s_msSync += std::chrono::duration<double, std::milli>(t1 - t0).count();
+            s_msCpu += std::chrono::duration<double, std::milli>(t2 - t1).count();
+            s_msRead += im.msRead - read0;
+            s_msWrite += im.msWrite - write0;
             ++s_presents;
             if (im.readbacks != readbacks0)
             {
@@ -2628,16 +2700,27 @@ PresentationFrame GSGLBackend::Present(const GSPresentationRequest &request)
             const double secs = std::chrono::duration<double>(now - s_t0).count();
             if (secs >= 5.0)
             {
+                const double n = std::max<uint32_t>(s_presents, 1u);
                 std::fprintf(stderr, "[GL tela] %.1f quadros novos/s em %.1f presents/s; presents sem quadro novo entre dois quadros: "
-                             "0:%u 1:%u 2:%u 3:%u 4+:%u (maior %u)\n",
-                             s_new / secs, s_presents / secs, s_gapHist[0], s_gapHist[1], s_gapHist[2], s_gapHist[3], s_gapHist[4], s_maxGap);
-                s_presents = s_new = s_maxGap = 0;
+                             "0:%u 1:%u 2:%u 3:%u 4+:%u (maior %u) | por present: descida %.2f ms (GPU %.2f, VRAM %.2f), tela %.2f ms, "
+                             "repetidos %u, pmode=0x%llx dispfb1=0x%llx display1=0x%llx dispfb2=0x%llx display2=0x%llx bg=0x%llx "
+                             "pref=%d(%u,%u,0x%x->%u) %ux%u fonte=%u\n",
+                             s_new / secs, s_presents / secs, s_gapHist[0], s_gapHist[1], s_gapHist[2], s_gapHist[3], s_gapHist[4], s_maxGap,
+                             s_msSync / n, s_msRead / n, s_msWrite / n, s_msCpu / n, s_cached, static_cast<unsigned long long>(request.pmode),
+                             static_cast<unsigned long long>(request.dispfb1), static_cast<unsigned long long>(request.display1),
+                             static_cast<unsigned long long>(request.dispfb2), static_cast<unsigned long long>(request.display2),
+                             static_cast<unsigned long long>(request.bgcolor), request.hasPreferredSource ? 1 : 0,
+                             static_cast<unsigned>(request.preferredSource.fbp), static_cast<unsigned>(request.preferredSource.fbw),
+                             static_cast<unsigned>(request.preferredSource.psm), static_cast<unsigned>(request.preferredDestFbp), frame.width,
+                             frame.height, static_cast<unsigned>(frame.sourceFbp));
+                s_presents = s_new = s_maxGap = s_cached = 0;
                 std::fill(std::begin(s_gapHist), std::end(s_gapHist), 0u);
+                s_msSync = s_msCpu = s_msRead = s_msWrite = 0.0;
                 s_t0 = now;
             }
         }
     }
-    return m_memory->Present(request);
+    return frame;
 }
 
 bool GSGLBackend::ClearFramebuffer(const GSContext &context, uint32_t rgba)
