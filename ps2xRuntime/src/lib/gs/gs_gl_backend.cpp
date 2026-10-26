@@ -301,6 +301,7 @@ uniform ivec2 u_texOrigin; // alvo usado como textura: linha/coluna de inicio
 uniform ivec2 u_wrap;
 uniform ivec4 u_region;    // minU, maxU, minV, maxV
 uniform int u_texaMode;    // 0 = textura ja em RGBA, 1 = CT24 (TEXA), 2 = CT16 (TEXA)
+uniform int u_texDepth;    // 1: u_tex e um alvo de Z (z / 2^24) lido como textura Z24
 uniform ivec3 u_texa;      // ta0, ta1, aem
 uniform int u_ate;
 uniform int u_atst;
@@ -327,7 +328,17 @@ vec4 texel(int u, int v)
 {
     u = wrapc(u, u_texSize.x, u_wrap.x, u_region.x, u_region.y);
     v = wrapc(v, u_texSize.y, u_wrap.y, u_region.z, u_region.w);
-    vec4 t = floor(texelFetch(u_tex, ivec2(u, v) + u_texOrigin, 0) * 255.0 + 0.5);
+    vec4 t;
+    if (u_texDepth != 0)
+    {
+        // os 3 bytes do Z, arredondado como na descida (download) do alvo de Z
+        float s = texelFetch(u_tex, ivec2(u, v) + u_texOrigin, 0).r * 16777216.0;
+        float fl = floor(s);
+        uint zi = uint(min(s - fl >= 0.5 ? fl + 1.0 : fl, 16777215.0));
+        t = vec4(float(zi & 255u), float((zi >> 8) & 255u), float((zi >> 16) & 255u), 0.0);
+    }
+    else
+        t = floor(texelFetch(u_tex, ivec2(u, v) + u_texOrigin, 0) * 255.0 + 0.5);
     bool black = (t.r + t.g + t.b) == 0.0;
     if (u_texaMode == 1)
         t.a = (u_texa.z != 0 && black) ? 0.0 : float(u_texa.x);
@@ -444,6 +455,51 @@ void main()
 }
 )";
 
+    // Copia entre vistas da mesma memoria pela GPU: outro FBW ou outra ordem de blocos (C32 <-> Z32), cor -> Z24 e
+    // Z24 -> cor. Cada pixel do destino acha o seu bloco na memoria e o pixel da origem que mora la. Um triangulo cobre o
+    // alvo; o scissor limita as linhas.
+    const char *kViewVertexShader = R"(#version 330 core
+void main()
+{
+    gl_Position = vec4(float((gl_VertexID & 1) * 4 - 1), float((gl_VertexID >> 1) * 4 - 1), 0.0, 1.0);
+}
+)";
+
+    const char *kViewFragmentShader = R"(#version 330 core
+uniform sampler2D u_src;
+uniform ivec4 u_dstG;    // bloco base, paginas por linha, ordem dos blocos (0 = C32, 1 = Z32), modo (0 cor, 1 cor -> Z24, 2 Z24 -> cor)
+uniform ivec3 u_srcG;    // bloco base, paginas por linha, ordem dos blocos
+uniform ivec2 u_srcRows; // linhas [y0, y1) da origem que valem: o resto do destino fica como esta
+layout(location = 0) out vec4 o_col;
+const int kC32[32] = int[32](0, 1, 4, 5, 16, 17, 20, 21, 2, 3, 6, 7, 18, 19, 22, 23, 8, 9, 12, 13, 24, 25, 28, 29, 10, 11, 14, 15, 26, 27, 30, 31);
+const int kZ32[32] = int[32](24, 25, 28, 29, 8, 9, 12, 13, 26, 27, 30, 31, 10, 11, 14, 15, 16, 17, 20, 21, 0, 1, 4, 5, 18, 19, 22, 23, 2, 3, 6, 7);
+const int kC32Pos[32] = int[32](0, 1, 8, 9, 2, 3, 10, 11, 16, 17, 24, 25, 18, 19, 26, 27, 4, 5, 12, 13, 6, 7, 14, 15, 20, 21, 28, 29, 22, 23, 30, 31);
+const int kZ32Pos[32] = int[32](20, 21, 28, 29, 22, 23, 30, 31, 4, 5, 12, 13, 6, 7, 14, 15, 16, 17, 24, 25, 18, 19, 26, 27, 0, 1, 8, 9, 2, 3, 10, 11);
+void main()
+{
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    int pos = ((p.y & 31) >> 3) * 8 + ((p.x & 63) >> 3);
+    int blk = u_dstG.z == 0 ? kC32[pos] : kZ32[pos];
+    int rel = (u_dstG.x + ((p.y >> 5) * u_dstG.y + (p.x >> 6)) * 32 + blk - u_srcG.x) & 16383;
+    int sp = rel >> 5;
+    int spos = u_srcG.z == 0 ? kC32Pos[rel & 31] : kZ32Pos[rel & 31];
+    ivec2 s = ivec2((sp % u_srcG.y) * 64 + (spos & 7) * 8 + (p.x & 7), (sp / u_srcG.y) * 32 + (spos >> 3) * 8 + (p.y & 7));
+    if (s.y < u_srcRows.x || s.y >= u_srcRows.y || s.x >= 1024)
+        discard;
+    vec4 c = texelFetch(u_src, s, 0);
+    if (u_dstG.w == 2)
+    {
+        float zs = c.r * 16777216.0;
+        float fl = floor(zs);
+        uint zi = uint(min(zs - fl >= 0.5 ? fl + 1.0 : fl, 16777215.0));
+        c = vec4(float(zi & 255u), float((zi >> 8) & 255u), float((zi >> 16) & 255u), 0.0) / 255.0;
+    }
+    vec3 b = floor(c.rgb * 255.0 + 0.5);
+    gl_FragDepth = u_dstG.w == 1 ? (b.r + b.g * 256.0 + b.b * 65536.0) / 16777216.0 : 0.0;
+    o_col = c;
+}
+)";
+
     GLuint compileShader(GLenum type, const char *src)
     {
         const GLuint s = glCreateShader(type);
@@ -492,6 +548,118 @@ void main()
 
     bool is16(uint32_t psm) { return (psm & 0x7u) == 2u; }
     bool isZ(uint32_t psm) { return (psm & 0x30u) == 0x30u; }
+
+    // Ordem dos blocos de 256 bytes na pagina (linha de blocos * colunas + coluna -> bloco), como em ps2_gs_memory.cpp.
+    constexpr uint8_t kBlkC32[32] = {0, 1, 4, 5, 16, 17, 20, 21, 2, 3, 6, 7, 18, 19, 22, 23, 8, 9, 12, 13, 24, 25, 28, 29, 10, 11, 14, 15, 26, 27, 30, 31};
+    constexpr uint8_t kBlkZ32[32] = {24, 25, 28, 29, 8, 9, 12, 13, 26, 27, 30, 31, 10, 11, 14, 15, 16, 17, 20, 21, 0, 1, 4, 5, 18, 19, 22, 23, 2, 3, 6, 7};
+    constexpr uint8_t kBlkC16[32] = {0, 2, 8, 10, 1, 3, 9, 11, 4, 6, 12, 14, 5, 7, 13, 15, 16, 18, 24, 26, 17, 19, 25, 27, 20, 22, 28, 30, 21, 23, 29, 31};
+    constexpr uint8_t kBlkC16S[32] = {0, 2, 16, 18, 1, 3, 17, 19, 8, 10, 24, 26, 9, 11, 25, 27, 4, 6, 20, 22, 5, 7, 21, 23, 12, 14, 28, 30, 13, 15, 29, 31};
+    constexpr uint8_t kBlkZ16[32] = {24, 26, 16, 18, 25, 27, 17, 19, 28, 30, 20, 22, 29, 31, 21, 23, 8, 10, 0, 2, 9, 11, 1, 3, 12, 14, 4, 6, 13, 15, 5, 7};
+    constexpr uint8_t kBlkZ16S[32] = {24, 26, 8, 10, 25, 27, 9, 11, 16, 18, 0, 2, 17, 19, 1, 3, 28, 30, 12, 14, 29, 31, 13, 15, 20, 22, 4, 6, 21, 23, 5, 7};
+    constexpr uint8_t kBlkP8[32] = {0, 1, 4, 5, 16, 17, 20, 21, 2, 3, 6, 7, 18, 19, 22, 23, 8, 9, 12, 13, 24, 25, 28, 29, 10, 11, 14, 15, 26, 27, 30, 31};
+    constexpr uint8_t kBlkP4[32] = {0, 2, 8, 10, 1, 3, 9, 11, 4, 6, 12, 14, 5, 7, 13, 15, 16, 18, 24, 26, 17, 19, 25, 27, 20, 22, 28, 30, 21, 23, 29, 31};
+    // o inverso nos alvos de 32 bits: bloco -> linha de blocos * 8 + coluna
+    constexpr uint8_t kPosC32[32] = {0, 1, 8, 9, 2, 3, 10, 11, 16, 17, 24, 25, 18, 19, 26, 27, 4, 5, 12, 13, 6, 7, 14, 15, 20, 21, 28, 29, 22, 23, 30, 31};
+    constexpr uint8_t kPosZ32[32] = {20, 21, 28, 29, 22, 23, 30, 31, 4, 5, 12, 13, 6, 7, 14, 15, 16, 17, 24, 25, 18, 19, 26, 27, 0, 1, 8, 9, 2, 3, 10, 11};
+
+    struct BlockGeom
+    {
+        uint32_t pw, ph, bw, bh, cols; // pagina e bloco em pixels, blocos por linha da pagina
+        const uint8_t *table;
+        bool word32; // um pixel por palavra de 32 bits: a mesma posicao dentro do bloco em C32 e Z32
+    };
+
+    bool blockGeom(uint32_t psm, BlockGeom &g)
+    {
+        switch (psm)
+        {
+        case GS_PSM_CT32:
+        case GS_PSM_CT24:
+        case GS_PSM_T8H:
+        case GS_PSM_T4HL:
+        case GS_PSM_T4HH:
+            g = {64, 32, 8, 8, 8, kBlkC32, true};
+            return true;
+        case GS_PSM_Z32:
+        case GS_PSM_Z24:
+            g = {64, 32, 8, 8, 8, kBlkZ32, true};
+            return true;
+        case GS_PSM_CT16:
+            g = {64, 64, 16, 8, 4, kBlkC16, false};
+            return true;
+        case GS_PSM_CT16S:
+            g = {64, 64, 16, 8, 4, kBlkC16S, false};
+            return true;
+        case GS_PSM_Z16:
+            g = {64, 64, 16, 8, 4, kBlkZ16, false};
+            return true;
+        case GS_PSM_Z16S:
+            g = {64, 64, 16, 8, 4, kBlkZ16S, false};
+            return true;
+        case GS_PSM_T8:
+            g = {128, 64, 16, 16, 8, kBlkP8, false};
+            return true;
+        case GS_PSM_T4:
+            g = {128, 128, 32, 16, 4, kBlkP4, false};
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    // Formatos de 4/8 bits que moram no byte alto da palavra de 32 bits.
+    bool highByteOnly(uint32_t psm) { return psm == GS_PSM_T8H || psm == GS_PSM_T4HL || psm == GS_PSM_T4HH; }
+
+    // A transferencia reescreve a palavra inteira (CT24/Z24 e os formatos do byte alto guardam o resto dela).
+    bool writesWholeWords(uint32_t psm)
+    {
+        return psm == GS_PSM_CT32 || psm == GS_PSM_CT16 || psm == GS_PSM_CT16S || psm == GS_PSM_T8 || psm == GS_PSM_T4 || psm == GS_PSM_Z32 ||
+               psm == GS_PSM_Z16 || psm == GS_PSM_Z16S;
+    }
+
+    // Ordem dos blocos de um alvo de 32 bits por pixel: 0 = C32 (CT32/CT24), 1 = Z32 (Z32/Z24), -1 = outro formato.
+    int layout32(uint32_t psm)
+    {
+        if (psm == GS_PSM_CT32 || psm == GS_PSM_CT24)
+            return 0;
+        if (psm == GS_PSM_Z32 || psm == GS_PSM_Z24)
+            return 1;
+        return -1;
+    }
+
+    struct PixRect
+    {
+        uint32_t x0, y0, x1, y1;
+    };
+
+    // Junta retangulos colados (mesmas linhas lado a lado, depois mesmas colunas um embaixo do outro).
+    void mergeRects(std::vector<PixRect> &r)
+    {
+        if (r.size() < 2u)
+            return;
+        std::sort(r.begin(), r.end(), [](const PixRect &a, const PixRect &b)
+                  { return a.y0 != b.y0 ? a.y0 < b.y0 : (a.y1 != b.y1 ? a.y1 < b.y1 : a.x0 < b.x0); });
+        size_t n = 0;
+        for (size_t i = 0; i < r.size(); ++i)
+        {
+            if (n && r[n - 1].y0 == r[i].y0 && r[n - 1].y1 == r[i].y1 && r[n - 1].x1 >= r[i].x0)
+                r[n - 1].x1 = std::max(r[n - 1].x1, r[i].x1);
+            else
+                r[n++] = r[i];
+        }
+        r.resize(n);
+        std::sort(r.begin(), r.end(), [](const PixRect &a, const PixRect &b)
+                  { return a.x0 != b.x0 ? a.x0 < b.x0 : (a.x1 != b.x1 ? a.x1 < b.x1 : a.y0 < b.y0); });
+        n = 0;
+        for (size_t i = 0; i < r.size(); ++i)
+        {
+            if (n && r[n - 1].x0 == r[i].x0 && r[n - 1].x1 == r[i].x1 && r[n - 1].y1 >= r[i].y0)
+                r[n - 1].y1 = std::max(r[n - 1].y1, r[i].y1);
+            else
+                r[n++] = r[i];
+        }
+        r.resize(n);
+    }
 
     // Paginas [first, last) que as linhas [0, rows) e colunas [0, cols) de um buffer cobrem.
     struct PageSpan
@@ -562,7 +730,7 @@ void main()
         int32_t topology; // 0 triangulos, 1 linhas
         int32_t tme, coordMode, linear, tfx, tcc;
         int32_t texW, texH, texOx, texOy, wrapU, wrapV, minU, maxU, minV, maxV;
-        int32_t texaMode, ta0, ta1, aem;
+        int32_t texaMode, texDepth, ta0, ta1, aem;
         int32_t iip;
         int32_t ate, atst, aref, afail;
         int32_t fge, fogR, fogG, fogB;
@@ -590,7 +758,7 @@ struct GSGLBackend::Impl
     size_t vboBytes = 0;
     struct Uniforms
     {
-        GLint targetSize, tex, tme, iip, coordMode, linear, tfx, tcc, texSize, texOrigin, wrap, region, texaMode, texa, ate, atst,
+        GLint targetSize, tex, tme, iip, coordMode, linear, tfx, tcc, texSize, texOrigin, wrap, region, texaMode, texDepth, texa, ate, atst,
             aref, afailPass, fge, fogCol, fba, shaderBlend, blendFix, fix, pabe, fb16;
     } u{};
 
@@ -608,12 +776,46 @@ struct GSGLBackend::Impl
         uint64_t drawSeq = 0;      // ordem do ultimo desenho (entre alvos que dividem paginas, o mais novo vale)
         uint64_t aliasEpoch = ~0ull; // aliasEpoch da ultima verificacao de alvos sobrepostos
         uint32_t aliasRows = 0;
+        // A CPU reescreveu blocos inteiros (transferencia) depois do desenho da GPU, sem o alvo descer: os retangulos
+        // sobem da VRAM antes do proximo uso da textura (cpuRects), e no cpuMask (8 colunas por bit) a VRAM vale mesmo
+        // dentro das linhas sujas, para leituras da CPU e descidas, ate a GPU desenhar por cima.
+        std::vector<PixRect> cpuRects;
+        std::vector<uint64_t> cpuMask;
+        uint32_t maskY0 = 0, maskY1 = 0; // linhas com algum bit no cpuMask
+        uint64_t xferSerial = 0;         // a transferencia em curso trata este alvo por blocos
+        uint64_t cpuRectsSerial = 0;     // cpuRects ja tem os retangulos da transferencia xferSerial
+        bool wroteHigh = false;          // a GPU escreveu o byte alto (alfa / Z32) desde a ultima descida
     };
     uint64_t drawCounter = 0;
     uint64_t aliasEpoch = 0; // muda quando o conjunto de linhas sujas de algum alvo cresce
     std::map<uint64_t, Target> targets; // (fbp << 1) | depth
     std::map<uint64_t, GLuint> fbos;    // (color << 32) | depth
     GLuint scratchTex = 0;
+
+    // PS2_GL_PRECISE=0 volta ao jeito antigo (sem transferencia por blocos, sem copia entre vistas na GPU, Z24 como
+    // textura pela CPU), para comparar.
+    const bool precise = []
+    {
+        const char *e = std::getenv("PS2_GL_PRECISE");
+        return !(e && e[0] == '0');
+    }();
+    GLuint viewProgram = 0, emptyVao = 0;
+    GLint uvDstG = -1, uvSrcG = -1, uvSrcRows = -1;
+    uint64_t readGen = 1; // muda quando muda o que so a GPU tem (linhas sujas, cpuMask, alvos)
+    std::unordered_map<uint64_t, uint64_t> readOk; // textura (endereco, formato, tamanho) -> readGen em que a VRAM ja servia
+    uint64_t xferSerial = 0;
+    uint64_t readbacks = 0; // descidas feitas (o present ve se o buffer de exibicao tinha desenho novo)
+    struct XferPrecise
+    {
+        uint64_t key;
+        uint32_t fbw, psm;
+        std::vector<PixRect> rects;
+    };
+    std::vector<XferPrecise> xferPrecise; // alvos sujos que a transferencia em curso reescreve por blocos
+    std::vector<PixRect> footRects;
+    // Texturas de alvos que sumiram (cor, Z), para o proximo alvo: criar textura e FBO a cada troca de formato (o UN5
+    // troca o fbp 480 duas vezes por quadro) fazia o driver esperar.
+    std::vector<GLuint> freeTex[2];
 
     std::array<uint32_t, kPages> pageGen{};
     PageSpan transferPages{};
@@ -688,6 +890,7 @@ struct GSGLBackend::Impl
         PS2GL_UNIFORM(wrap, "u_wrap")
         PS2GL_UNIFORM(region, "u_region")
         PS2GL_UNIFORM(texaMode, "u_texaMode")
+        PS2GL_UNIFORM(texDepth, "u_texDepth")
         PS2GL_UNIFORM(texa, "u_texa")
         PS2GL_UNIFORM(ate, "u_ate")
         PS2GL_UNIFORM(atst, "u_atst")
@@ -704,6 +907,40 @@ struct GSGLBackend::Impl
 #undef PS2GL_UNIFORM
         glUniform1i(u.tex, 0);
         glUniform2f(u.targetSize, static_cast<float>(kTargetW), static_cast<float>(kTargetH));
+        {
+            const GLuint vvs = compileShader(GL_VERTEX_SHADER, kViewVertexShader);
+            const GLuint vfs = compileShader(GL_FRAGMENT_SHADER, kViewFragmentShader);
+            if (vvs && vfs)
+            {
+                viewProgram = glCreateProgram();
+                glAttachShader(viewProgram, vvs);
+                glAttachShader(viewProgram, vfs);
+                glLinkProgram(viewProgram);
+                GLint vlinked = 0;
+                glGetProgramiv(viewProgram, GL_LINK_STATUS, &vlinked);
+                if (!vlinked)
+                {
+                    char log[4096] = {};
+                    glGetProgramInfoLog(viewProgram, sizeof(log) - 1, nullptr, log);
+                    std::fprintf(stderr, "[GS gl] copia entre vistas desligada (erro ao ligar):\n%s\n", log);
+                    viewProgram = 0;
+                }
+            }
+            if (vvs)
+                glDeleteShader(vvs);
+            if (vfs)
+                glDeleteShader(vfs);
+            if (viewProgram)
+            {
+                uvDstG = glGetUniformLocation(viewProgram, "u_dstG");
+                uvSrcG = glGetUniformLocation(viewProgram, "u_srcG");
+                uvSrcRows = glGetUniformLocation(viewProgram, "u_srcRows");
+                glUseProgram(viewProgram);
+                glUniform1i(glGetUniformLocation(viewProgram, "u_src"), 0);
+                glUseProgram(program);
+            }
+            glGenVertexArrays(1, &emptyVao);
+        }
 
         glGenVertexArrays(1, &vao);
         glBindVertexArray(vao);
@@ -731,6 +968,13 @@ struct GSGLBackend::Impl
 
     GLuint newTexture(bool depth)
     {
+        std::vector<GLuint> &pool = freeTex[depth ? 1 : 0];
+        if (!pool.empty())
+        {
+            const GLuint t = pool.back(); // mesmo tamanho e formato; o conteudo sobe da VRAM antes do uso
+            pool.pop_back();
+            return t;
+        }
         GLuint t = 0;
         glGenTextures(1, &t);
         glBindTexture(GL_TEXTURE_2D, t);
@@ -754,6 +998,12 @@ struct GSGLBackend::Impl
         for (auto &kv : targets)
             glDeleteTextures(1, &kv.second.tex);
         targets.clear();
+        for (std::vector<GLuint> &pool : freeTex)
+        {
+            for (GLuint t : pool)
+                glDeleteTextures(1, &t);
+            pool.clear();
+        }
         for (auto &kv : fbos)
             glDeleteFramebuffers(1, &kv.second);
         fbos.clear();
@@ -762,6 +1012,9 @@ struct GSGLBackend::Impl
         texByContent.clear();
         texFast.clear();
         pageGen.fill(0u);
+        readOk.clear();
+        xferPrecise.clear();
+        ++readGen;
     }
 
     GLuint fboFor(GLuint color, GLuint depth)
@@ -887,11 +1140,15 @@ struct GSGLBackend::Impl
     // GPU -> VRAM
     void download(Target &t)
     {
-        const uint32_t y0 = t.dirtyY0, y1 = std::min<uint32_t>(t.dirtyY1, kTargetH);
+        uploadCpuRects(t); // o que a CPU escreveu por cima entra na textura antes: a descida nao pode desfaze-lo
+        uint32_t y0 = t.dirtyY0, y1 = std::min<uint32_t>(t.dirtyY1, kTargetH);
+        trimMaskedRows(t, y0, y1); // linhas que a CPU reescreveu inteiras depois do desenho: a VRAM ja vale
         if (!t.gpuDirty || y1 <= y0)
         {
             t.gpuDirty = false;
             t.dirtyY0 = t.dirtyY1 = 0u;
+            maskReset(t);
+            ++readGen;
             return;
         }
         syncLog(t, y0, y1);
@@ -926,9 +1183,13 @@ struct GSGLBackend::Impl
                     c = ((c >> 3) & 0x1Fu) | (((c >> 11) & 0x1Fu) << 5) | (((c >> 19) & 0x1Fu) << 10) | ((c & 0x80000000u) ? 0x8000u : 0u);
         }
         mem.WriteVramRect(t.psm, t.fbp * 32u, std::max<uint32_t>(t.fbw, 1u), 0u, y0, w, h, scratch.data());
+        ++readbacks;
         bumpPages(written);
         t.gpuDirty = false;
         t.dirtyY0 = t.dirtyY1 = 0u;
+        t.wroteHigh = false;
+        maskReset(t);
+        ++readGen;
         // A outra vista destas paginas (Z <-> cor no mesmo endereco) ficou atras da VRAM: sobe de novo antes do proximo
         // uso. Um alvo com desenho que a VRAM nao tem nao e marcado (perderia esse desenho).
         for (auto &kv : targets)
@@ -950,7 +1211,8 @@ struct GSGLBackend::Impl
         for (auto &kv : targets)
         {
             Target &o = kv.second;
-            if (o.depth != t.depth && o.gpuDirty && o.drawSeq > t.drawSeq && dirtySpanOf(o).overlaps(span))
+            // cor <-> Z24 na GPU; o resto desce para a VRAM e t sobe de novo
+            if (o.depth != t.depth && o.gpuDirty && o.drawSeq > t.drawSeq && dirtySpanOf(o).overlaps(span) && !copyView(o, t, rows))
                 download(o);
         }
     }
@@ -962,10 +1224,17 @@ struct GSGLBackend::Impl
         if (y1 <= y0)
             return;
         flushBatch();
-        const uint32_t w = std::min<uint32_t>(std::max<uint32_t>(t.fbw, 1u) * 64u, kTargetW);
-        const uint32_t h = y1 - y0;
+        uploadRect(t, 0u, y0, std::min<uint32_t>(std::max<uint32_t>(t.fbw, 1u) * 64u, kTargetW), y1 - y0);
+    }
+
+    // VRAM -> textura do alvo, um retangulo (pixels do alvo)
+    void uploadRect(Target &t, uint32_t x0, uint32_t y0, uint32_t w, uint32_t h)
+    {
         scratch.resize(static_cast<size_t>(w) * h);
-        mem.ReadVramRect(t.psm, t.fbp * 32u, std::max<uint32_t>(t.fbw, 1u), 0u, y0, w, h, scratch.data());
+        // cor em Z24: a palavra inteira (o byte alto da VRAM fica no alfa, que um FRAME Z24 nao escreve), para a vista
+        // CT32 da mesma memoria sair certa na copia pela GPU
+        const uint32_t rpsm = (precise && !t.depth && t.psm == GS_PSM_Z24) ? GS_PSM_Z32 : t.psm;
+        mem.ReadVramRect(rpsm, t.fbp * 32u, std::max<uint32_t>(t.fbw, 1u), x0, y0, w, h, scratch.data());
         glBindTexture(GL_TEXTURE_2D, t.tex);
         if (t.depth)
         {
@@ -973,8 +1242,8 @@ struct GSGLBackend::Impl
             std::vector<float> zf(scratch.size());
             for (size_t i = 0; i < zf.size(); ++i)
                 zf[i] = static_cast<float>(static_cast<double>(scratch[i]) / sc);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, static_cast<GLint>(y0), static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_DEPTH_COMPONENT, GL_FLOAT,
-                            zf.data());
+            glTexSubImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(x0), static_cast<GLint>(y0), static_cast<GLsizei>(w), static_cast<GLsizei>(h),
+                            GL_DEPTH_COMPONENT, GL_FLOAT, zf.data());
         }
         else
         {
@@ -984,8 +1253,8 @@ struct GSGLBackend::Impl
                     const uint32_t r = c & 31u, g = (c >> 5) & 31u, b = (c >> 10) & 31u;
                     c = ((r << 3) | (r >> 2)) | (((g << 3) | (g >> 2)) << 8) | (((b << 3) | (b >> 2)) << 16) | ((c & 0x8000u) ? 0x80000000u : 0u);
                 }
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, static_cast<GLint>(y0), static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_RGBA, GL_UNSIGNED_BYTE,
-                            scratch.data());
+            glTexSubImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(x0), static_cast<GLint>(y0), static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_RGBA,
+                            GL_UNSIGNED_BYTE, scratch.data());
         }
     }
 
@@ -999,6 +1268,14 @@ struct GSGLBackend::Impl
             t.aliasEpoch = aliasEpoch;
             t.aliasRows = std::max(t.aliasRows, rows);
         }
+        uploadCpuRects(t);
+        materialize(t, rows);
+    }
+
+    // Sobe da VRAM o que falta nas linhas [0, rows): alvo novo, linhas que a CPU reescreveu, linhas ainda nao usadas.
+    void materialize(Target &t, uint32_t rows)
+    {
+        rows = std::min<uint32_t>(rows, kTargetH);
         if (t.stale)
         {
             const uint32_t all = std::max(rows, t.uploadedRows);
@@ -1027,20 +1304,49 @@ struct GSGLBackend::Impl
     {
         const uint64_t key = (static_cast<uint64_t>(fbp) << 1) | (depth ? 1u : 0u);
         auto it = targets.find(key);
+        Target nt;
+        nt.fbp = fbp;
+        nt.fbw = fbw;
+        nt.psm = psm;
+        nt.depth = depth;
         if (it != targets.end())
         {
             Target &t = it->second;
-            if (t.fbw == fbw && (depth ? t.psm == psm : is16(t.psm) == is16(psm)))
+            const int l0 = layout32(t.psm), l1 = layout32(psm);
+            const bool same = depth ? t.psm == psm : ((precise && l0 >= 0 && l1 >= 0) ? l0 == l1 : is16(t.psm) == is16(psm));
+            if (t.fbw == fbw && same)
             {
                 t.psm = psm;
                 return t;
             }
-            // Mesmo endereco com outro formato/largura: o que a GPU tinha vai para a VRAM e o alvo recomeca.
-            download(t);
-            glDeleteTextures(1, &t.tex);
+            // Mesmo endereco com outro formato/largura: o desenho que so a GPU tem passa para o alvo novo pela GPU (vistas
+            // de 32 bits) ou vai para a VRAM, e o alvo velho some. O UN5 alterna o fbp 480 a cada quadro entre Z24 de 256
+            // (sombra) e CT32 de 128 (bloom): antes cada troca descia o alvo inteiro.
+            nt.tex = newTexture(depth);
+            if (!remapView(t, nt))
+                download(t);
+            dropTarget(it);
+        }
+        else
+            nt.tex = newTexture(depth);
+        if (fbw * 64u > static_cast<uint32_t>(kTargetW))
+            GsTrace::note("gl-alvo-largo", "GL: alvo fbp=%u com fbw=%u (> %d pixels): cortado", fbp, fbw, kTargetW);
+        return targets.emplace(key, std::move(nt)).first->second;
+    }
+
+    void dropTarget(std::map<uint64_t, Target>::iterator it)
+    {
+        flushBatch(); // o lote pendente pode usar a textura que vai sumir
+        const GLuint tex = it->second.tex;
+        std::vector<GLuint> &pool = freeTex[it->second.depth ? 1 : 0];
+        if (pool.size() < 8u)
+            pool.push_back(tex); // a textura e os FBOs dela voltam no proximo alvo
+        else
+        {
+            glDeleteTextures(1, &tex);
             for (auto f = fbos.begin(); f != fbos.end();)
             {
-                if ((f->first >> 32) == t.tex || (f->first & 0xFFFFFFFFull) == t.tex)
+                if ((f->first >> 32) == tex || (f->first & 0xFFFFFFFFull) == tex)
                 {
                     glDeleteFramebuffers(1, &f->second);
                     f = fbos.erase(f);
@@ -1048,17 +1354,9 @@ struct GSGLBackend::Impl
                 else
                     ++f;
             }
-            targets.erase(it);
         }
-        if (fbw * 64u > static_cast<uint32_t>(kTargetW))
-            GsTrace::note("gl-alvo-largo", "GL: alvo fbp=%u com fbw=%u (> %d pixels): cortado", fbp, fbw, kTargetW);
-        Target t;
-        t.fbp = fbp;
-        t.fbw = fbw;
-        t.psm = psm;
-        t.depth = depth;
-        t.tex = newTexture(depth);
-        return targets.emplace(key, t).first->second;
+        targets.erase(it);
+        ++readGen;
     }
 
     // Antes de a CPU ler a VRAM em [span): o que a GPU desenhou ali desce.
@@ -1083,6 +1381,8 @@ struct GSGLBackend::Impl
         {
             Target &t = kv.second;
             uint32_t y0, y1;
+            if (t.xferSerial == xferSerial)
+                continue; // a transferencia em curso entra por blocos (cpuRects), sem perder o desenho da GPU
             if (rowsInSpan(t, span, y0, y1))
             {
                 y1 = std::min(y1, std::max(t.rows, t.uploadedRows));
@@ -1099,11 +1399,372 @@ struct GSGLBackend::Impl
             download(kv.second);
     }
 
+    // ------------------------------------------------------------ escrita da CPU x desenho da GPU, por bloco
+    static constexpr uint32_t kMaskWords = static_cast<uint32_t>(kTargetW) / 8u / 64u;
+
+    // f(palavra, bits) para as unidades de 8 colunas [u0, u1) de uma linha do cpuMask
+    template <typename F>
+    static void maskWords(uint32_t u0, uint32_t u1, F &&f)
+    {
+        for (uint32_t w = u0 >> 6; u0 < u1 && w <= (u1 - 1u) >> 6; ++w)
+        {
+            const uint32_t a = std::max(u0, w * 64u), b = std::min(u1, w * 64u + 64u);
+            f(w, (b - a) == 64u ? ~0ull : (((1ull << (b - a)) - 1ull) << (a - w * 64u)));
+        }
+    }
+
+    void maskSet(Target &t, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
+    {
+        x1 = std::min<uint32_t>(x1, kTargetW);
+        y1 = std::min<uint32_t>(y1, kTargetH);
+        if (x1 <= x0 || y1 <= y0)
+            return;
+        if (t.cpuMask.empty())
+            t.cpuMask.assign(static_cast<size_t>(kTargetH) * kMaskWords, 0ull);
+        for (uint32_t y = y0; y < y1; ++y)
+            maskWords(x0 / 8u, (x1 + 7u) / 8u, [&](uint32_t w, uint64_t bits) { t.cpuMask[y * kMaskWords + w] |= bits; });
+        if (t.maskY1 <= t.maskY0)
+        {
+            t.maskY0 = y0;
+            t.maskY1 = y1;
+        }
+        else
+        {
+            t.maskY0 = std::min(t.maskY0, y0);
+            t.maskY1 = std::max(t.maskY1, y1);
+        }
+        ++readGen;
+    }
+
+    bool maskCovers(const Target &t, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) const
+    {
+        x1 = std::min<uint32_t>(x1, kTargetW);
+        if (x1 <= x0 || y1 <= y0)
+            return true;
+        if (t.maskY1 <= t.maskY0 || y0 < t.maskY0 || y1 > t.maskY1)
+            return false;
+        for (uint32_t y = y0; y < y1; ++y)
+        {
+            bool all = true;
+            maskWords(x0 / 8u, (x1 + 7u) / 8u, [&](uint32_t w, uint64_t bits) { all = all && (t.cpuMask[y * kMaskWords + w] & bits) == bits; });
+            if (!all)
+                return false;
+        }
+        return true;
+    }
+
+    void maskClear(Target &t, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
+    {
+        if (t.maskY1 <= t.maskY0)
+            return;
+        y0 = std::max(y0, t.maskY0);
+        y1 = std::min(y1, t.maskY1);
+        x1 = std::min<uint32_t>(x1, kTargetW);
+        if (y1 <= y0 || x1 <= x0)
+            return;
+        for (uint32_t y = y0; y < y1; ++y)
+            maskWords(x0 / 8u, (x1 + 7u) / 8u, [&](uint32_t w, uint64_t bits) { t.cpuMask[y * kMaskWords + w] &= ~bits; });
+        ++readGen;
+    }
+
+    void maskReset(Target &t)
+    {
+        if (t.maskY1 > t.maskY0)
+        {
+            std::fill(t.cpuMask.begin() + static_cast<std::ptrdiff_t>(t.maskY0) * kMaskWords,
+                      t.cpuMask.begin() + static_cast<std::ptrdiff_t>(t.maskY1) * kMaskWords, 0ull);
+            ++readGen;
+        }
+        t.maskY0 = t.maskY1 = 0u;
+    }
+
+    // Tira das pontas de [y0, y1) as linhas em que a VRAM ja vale na largura toda do alvo.
+    void trimMaskedRows(const Target &t, uint32_t &y0, uint32_t &y1) const
+    {
+        if (t.maskY1 <= t.maskY0)
+            return;
+        const uint32_t w = std::min<uint32_t>(std::max<uint32_t>(t.fbw, 1u) * 64u, kTargetW);
+        while (y0 < y1 && maskCovers(t, 0u, y0, w, y0 + 1u))
+            ++y0;
+        while (y1 > y0 && maskCovers(t, 0u, y1 - 1u, w, y1))
+            --y1;
+    }
+
+    // Retangulos (pixels de t) que a area [x0, x1) x [y0, y1) de um buffer (bp, bw, psm) ocupa na memoria de t (pixel de
+    // 32 bits). write: so blocos cobertos inteiros (ou, com pixel de 32 bits nos dois, linhas inteiras do bloco); senao
+    // false. Leitura: o bloco tocado inteiro (ou as linhas exatas, com 32 bits). false tambem se nao sabe fazer a conta.
+    bool footprintOn(const Target &t, uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, bool write,
+                     std::vector<PixRect> &out) const
+    {
+        BlockGeom g;
+        const int tl = layout32(t.psm);
+        if (tl < 0 || t.fbw == 0u || t.fbw * 64u > static_cast<uint32_t>(kTargetW) || !blockGeom(psm, g) || (write && !writesWholeWords(psm)))
+            return false;
+        if (x1 <= x0 || y1 <= y0)
+            return true;
+        if (static_cast<uint64_t>((x1 - x0) / g.bw + 2u) * ((y1 - y0) / g.bh + 2u) > 65536u)
+            return false; // grande demais para conferir bloco a bloco
+        const uint8_t *tpos = tl == 0 ? kPosC32 : kPosZ32;
+        const uint32_t ppr = std::max<uint32_t>(1u, std::max<uint32_t>(bw, 1u) * 64u / g.pw);
+        const uint32_t tBase = t.fbp * 32u;
+        for (uint32_t cy0 = (y0 / g.bh) * g.bh; cy0 < y1; cy0 += g.bh)
+            for (uint32_t cx0 = (x0 / g.bw) * g.bw; cx0 < x1; cx0 += g.bw)
+            {
+                const uint32_t blk = g.table[((cy0 % g.ph) / g.bh) * g.cols + (cx0 % g.pw) / g.bw];
+                const uint32_t rel = (bp + ((cy0 / g.ph) * ppr + cx0 / g.pw) * 32u + blk - tBase) & 16383u;
+                const uint32_t tp = rel >> 5, pos = tpos[rel & 31u];
+                const uint32_t rx = (tp % t.fbw) * 64u + (pos & 7u) * 8u, ry = (tp / t.fbw) * 32u + (pos >> 3) * 8u;
+                if (ry >= static_cast<uint32_t>(kTargetH))
+                    continue; // fora do alvo
+                const uint32_t sx0 = std::max(cx0, x0), sy0 = std::max(cy0, y0);
+                const uint32_t sx1 = std::min(cx0 + g.bw, x1), sy1 = std::min(cy0 + g.bh, y1);
+                const bool full = sx0 == cx0 && sy0 == cy0 && sx1 == cx0 + g.bw && sy1 == cy0 + g.bh;
+                if (full || !g.word32)
+                {
+                    if (write && !full)
+                        return false;
+                    out.push_back({rx, ry, rx + 8u, ry + 8u});
+                }
+                else
+                {
+                    // pixel de 32 bits nos dois: a mesma posicao dentro do bloco de 8x8
+                    if (write && (sx0 != cx0 || sx1 != cx0 + g.bw))
+                        return false;
+                    out.push_back({rx, ry + (sy0 - cy0), rx + 8u, ry + (sy1 - cy0)});
+                }
+            }
+        return true;
+    }
+
+    void uploadCpuRects(Target &t)
+    {
+        if (t.cpuRects.empty())
+            return;
+        flushBatch();
+        for (const PixRect &r : t.cpuRects)
+        {
+            const uint32_t x1 = std::min<uint32_t>(r.x1, kTargetW), y1 = std::min<uint32_t>(r.y1, kTargetH);
+            if (x1 > r.x0 && y1 > r.y0)
+                uploadRect(t, r.x0, r.y0, x1 - r.x0, y1 - r.y0);
+        }
+        t.cpuRects.clear();
+        t.cpuRectsSerial = 0u;
+    }
+
+    // A CPU vai ler (bp, bw, psm, retangulo): precisa de algo que so a GPU tem em t?
+    bool readNeedsGpu(const Target &t, uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
+    {
+        footRects.clear();
+        if (!footprintOn(t, bp, bw, psm, x0, y0, x1, y1, false, footRects))
+            return true;
+        const uint32_t dy0 = t.dirtyY0, dy1 = std::min<uint32_t>(t.dirtyY1, kTargetH);
+        for (const PixRect &r : footRects)
+        {
+            const uint32_t ry0 = std::max(r.y0, dy0), ry1 = std::min(r.y1, dy1);
+            if (ry1 > ry0 && !maskCovers(t, r.x0, ry0, r.x1, ry1))
+                return true;
+        }
+        return false;
+    }
+
+    // syncToVram de uma leitura da CPU, olhando bloco a bloco o que ela le.
+    void syncReadToVram(const PageSpan &span, uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
+    {
+        if (!precise)
+        {
+            syncToVram(span);
+            return;
+        }
+        for (auto &kv : targets)
+        {
+            Target &t = kv.second;
+            // textura no byte alto em cima de um alvo de 32 bits em que a GPU nao escreveu esse byte (Z24, CT24 ou FBMSK
+            // no alfa): a VRAM ja tem tudo. O UN5 guarda as texturas de efeito no byte alto do Z24 do fbp 240 e do fb112.
+            if (highByteOnly(psm) && layout32(t.psm) >= 0 && !t.wroteHigh)
+                continue;
+            if (t.gpuDirty && pageSpanRows(t.fbp, t.fbw, t.psm, t.dirtyY0, t.dirtyY1).overlaps(span) && readNeedsGpu(t, bp, bw, psm, x0, y0, x1, y1))
+                download(t);
+        }
+    }
+
+    // Transferencia host -> VRAM: um alvo com desenho da GPU embaixo nao desce se ela reescreve blocos inteiros dele;
+    // esses blocos sobem da VRAM antes do proximo uso do alvo e valem para leituras da CPU. O UN5 usa a area dos efeitos
+    // da luta (fbp 448-511) para sombra/bloom e, no mesmo quadro, para CLUTs e texturas de 4/8 bits: cada transferencia
+    // descia o alvo inteiro (~4 esperas pela GPU por quadro).
+    void syncTransferDst(const GSTransferCommand &c, const PageSpan &dst)
+    {
+        const GSBitBltBuf &bb = c.bitbltbuf;
+        const uint32_t x0 = c.trxpos.dsax, y0 = c.trxpos.dsay;
+        for (auto &kv : targets)
+        {
+            Target &t = kv.second;
+            if (precise && highByteOnly(bb.dpsm) && t.depth && t.psm == GS_PSM_Z24)
+            {
+                t.xferSerial = xferSerial; // so o byte alto, que o alvo de Z24 nao tem: nada a descer nem a subir
+                continue;
+            }
+            if (!t.gpuDirty || !dirtySpanOf(t).overlaps(dst))
+                continue;
+            footRects.clear();
+            if (precise && footprintOn(t, bb.dbp, bb.dbw, bb.dpsm, x0, y0, x0 + c.trxreg.rrw, y0 + c.trxreg.rrh, true, footRects))
+            {
+                mergeRects(footRects);
+                t.xferSerial = xferSerial;
+                xferPrecise.push_back({kv.first, t.fbw, t.psm, footRects});
+            }
+            else
+                download(t);
+        }
+    }
+
+    // Um pedaco da transferencia chegou na VRAM: os blocos dela nos alvos tratados por blocos.
+    void applyPreciseXfer()
+    {
+        for (const XferPrecise &e : xferPrecise)
+        {
+            auto it = targets.find(e.key);
+            if (it == targets.end() || it->second.fbw != e.fbw || it->second.psm != e.psm)
+                continue;
+            Target &t = it->second;
+            const uint32_t lim = std::min<uint32_t>(std::max(t.rows, t.uploadedRows), kTargetH);
+            const bool queued = t.cpuRectsSerial == xferSerial;
+            for (PixRect r : e.rects)
+            {
+                r.y1 = std::min(r.y1, lim);
+                r.x1 = std::min<uint32_t>(r.x1, kTargetW);
+                if (r.y1 <= r.y0 || r.x1 <= r.x0)
+                    continue;
+                if (!queued)
+                    t.cpuRects.push_back(r);
+                maskSet(t, r.x0, r.y0, r.x1, r.y1);
+            }
+            t.cpuRectsSerial = xferSerial;
+        }
+    }
+
+    // CLD: a GS le a CLUT da VRAM (8x2 ou 16x16 em CSM1, uma linha em CSM2).
+    void syncClutToVram(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
+    {
+        const bool fourBit = tex0.psm == GS_PSM_T4 || tex0.psm == GS_PSM_T4HL || tex0.psm == GS_PSM_T4HH;
+        uint32_t bw = 1u, x0 = 0u, y0 = 0u, x1 = fourBit ? 8u : 16u, y1 = fourBit ? 2u : 16u;
+        if (tex0.csm != 0u)
+        {
+            bw = texclut.cbw != 0u ? static_cast<uint32_t>(texclut.cbw) : 1u;
+            x0 = static_cast<uint32_t>(texclut.cou) * 16u;
+            y0 = static_cast<uint32_t>(texclut.cov);
+            x1 = x0 + (fourBit ? 16u : 256u);
+            y1 = y0 + 1u;
+        }
+        syncWhy = "clut";
+        syncReadToVram(pageSpan(tex0.cbp >> 5, bw, tex0.cpsm, y1, x1, (tex0.cbp & 31u) != 0u), tex0.cbp, bw, tex0.cpsm, x0, y0, x1, y1);
+        syncWhy = "?";
+    }
+
+    // Passa o desenho que so a GPU tem em src (linhas sujas) para dst, outra vista de 32 bits da mesma memoria: cor com
+    // outro FBW/ordem de blocos, cor -> Z24 ou Z24 -> cor. dst sobe da VRAM antes nas linhas tocadas e depois fica sujo,
+    // com o desenho de src. false: nao sabe (o chamador desce src para a VRAM).
+    bool copyView(Target &src, Target &dst, uint32_t dstRows)
+    {
+        if (!precise || !viewProgram || layout32(src.psm) < 0 || layout32(dst.psm) < 0 || src.fbw == 0u || dst.fbw == 0u ||
+            src.fbw * 64u > static_cast<uint32_t>(kTargetW) || dst.fbw * 64u > static_cast<uint32_t>(kTargetW))
+            return false;
+        int mode = 0;
+        if (dst.depth)
+        {
+            if (src.depth || dst.psm != GS_PSM_Z24)
+                return false;
+            mode = 1;
+        }
+        else if (src.depth)
+        {
+            if (src.psm != GS_PSM_Z24)
+                return false;
+            mode = 2;
+        }
+        uint32_t sy0 = src.dirtyY0, sy1 = std::min<uint32_t>(src.dirtyY1, kTargetH);
+        trimMaskedRows(src, sy0, sy1);
+        if (!src.gpuDirty || sy1 <= sy0)
+            return true; // a VRAM ja tem tudo
+        uint32_t y0, y1;
+        if (!rowsInSpan(dst, pageSpanRows(src.fbp, src.fbw, src.psm, sy0, sy1), y0, y1))
+            return true;
+        uploadCpuRects(src);
+        uploadCpuRects(dst);
+        materialize(dst, std::max(dstRows, y1));
+        flushBatch();
+        glUseProgram(viewProgram);
+        glBindVertexArray(emptyVao);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, src.tex);
+        glUniform4i(uvDstG, static_cast<GLint>(dst.fbp * 32u), static_cast<GLint>(dst.fbw), layout32(dst.psm), mode);
+        glUniform3i(uvSrcG, static_cast<GLint>(src.fbp * 32u), static_cast<GLint>(src.fbw), layout32(src.psm));
+        glUniform2i(uvSrcRows, static_cast<GLint>(sy0), static_cast<GLint>(sy1));
+        glBindFramebuffer(GL_FRAMEBUFFER, mode == 1 ? fboFor(scratchTex, dst.tex) : fboFor(dst.tex, 0));
+        glViewport(0, 0, kTargetW, kTargetH);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(0, static_cast<GLint>(y0), static_cast<GLsizei>(dst.fbw * 64u), static_cast<GLsizei>(y1 - y0));
+        glDisable(GL_BLEND);
+        if (mode == 1)
+        {
+            glEnable(GL_DEPTH_TEST);
+            glDepthFunc(GL_ALWAYS);
+            glDepthMask(1);
+            glColorMask(0, 0, 0, 0);
+        }
+        else
+        {
+            glDisable(GL_DEPTH_TEST);
+            glDepthMask(0);
+            glColorMask(1, 1, 1, mode == 2 ? 0 : 1); // Z24 nao tem o byte alto: o da VRAM fica
+        }
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindVertexArray(vao);
+        glUseProgram(program);
+        if (!dst.gpuDirty || dst.dirtyY1 <= dst.dirtyY0)
+        {
+            dst.dirtyY0 = y0;
+            dst.dirtyY1 = y1;
+        }
+        else
+        {
+            dst.dirtyY0 = std::min(dst.dirtyY0, y0);
+            dst.dirtyY1 = std::max(dst.dirtyY1, y1);
+        }
+        dst.gpuDirty = true;
+        dst.rows = std::max(dst.rows, y1);
+        dst.drawSeq = std::max(dst.drawSeq, src.drawSeq);
+        if (mode == 0 && src.wroteHigh)
+            dst.wroteHigh = true;
+        maskClear(dst, 0u, y0, kTargetW, y1);
+        ++aliasEpoch;
+        ++readGen;
+        return true;
+    }
+
+    // Troca de formato/largura num endereco: o desenho do alvo velho vai para o novo pela GPU, se o novo cobre todas as
+    // paginas sujas do velho.
+    bool remapView(Target &old, Target &fresh)
+    {
+        if (!precise || old.depth || fresh.depth)
+            return false;
+        uint32_t sy0 = old.dirtyY0, sy1 = std::min<uint32_t>(old.dirtyY1, kTargetH);
+        trimMaskedRows(old, sy0, sy1);
+        if (!old.gpuDirty || sy1 <= sy0)
+            return true; // a VRAM ja tem tudo
+        if (layout32(old.psm) < 0 || layout32(fresh.psm) < 0 || fresh.fbw == 0u)
+            return false;
+        const PageSpan sp = pageSpanRows(old.fbp, old.fbw, old.psm, sy0, sy1);
+        const PageSpan all = pageSpanRows(fresh.fbp, fresh.fbw, fresh.psm, 0u, kTargetH);
+        if (sp.first < all.first || sp.last > all.last)
+            return false;
+        return copyView(old, fresh, 0u);
+    }
+
     // ------------------------------------------------------------ texturas
     struct TexBind
     {
         GLuint tex = 0;
-        int ox = 0, oy = 0, texaMode = 0;
+        int ox = 0, oy = 0, texaMode = 0, depth = 0;
     };
 
     // Linhas de textura [v0, v1) que a primitiva le (caixa das coordenadas, com margem para o bilinear).
@@ -1137,11 +1798,28 @@ struct GSGLBackend::Impl
         v1 = static_cast<uint32_t>(std::clamp(static_cast<int>(std::ceil(hi)) + extra, static_cast<int>(v0), static_cast<int>(texH)));
     }
 
-    bool targetAsTexture(const GSPrimitiveBatch &batch, const Target *drawTarget, TexBind &out)
+    bool targetAsTexture(const GSPrimitiveBatch &batch, const Target *drawTarget, const Target *drawDepth, TexBind &out)
     {
         const GSDrawState &st = batch.state;
         const GSTex0Reg &tx = st.context.tex0;
         const uint32_t psm = tx.psm;
+        if (precise && psm == GS_PSM_Z24 && (tx.tbp0 & 31u) == 0u)
+        {
+            // Z da cena lido como textura Z24 (a sombra do UN5 copia o Z do fbp 240 para o fbp 480): o shader tira os
+            // bytes do alvo de Z na GPU. Antes o Z descia inteiro para a CPU a cada quadro.
+            const auto zit = targets.find((static_cast<uint64_t>(tx.tbp0 >> 5) << 1) | 1u);
+            if (zit == targets.end() || zit->second.psm != GS_PSM_Z24 || zit->second.fbw != tx.tbw || &zit->second == drawDepth)
+                return false;
+            Target &t = zit->second;
+            uint32_t v0, v1, v1Exact;
+            texelRows(batch, 1u << std::min<uint32_t>(tx.th, 10u), v0, v1, v1Exact);
+            prepare(t, std::max<uint32_t>(v1, 1u));
+            out.tex = t.tex;
+            out.ox = out.oy = 0;
+            out.texaMode = 1;
+            out.depth = 1;
+            return true;
+        }
         if (!(psm == GS_PSM_CT32 || psm == GS_PSM_CT24 || is16(psm)) || isZ(psm) || (tx.tbp0 & 31u) != 0u)
             return false;
         const uint32_t page = tx.tbp0 >> 5;
@@ -1218,7 +1896,16 @@ struct GSGLBackend::Impl
         std::snprintf(syncWhyBuf, sizeof(syncWhyBuf), "textura tbp=%u tbw=%u psm=0x%x %ux%u", static_cast<unsigned>(tx.tbp0),
                       static_cast<unsigned>(tx.tbw), static_cast<unsigned>(tx.psm), w, h);
         syncWhy = syncWhyBuf;
-        syncToVram(span); // textura em cima de algo que a GPU desenhou: desce primeiro
+        // textura em cima de algo que a GPU desenhou: desce primeiro, se le blocos que so a GPU tem
+        const uint64_t rkey = hashMix(hashMix(hashMix(0x52ull, tx.tbp0), (static_cast<uint64_t>(tx.tbw) << 8) | tx.psm), (static_cast<uint64_t>(w) << 16) | h);
+        auto rk = readOk.find(rkey);
+        if (rk == readOk.end() || rk->second != readGen)
+        {
+            syncReadToVram(span, tx.tbp0, tx.tbw, tx.psm, 0u, 0u, w, h);
+            if (readOk.size() > 8192u)
+                readOk.clear();
+            readOk[rkey] = readGen;
+        }
         syncWhy = "?";
         (void)g;
 
@@ -1379,6 +2066,7 @@ struct GSGLBackend::Impl
         glUniform2i(u.wrap, s.wrapU, s.wrapV);
         glUniform4i(u.region, s.minU, s.maxU, s.minV, s.maxV);
         glUniform1i(u.texaMode, s.texaMode);
+        glUniform1i(u.texDepth, s.texDepth);
         glUniform3i(u.texa, s.ta0, s.ta1, s.aem);
         glUniform1i(u.ate, s.ate);
         glUniform1i(u.atst, s.atst);
@@ -1490,7 +2178,7 @@ struct GSGLBackend::Impl
         if (st.prim.tme)
         {
             TexBind tb;
-            if (!targetAsTexture(batch, &ct, tb))
+            if (!targetAsTexture(batch, &ct, zt, tb))
             {
                 tb.tex = decodedTexture(st, texW, texH);
                 tb.ox = tb.oy = 0;
@@ -1501,6 +2189,7 @@ struct GSGLBackend::Impl
             s.texOx = tb.ox;
             s.texOy = tb.oy;
             s.texaMode = tb.texaMode;
+            s.texDepth = tb.depth;
             s.ta0 = st.texa.ta0;
             s.ta1 = st.texa.ta1;
             s.aem = st.texa.aem ? 1 : 0;
@@ -1571,7 +2260,7 @@ struct GSGLBackend::Impl
         s.maskR = chan(0);
         s.maskG = chan(8);
         s.maskB = chan(16);
-        s.maskA = c.frame.psm == GS_PSM_CT24 ? 0 : chan(24);
+        s.maskA = (c.frame.psm == GS_PSM_CT24 || (precise && c.frame.psm == GS_PSM_Z24)) ? 0 : chan(24);
         if (!((st.colclamp & 1u) != 0u))
             GsTrace::note("gl-colclamp", "GL: COLCLAMP=0 (cor da a volta) desenhado com saturacao");
 
@@ -1705,11 +2394,13 @@ struct GSGLBackend::Impl
         (void)maxY;
 
         // linhas que esta primitiva pode tocar: caixa dos vertices recortada pelo scissor
-        float pyMin = 1e9f, pyMax = -1e9f;
+        float pyMin = 1e9f, pyMax = -1e9f, pxMin = 1e9f, pxMax = -1e9f;
         for (size_t i = firstVert; i < verts.size(); ++i)
         {
             pyMin = std::min(pyMin, verts[i].y);
             pyMax = std::max(pyMax, verts[i].y);
+            pxMin = std::min(pxMin, verts[i].x);
+            pxMax = std::max(pxMax, verts[i].x);
         }
         const int iy0 = std::max(sy0, static_cast<int>(std::floor(pyMin)));
         // borda de baixo exclusiva em triangulo/sprite (como na GS); linha/ponto pintam a linha do vertice. Antes +2:
@@ -1717,6 +2408,9 @@ struct GSGLBackend::Impl
         // fb112, e todo present/textura no fb112 descia o fb0 inteiro.
         const int lastExtra = (type == GS_PRIM_POINT || type == GS_PRIM_LINE || type == GS_PRIM_LINESTRIP) ? 1 : 0;
         const int iy1 = std::min(sy1 + 1, static_cast<int>(std::ceil(pyMax)) + lastExtra);
+        // colunas (com folga): onde o cpuMask deixa de valer
+        const int ix0 = std::max(sx0, static_cast<int>(std::floor(pxMin)) - 1);
+        const int ix1 = std::min(sx1 + 1, static_cast<int>(std::ceil(pxMax)) + 2);
         auto markDirty = [&](Target &t)
         {
             t.rows = std::max(t.rows, rows);
@@ -1729,18 +2423,28 @@ struct GSGLBackend::Impl
                 t.dirtyY0 = static_cast<uint32_t>(iy0);
                 t.dirtyY1 = static_cast<uint32_t>(iy1);
                 ++aliasEpoch;
+                ++readGen;
             }
             else if (static_cast<uint32_t>(iy0) < t.dirtyY0 || static_cast<uint32_t>(iy1) > t.dirtyY1)
             {
                 t.dirtyY0 = std::min<uint32_t>(t.dirtyY0, static_cast<uint32_t>(iy0));
                 t.dirtyY1 = std::max<uint32_t>(t.dirtyY1, static_cast<uint32_t>(iy1));
                 ++aliasEpoch;
+                ++readGen;
             }
             t.gpuDirty = true;
+            if (ix1 > ix0)
+                maskClear(t, static_cast<uint32_t>(ix0), static_cast<uint32_t>(iy0), static_cast<uint32_t>(ix1), static_cast<uint32_t>(iy1));
         };
         markDirty(ct);
+        if (s.maskA)
+            ct.wroteHigh = true;
         if (zt && zwrite)
+        {
             markDirty(*zt);
+            if (zt->psm == GS_PSM_Z32)
+                zt->wroteHigh = true;
+        }
     }
 };
 
@@ -1802,7 +2506,7 @@ void GSGLBackend::SubmitMany(const GSPrimitiveBatch *batches, size_t count)
 void GSGLBackend::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
 {
     if (m_impl->ensure() && tex0.cld != 0u)
-        m_impl->syncToVram(PageSpan{tex0.cbp >> 5, (tex0.cbp >> 5) + 2u});
+        m_impl->syncClutToVram(tex0, texclut);
     m_memory->LoadClut(tex0, texclut);
 }
 
@@ -1822,6 +2526,8 @@ void GSGLBackend::BeginTransfer(const GSTransferCommand &command)
     const PageSpan dst = pageSpan(bb.dbp >> 5, bb.dbw, bb.dpsm, command.trxpos.dsay + command.trxreg.rrh, command.trxpos.dsax + command.trxreg.rrw,
                                   (bb.dbp & 31u) != 0u);
     im.transferActive = false;
+    ++im.xferSerial;
+    im.xferPrecise.clear();
     std::snprintf(im.syncWhyBuf, sizeof(im.syncWhyBuf), "xfer dir%u dbp=%u dbw=%u dpsm=0x%x %ux%u em %u,%u", dir,
                   static_cast<unsigned>(bb.dbp), static_cast<unsigned>(bb.dbw), static_cast<unsigned>(bb.dpsm),
                   static_cast<unsigned>(command.trxreg.rrw), static_cast<unsigned>(command.trxreg.rrh),
@@ -1831,7 +2537,10 @@ void GSGLBackend::BeginTransfer(const GSTransferCommand &command)
         im.syncToVram(src);
     if (dir == 0u || dir == 2u)
     {
-        im.syncToVram(dst); // o resto das linhas do alvo continua valendo
+        if (dir == 0u)
+            im.syncTransferDst(command, dst); // alvos que ela reescreve por blocos inteiros ficam na GPU
+        else
+            im.syncToVram(dst); // o resto das linhas do alvo continua valendo
         im.invalidateFromVram(dst);
         im.transferPages = dst;
         im.transferActive = dir == 0u;
@@ -1844,7 +2553,10 @@ void GSGLBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
 {
     m_memory->UploadImage(data, sizeBytes);
     if (m_impl->ok && m_impl->transferActive)
+    {
+        m_impl->applyPreciseXfer();
         m_impl->invalidateFromVram(m_impl->transferPages);
+    }
 }
 
 void GSGLBackend::Flush()
@@ -1876,6 +2588,7 @@ PresentationFrame GSGLBackend::Present(const GSPresentationRequest &request)
         Impl &im = *m_impl;
         im.syncWhy = "present";
         im.flushBatch();
+        const uint64_t readbacks0 = im.readbacks;
         // So o que pode aparecer na tela desce da GPU: os buffers de exibicao (e a fonte preferida).
         auto syncDisplay = [&](uint64_t dispfb)
         {
@@ -1893,6 +2606,36 @@ PresentationFrame GSGLBackend::Present(const GSPresentationRequest &request)
         if (request.hasPreferredSource)
             im.syncToVram(pageSpan(request.preferredSource.fbp, request.preferredSource.fbw, request.preferredSource.psm, 512u, 0u, false));
         im.syncWhy = "?";
+        // [diag] PS2_GL_SYNCLOG=1: a cada 5 s, presents com desenho novo no buffer de exibicao (quadros que chegam na tela)
+        // e o maior intervalo, em presents (vsyncs), sem quadro novo: 1 = ritmo certo a 25 fps em PAL.
+        static const bool s_tela = std::getenv("PS2_GL_SYNCLOG") != nullptr;
+        if (s_tela)
+        {
+            static uint32_t s_presents = 0, s_new = 0, s_gap = 0, s_maxGap = 0;
+            static uint32_t s_gapHist[5] = {};
+            static auto s_t0 = std::chrono::steady_clock::now();
+            ++s_presents;
+            if (im.readbacks != readbacks0)
+            {
+                ++s_new;
+                s_maxGap = std::max(s_maxGap, s_gap);
+                ++s_gapHist[std::min<uint32_t>(s_gap, 4u)];
+                s_gap = 0;
+            }
+            else
+                ++s_gap;
+            const auto now = std::chrono::steady_clock::now();
+            const double secs = std::chrono::duration<double>(now - s_t0).count();
+            if (secs >= 5.0)
+            {
+                std::fprintf(stderr, "[GL tela] %.1f quadros novos/s em %.1f presents/s; presents sem quadro novo entre dois quadros: "
+                             "0:%u 1:%u 2:%u 3:%u 4+:%u (maior %u)\n",
+                             s_new / secs, s_presents / secs, s_gapHist[0], s_gapHist[1], s_gapHist[2], s_gapHist[3], s_gapHist[4], s_maxGap);
+                s_presents = s_new = s_maxGap = 0;
+                std::fill(std::begin(s_gapHist), std::end(s_gapHist), 0u);
+                s_t0 = now;
+            }
+        }
     }
     return m_memory->Present(request);
 }
