@@ -143,13 +143,17 @@ namespace
     // UN5: proximo VBlankStart (ciclo e hora). Quando o EE fica lento (o GS desenha no host
     // dentro do kick de DMA, e isso nao conta ciclos), a hora do vsync chega antes dos ciclos e o
     // jogo inteiro (video, som) roda a ~70% da velocidade. Nesse caso o relogio do EE e adiantado
-    // ate o vsync, como se o EE tivesse esperado por ele. Desligar: PS2_VSYNC_CATCHUP=0.
+    // ate o vsync, como se o EE tivesse esperado por ele. Ligar: PS2_VSYNC_CATCHUP=1.
+    // Desligado por padrao desde que a GS roda na propria thread: com o host um pouco lento o jogo se via
+    // sempre atrasado, os iWakeupThread do vsync acumulavam na Disp_FieldThread (prio 24), o SleepThread dela
+    // nunca bloqueava e as threads ociosas do CRI (prio 126/127, leitura de arquivos) nunca rodavam: a cena do
+    // inicio do modo historia ficava repetindo a camera esperando o carregamento.
     std::atomic<uint64_t> g_un5NextVblankCycle{0};
     std::atomic<int64_t> g_un5NextVblankHostNs{0};
     const bool g_un5VsyncCatchup = []
     {
         const char *e = std::getenv("PS2_VSYNC_CATCHUP");
-        return !(e && e[0] == '0');
+        return e && e[0] == '1';
     }();
 
     template <typename Map>

@@ -387,12 +387,35 @@ static std::atomic<bool> g_ps2AutoEeDump{false};
 
 // F12: grava ee_dump_<n>.txt com as threads do EE (registradores, memoria apontada pelos argumentos e
 // enderecos de codigo na pilha) para achar onde o jogo travou. Duas vezes seguidas mostram se ele anda.
-// Sai sozinho no primeiro missing-target.
+// Sai sozinho no primeiro missing-target e nos segundos de PS2_EE_DUMP_SECS=a,b,c (testes automaticos).
 static void PollEeDumpKey(PS2Runtime *rt)
 {
     static bool s_wasDown = false;
+    static const std::vector<double> s_dumpSecs = []
+    {
+        std::vector<double> v;
+        for (const char *p = std::getenv("PS2_EE_DUMP_SECS"); p && *p;)
+        {
+            char *end = nullptr;
+            const double t = std::strtod(p, &end);
+            if (end == p)
+                break;
+            v.push_back(t);
+            p = (*end == ',') ? end + 1 : end;
+        }
+        return v;
+    }();
+    static const auto s_dumpStart = std::chrono::steady_clock::now();
+    static size_t s_nextDump = 0u;
+    bool timed = false;
+    if (s_nextDump < s_dumpSecs.size() &&
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - s_dumpStart).count() >= s_dumpSecs[s_nextDump])
+    {
+        ++s_nextDump;
+        timed = true;
+    }
     const bool down = IsKeyDown(KEY_F12);
-    const bool pressed = (down && !s_wasDown) || g_ps2AutoEeDump.exchange(false);
+    const bool pressed = (down && !s_wasDown) || g_ps2AutoEeDump.exchange(false) || timed;
     s_wasDown = down;
     if (!pressed)
         return;
