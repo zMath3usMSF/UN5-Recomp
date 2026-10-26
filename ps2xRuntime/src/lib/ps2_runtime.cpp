@@ -382,13 +382,17 @@ namespace
     }
 }
 
+// Pedido de ee_dump pelo runtime (primeiro missing-target: o jogo travou). A janela grava na proxima volta.
+static std::atomic<bool> g_ps2AutoEeDump{false};
+
 // F12: grava ee_dump_<n>.txt com as threads do EE (registradores, memoria apontada pelos argumentos e
 // enderecos de codigo na pilha) para achar onde o jogo travou. Duas vezes seguidas mostram se ele anda.
+// Sai sozinho no primeiro missing-target.
 static void PollEeDumpKey(PS2Runtime *rt)
 {
     static bool s_wasDown = false;
     const bool down = IsKeyDown(KEY_F12);
-    const bool pressed = down && !s_wasDown;
+    const bool pressed = (down && !s_wasDown) || g_ps2AutoEeDump.exchange(false);
     s_wasDown = down;
     if (!pressed)
         return;
@@ -454,6 +458,16 @@ static void PollEeDumpKey(PS2Runtime *rt)
                 }
             }
             std::fprintf(f, "\n");
+            // pilha crua em volta do sp (sp-0x200 .. sp+0x300): frames ja desfeitos e os vivos, para ver quem gravou
+            // um valor estranho num slot de ra
+            for (uint32_t off = 0; off < 0x500u; off += 0x20u)
+            {
+                const uint32_t a = sp - 0x200u + off;
+                std::fprintf(f, "  %08x%s", a, a == sp ? "*" : " ");
+                for (uint32_t k = 0; k < 0x20u; k += 4u)
+                    std::fprintf(f, " %08x", rd32(a + k));
+                std::fprintf(f, "\n");
+            }
             // ponteiros na pilha que apontam para texto (o que o strtod/sscanf estava lendo, nomes de arquivo...)
             int texts = 0;
             for (uint32_t off = 0; off < 0x1000u && texts < 24; off += 4u)
@@ -1592,6 +1606,8 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
 {
     const MissingFunctionPolicy policy = missingFunctionPolicy();
     const bool firstReport = !m_missingFunctionReported.exchange(true, std::memory_order_acq_rel);
+    if (firstReport)
+        g_ps2AutoEeDump.store(true); // threads e pilhas no ee_dump_<n>.txt
 
     const uint32_t pc = ctx->pc;
     const uint32_t ra = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0));
