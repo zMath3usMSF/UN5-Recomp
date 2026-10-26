@@ -40,6 +40,28 @@ namespace
                a.hasPreferredSource == b.hasPreferredSource;
     }
 
+    bool asyncPresent()
+    {
+        static const bool s_on = []
+        {
+            const char *e = std::getenv("PS2_GS_PRESENT_SYNC");
+            return !(e && e[0] == '1');
+        }();
+        return s_on;
+    }
+
+    // Quanto o host espera pelo quadro que pediu antes de levar o ultimo pronto (PS2_GS_PRESENT_WAIT_MS, padrao 12):
+    // com a thread do GS em dia sai o quadro certo (ritmo igual ao present sincrono); atrasada, a janela nao trava.
+    std::chrono::milliseconds presentWait()
+    {
+        static const long s_ms = []
+        {
+            const char *e = std::getenv("PS2_GS_PRESENT_WAIT_MS");
+            return e ? std::strtol(e, nullptr, 10) : 12L;
+        }();
+        return std::chrono::milliseconds(s_ms);
+    }
+
     void nameThisThread()
     {
 #if defined(_WIN32)
@@ -124,6 +146,26 @@ void GSThreadedBackend::publishPendingUnlocked()
     }
     else
         m_spaceCv.wait(lock, [this] { return m_queue.size() < kMaxQueuedBlocks; });
+    enqueuePendingLocked();
+    lock.unlock();
+    m_queueCv.notify_one();
+}
+
+void GSThreadedBackend::tryPublishPendingUnlocked()
+{
+    if (m_pending->empty())
+        return;
+    std::unique_lock<std::mutex> lock(m_queueMutex);
+    if (m_queue.size() >= kMaxQueuedBlocks)
+        return;
+    enqueuePendingLocked();
+    lock.unlock();
+    m_queueCv.notify_one();
+}
+
+// com m_queueMutex
+void GSThreadedBackend::enqueuePendingLocked()
+{
     m_queue.push_back(std::move(m_pending));
     if (!m_free.empty())
     {
@@ -135,8 +177,11 @@ void GSThreadedBackend::publishPendingUnlocked()
         m_pending = std::make_unique<Block>();
     }
     m_workerIdle.store(false, std::memory_order_relaxed);
-    lock.unlock();
-    m_queueCv.notify_one();
+}
+
+bool GSThreadedBackend::onPresentThread() const
+{
+    return asyncPresent() && std::this_thread::get_id() == m_presentThread.load(std::memory_order_relaxed);
 }
 
 void GSThreadedBackend::call(const std::function<void()> &fn) const
@@ -192,7 +237,7 @@ void GSThreadedBackend::workerLoop()
                 ci += run - 1;
                 continue;
             }
-            if (cmd.op != Op::Flush && cmd.op != Op::Sync && cmd.op != Op::TextureFlush && cmd.op != Op::Call)
+            if (cmd.op != Op::Flush && cmd.op != Op::Sync && cmd.op != Op::TextureFlush && cmd.op != Op::Call && cmd.op != Op::Present)
                 m_dirty = true;
             switch (cmd.op)
             {
@@ -229,6 +274,26 @@ void GSThreadedBackend::workerLoop()
                     slot->done = true;
                 }
                 m_doneCv.notify_all();
+                break;
+            }
+            case Op::Present:
+            {
+                GSPresentationRequest request;
+                uint64_t serial;
+                {
+                    std::lock_guard<std::mutex> lock(m_presentMutex);
+                    request = m_presentRequest; // o pedido mais novo (pedidos que chegaram com este na fila se juntam)
+                    serial = m_presentReqSerial;
+                    m_presentQueued = false;
+                }
+                PresentationFrame frame = presentOnWorker(request);
+                {
+                    std::lock_guard<std::mutex> lock(m_presentMutex);
+                    m_presentedFrame = std::move(frame);
+                    m_hasPresented = true;
+                    m_presentDoneSerial = serial;
+                }
+                m_presentCv.notify_all();
                 break;
             }
             case Op::Stop:
@@ -295,6 +360,8 @@ void GSThreadedBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
 
 void GSThreadedBackend::Flush()
 {
+    if (onPresentThread())
+        return; // o present assincrono vai na ordem da fila: o host nao precisa empurrar nada (nem esperar fila cheia)
     std::lock_guard<std::mutex> lock(m_pendingMutex);
     pushUnlocked(Op::Flush);
     publishPendingUnlocked();
@@ -308,6 +375,8 @@ void GSThreadedBackend::TextureFlush()
 
 void GSThreadedBackend::Sync(GSSyncReason reason)
 {
+    if (onPresentThread())
+        return;
     std::lock_guard<std::mutex> lock(m_pendingMutex);
     pushUnlocked(Op::Sync, 0u, 0u, reason);
     publishPendingUnlocked();
@@ -328,9 +397,41 @@ PresentationFrame GSThreadedBackend::presentOnWorker(const GSPresentationRequest
 
 PresentationFrame GSThreadedBackend::Present(const GSPresentationRequest &request)
 {
-    PresentationFrame frame{};
-    call([&] { frame = presentOnWorker(request); });
-    return frame;
+    if (!asyncPresent())
+    {
+        PresentationFrame frame{};
+        call([&] { frame = presentOnWorker(request); });
+        return frame;
+    }
+    m_presentThread.store(std::this_thread::get_id(), std::memory_order_relaxed);
+    bool push = false, first = false;
+    uint64_t serial;
+    {
+        std::lock_guard<std::mutex> lock(m_presentMutex);
+        m_presentRequest = request;
+        serial = ++m_presentReqSerial;
+        if (!m_presentQueued)
+        {
+            m_presentQueued = true;
+            push = true;
+        }
+        first = !m_hasPresented;
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_pendingMutex);
+        if (push)
+            m_pending->cmds.push_back(Cmd{Op::Present, GSSyncReason::Presentation, 0u, 0u});
+        if (first)
+            publishPendingUnlocked(); // o primeiro quadro espera (senao a janela comeca sem imagem)
+        else
+            tryPublishPendingUnlocked();
+    }
+    std::unique_lock<std::mutex> lock(m_presentMutex);
+    if (first)
+        m_presentCv.wait(lock, [this] { return m_hasPresented; });
+    else
+        m_presentCv.wait_for(lock, presentWait(), [&] { return m_presentDoneSerial >= serial; });
+    return m_presentedFrame;
 }
 
 bool GSThreadedBackend::ClearFramebuffer(const GSContext &context, uint32_t rgba)

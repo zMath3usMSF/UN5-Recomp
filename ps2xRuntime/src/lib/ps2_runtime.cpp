@@ -520,6 +520,40 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
     static std::vector<uint8_t> s_scratch;
     static std::vector<uint8_t> s_uploadBuffer(DEFAULT_FB_SIZE, 0u);
 
+    // [diag] PS2_PACELOG=1: a cada 5 s, o intervalo entre atualizacoes da janela (maior, e quantas passaram de 25 e 40
+    // ms) e, para cada imagem nova que chega na tela, por quantas atualizacoes a anterior ficou (25 fps num monitor de
+    // 60 Hz: 2 e 3 alternados; 4+ e um quadro que demorou).
+    static const bool s_pace = std::getenv("PS2_PACELOG") != nullptr;
+    static auto s_paceLast = std::chrono::steady_clock::now();
+    static auto s_paceT0 = s_paceLast;
+    static double s_paceMax = 0.0;
+    static uint32_t s_paceHost = 0u, s_paceOver25 = 0u, s_paceOver40 = 0u, s_paceNew = 0u, s_paceHold = 0u;
+    static uint32_t s_paceHist[6] = {};
+    static uint64_t s_paceHash = 0u;
+    if (s_pace)
+    {
+        const auto now = std::chrono::steady_clock::now();
+        const double ms = std::chrono::duration<double, std::milli>(now - s_paceLast).count();
+        s_paceLast = now;
+        ++s_paceHost;
+        ++s_paceHold;
+        s_paceMax = std::max(s_paceMax, ms);
+        s_paceOver25 += ms > 25.0 ? 1u : 0u;
+        s_paceOver40 += ms > 40.0 ? 1u : 0u;
+        const double secs = std::chrono::duration<double>(now - s_paceT0).count();
+        if (secs >= 5.0)
+        {
+            std::fprintf(stderr, "[ritmo tela] janela %.1f/s (maior intervalo %.0f ms, >25ms %u, >40ms %u) | imagens novas %.1f/s, "
+                                 "atualizacoes por imagem 1:%u 2:%u 3:%u 4:%u 5+:%u\n",
+                         s_paceHost / secs, s_paceMax, s_paceOver25, s_paceOver40, s_paceNew / secs, s_paceHist[1], s_paceHist[2],
+                         s_paceHist[3], s_paceHist[4], s_paceHist[5]);
+            s_paceT0 = now;
+            s_paceMax = 0.0;
+            s_paceHost = s_paceOver25 = s_paceOver40 = s_paceNew = 0u;
+            std::fill(std::begin(s_paceHist), std::end(s_paceHist), 0u);
+        }
+    }
+
     const uint64_t currentTick = rt->eeScheduler().currentVSyncTick();
     const bool needsLatch = !s_hasLatchedInitialFrame || currentTick != s_lastPresentationTick;
     if (needsLatch)
@@ -557,6 +591,24 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
         s_lastHeight = outHeight;
         s_hasUploadedFrame = true;
         return;
+    }
+
+    if (s_pace && !s_scratch.empty())
+    {
+        uint64_t h = 1469598103934665603ull;
+        for (size_t i = 0; i + 4u <= s_scratch.size(); i += 4u * 211u)
+        {
+            uint32_t v;
+            std::memcpy(&v, &s_scratch[i], 4u);
+            h = (h ^ v) * 1099511628211ull;
+        }
+        if (h != s_paceHash)
+        {
+            s_paceHash = h;
+            ++s_paceNew;
+            ++s_paceHist[std::min<uint32_t>(s_paceHold > 0u ? s_paceHold - 1u : 0u, 5u)];
+            s_paceHold = 1u;
+        }
     }
 
     {

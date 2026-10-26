@@ -62,6 +62,7 @@ private:
         Sync,
         Clear,
         Call,
+        Present,
         Stop
     };
 
@@ -92,6 +93,10 @@ private:
     Block &pendingUnlocked();
     void pushUnlocked(Op op, uint32_t index = 0, uint32_t size = 0, GSSyncReason reason = GSSyncReason::Finish);
     void publishPendingUnlocked();
+    // Publica sem esperar: com a fila cheia o bloco fica para o proximo comando de quem desenha.
+    void tryPublishPendingUnlocked();
+    void enqueuePendingLocked();
+    bool onPresentThread() const;
     // Roda fn na thread do GS depois de tudo que ja foi enfileirado, e espera.
     void call(const std::function<void()> &fn) const;
 
@@ -104,6 +109,19 @@ private:
     GSPresentationRequest m_lastRequest{};
     PresentationFrame m_lastFrame{};
     PresentationFrame presentOnWorker(const GSPresentationRequest &request);
+
+    // Present sem esperar a fila (PS2_GS_PRESENT_SYNC=1 volta a esperar): o host poe o pedido na fila e leva o ultimo
+    // quadro que a thread do GS terminou. Antes a janela parava ate a fila inteira andar (ate 128 blocos) e perdia
+    // atualizacoes do monitor: o UN5 a 25 fps parecia pular quadros.
+    std::mutex m_presentMutex;
+    std::condition_variable m_presentCv;
+    GSPresentationRequest m_presentRequest{};
+    PresentationFrame m_presentedFrame{};
+    bool m_presentQueued = false;
+    bool m_hasPresented = false;
+    uint64_t m_presentReqSerial = 0;  // pedidos do host
+    uint64_t m_presentDoneSerial = 0; // ultimo pedido que a thread do GS atendeu
+    std::atomic<std::thread::id> m_presentThread{};
 
     // Bloco sendo preenchido por quem chama (protegido por m_pendingMutex).
     mutable std::mutex m_pendingMutex;
