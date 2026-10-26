@@ -58,15 +58,26 @@ namespace
         return leaf.string();
     }
 
+    // Mesmo formato dos wrappers gerados (ex. ChangeThreadPriority_0x15e930): o pc volta para o ra antes do
+    // handler. O handler cru deixava o pc no endereco da funcao; se a thread era preemptada no checkpoint do
+    // JAL (dispatchGuestBranch), o escalonador retomava nesse pc e chamava o handler de novo para sempre
+    // (UN5: thread 6 presa em scePadRead, jogo a 0 fps).
+    template <PS2Runtime::RecompiledFunction Handler>
+    void returnToCallerHandler(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        ctx->pc = getRegU32(ctx, 31);
+        Handler(rdram, ctx, runtime);
+    }
+
     std::optional<PS2Runtime::RecompiledFunction> resolveHandlerByName(std::string_view handlerName)
     {
         const std::string_view resolvedSyscall = ps2_runtime_calls::resolveSyscallName(handlerName);
         if (!resolvedSyscall.empty())
         {
-#define PS2_RESOLVE_SYSCALL(name)                   \
-    if (resolvedSyscall == std::string_view{#name}) \
-    {                                               \
-        return &ps2_syscalls::name;                 \
+#define PS2_RESOLVE_SYSCALL(name)                       \
+    if (resolvedSyscall == std::string_view{#name})     \
+    {                                                   \
+        return &returnToCallerHandler<&ps2_syscalls::name>; \
     }
             PS2_SYSCALL_LIST(PS2_RESOLVE_SYSCALL)
 #undef PS2_RESOLVE_SYSCALL
@@ -75,10 +86,10 @@ namespace
         const std::string_view resolvedStub = ps2_runtime_calls::resolveStubName(handlerName);
         if (!resolvedStub.empty())
         {
-#define PS2_RESOLVE_STUB(name)                   \
-    if (resolvedStub == std::string_view{#name}) \
-    {                                            \
-        return &ps2_stubs::name;                 \
+#define PS2_RESOLVE_STUB(name)                           \
+    if (resolvedStub == std::string_view{#name})         \
+    {                                                    \
+        return &returnToCallerHandler<&ps2_stubs::name>; \
     }
             PS2_STUB_LIST(PS2_RESOLVE_STUB)
 #undef PS2_RESOLVE_STUB
