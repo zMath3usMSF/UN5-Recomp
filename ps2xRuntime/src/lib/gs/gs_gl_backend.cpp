@@ -4,11 +4,13 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -836,6 +838,52 @@ struct GSGLBackend::Impl
         }
     }
 
+    // [diag] PS2_GL_SYNCLOG=<s>: a partir de s segundos, uma linha por descida GPU -> VRAM com o motivo (ate 400).
+    const char *syncWhy = "?";
+    char syncWhyBuf[96] = {};
+    void syncLog(const Target &t, uint32_t y0, uint32_t y1)
+    {
+        // [diag] PS2_GL_SYNCLOG=1: a cada 5 s, quantas descidas GPU -> VRAM houve por motivo e alvo (com as linhas).
+        static const bool s_on = std::getenv("PS2_GL_SYNCLOG") != nullptr;
+        if (!s_on)
+            return;
+        struct Agg
+        {
+            uint32_t n = 0;
+            uint64_t rows = 0;
+        };
+        static std::map<std::string, Agg> s_agg;
+        static auto s_t0 = std::chrono::steady_clock::now();
+        char key[192];
+        // o motivo sem a posicao/tamanho exatos (agrupa transferencias do mesmo destino)
+        std::string why = syncWhy;
+        const size_t cut = why.find(" em ");
+        if (cut != std::string::npos)
+            why.resize(cut);
+        std::snprintf(key, sizeof(key), "%s | alvo fbp=%u psm=0x%x %s", why.c_str(), t.fbp, t.psm, t.depth ? "Z" : "cor");
+        Agg &a = s_agg[key];
+        ++a.n;
+        a.rows += y1 - y0;
+        const auto now = std::chrono::steady_clock::now();
+        const double secs = std::chrono::duration<double>(now - s_t0).count();
+        if (secs >= 5.0)
+        {
+            uint32_t total = 0;
+            for (auto &kv : s_agg)
+                total += kv.second.n;
+            std::fprintf(stderr, "[GL desce] %.1f descidas/s:\n", total / secs);
+            std::vector<std::pair<uint32_t, std::string>> top;
+            for (auto &kv : s_agg)
+                top.push_back({kv.second.n, kv.first});
+            std::sort(top.rbegin(), top.rend());
+            for (size_t k = 0; k < top.size() && k < 8; ++k)
+                std::fprintf(stderr, "[GL desce]   %6.1f/s (%llu linhas/s) %s\n", top[k].first / secs,
+                             static_cast<unsigned long long>(s_agg[top[k].second].rows / secs), top[k].second.c_str());
+            s_agg.clear();
+            s_t0 = now;
+        }
+    }
+
     // GPU -> VRAM
     void download(Target &t)
     {
@@ -846,6 +894,7 @@ struct GSGLBackend::Impl
             t.dirtyY0 = t.dirtyY1 = 0u;
             return;
         }
+        syncLog(t, y0, y1);
         const PageSpan written = pageSpanRows(t.fbp, t.fbw, t.psm, y0, y1);
         // A outra vista (cor <-> Z) destas paginas, se desenhada antes, desce primeiro: este (mais novo) ganha na VRAM.
         for (auto &kv : targets)
@@ -1166,7 +1215,11 @@ struct GSGLBackend::Impl
         const GSTex0Reg &tx = st.context.tex0;
         const PsmGeom g = psmGeom(tx.psm);
         const PageSpan span = pageSpan(tx.tbp0 >> 5, tx.tbw, tx.psm, h, w, (tx.tbp0 & 31u) != 0u);
+        std::snprintf(syncWhyBuf, sizeof(syncWhyBuf), "textura tbp=%u tbw=%u psm=0x%x %ux%u", static_cast<unsigned>(tx.tbp0),
+                      static_cast<unsigned>(tx.tbw), static_cast<unsigned>(tx.psm), w, h);
+        syncWhy = syncWhyBuf;
         syncToVram(span); // textura em cima de algo que a GPU desenhou: desce primeiro
+        syncWhy = "?";
         (void)g;
 
         const bool indexed = tx.psm == GS_PSM_T8 || tx.psm == GS_PSM_T4 || tx.psm == GS_PSM_T8H || tx.psm == GS_PSM_T4HL || tx.psm == GS_PSM_T4HH;
@@ -1769,6 +1822,11 @@ void GSGLBackend::BeginTransfer(const GSTransferCommand &command)
     const PageSpan dst = pageSpan(bb.dbp >> 5, bb.dbw, bb.dpsm, command.trxpos.dsay + command.trxreg.rrh, command.trxpos.dsax + command.trxreg.rrw,
                                   (bb.dbp & 31u) != 0u);
     im.transferActive = false;
+    std::snprintf(im.syncWhyBuf, sizeof(im.syncWhyBuf), "xfer dir%u dbp=%u dbw=%u dpsm=0x%x %ux%u em %u,%u", dir,
+                  static_cast<unsigned>(bb.dbp), static_cast<unsigned>(bb.dbw), static_cast<unsigned>(bb.dpsm),
+                  static_cast<unsigned>(command.trxreg.rrw), static_cast<unsigned>(command.trxreg.rrh),
+                  static_cast<unsigned>(command.trxpos.dsax), static_cast<unsigned>(command.trxpos.dsay));
+    im.syncWhy = im.syncWhyBuf;
     if (dir == 1u || dir == 2u)
         im.syncToVram(src);
     if (dir == 0u || dir == 2u)
@@ -1778,6 +1836,7 @@ void GSGLBackend::BeginTransfer(const GSTransferCommand &command)
         im.transferPages = dst;
         im.transferActive = dir == 0u;
     }
+    im.syncWhy = "?";
     m_memory->BeginTransfer(command);
 }
 
@@ -1815,6 +1874,7 @@ PresentationFrame GSGLBackend::Present(const GSPresentationRequest &request)
     if (m_impl->ensure())
     {
         Impl &im = *m_impl;
+        im.syncWhy = "present";
         im.flushBatch();
         // So o que pode aparecer na tela desce da GPU: os buffers de exibicao (e a fonte preferida).
         auto syncDisplay = [&](uint64_t dispfb)
@@ -1832,6 +1892,7 @@ PresentationFrame GSGLBackend::Present(const GSPresentationRequest &request)
             syncDisplay(request.dispfb1);
         if (request.hasPreferredSource)
             im.syncToVram(pageSpan(request.preferredSource.fbp, request.preferredSource.fbw, request.preferredSource.psm, 512u, 0u, false));
+        im.syncWhy = "?";
     }
     return m_memory->Present(request);
 }
