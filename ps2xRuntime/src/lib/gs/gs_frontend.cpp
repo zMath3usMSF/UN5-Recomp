@@ -695,6 +695,72 @@ int g_un5CurGifPath = -1;
 static const uint8_t *s_un5CurPkt = nullptr;
 static uint32_t s_un5CurPktSize = 0;
 static uint64_t s_un5PktSeq = 0;
+static uint32_t s_un5CurOff = 0; // qword (PACKED) ou palavra (REGLIST) do registrador sendo escrito
+static uint32_t s_un5TagOff[24] = {};   // tags GIF lidas no pacote atual (offset, tag)
+static uint64_t s_un5TagLo[24] = {};
+static uint64_t s_un5TagHi[24] = {};
+static uint32_t s_un5TagCount = 0;
+extern uint64_t g_un5Vu1LastHash; // ps2_vu1_jit.cpp
+extern uint32_t g_un5Vu1LastPc;
+void un5DumpVif1DirectRing(); // ps2_vif1_interpreter.cpp
+
+// [UN5 diag] FRAME com valor impossivel (bits reservados, PSM invalido, FBMSK com byte que nao e 00/FF): lixo no
+// fluxo GIF desenha em lugar errado da VRAM (HUD com listras, triangulos gigantes ao acertar shuriken). Mostra o
+// pacote em volta do registrador e o ultimo programa da VU1.
+static void un5CheckFrameReg(uint8_t regAddr, uint64_t value)
+{
+    const uint32_t lo = static_cast<uint32_t>(value);
+    const uint32_t msk = static_cast<uint32_t>(value >> 32);
+    const uint32_t psm = (lo >> 24) & 0x3Fu;
+    const bool psmOk = psm == 0x00u || psm == 0x01u || psm == 0x02u || psm == 0x0Au || psm == 0x30u || psm == 0x31u ||
+                       psm == 0x32u || psm == 0x3Au;
+    bool mskOk = true;
+    for (int b = 0; b < 4; ++b)
+    {
+        const uint32_t v = (msk >> (b * 8)) & 0xFFu;
+        if (v != 0x00u && v != 0xFFu)
+            mskOk = false;
+    }
+    if ((lo & 0xC0C0FE00u) == 0u && psmOk && mskOk)
+        return;
+    static uint32_t s_logs = 0;
+    if (s_logs >= 12u)
+        return;
+    ++s_logs;
+    std::fprintf(stderr, "[UN5 gs] FRAME_%d estranho 0x%016llx path%d pacote#%llu off=%u size=%u | vu1 prog=%016llx pc=0x%x:",
+                 regAddr == GS_REG_FRAME_2 ? 2 : 1, static_cast<unsigned long long>(value), g_un5CurGifPath,
+                 static_cast<unsigned long long>(s_un5PktSeq), s_un5CurOff, s_un5CurPktSize,
+                 static_cast<unsigned long long>(g_un5Vu1LastHash), g_un5Vu1LastPc);
+    std::fprintf(stderr, "\n  tags lidas (%u):", s_un5TagCount);
+    for (uint32_t t = 0; t < s_un5TagCount && t < 24u; ++t)
+        std::fprintf(stderr, " [%04x nloop=%llu eop=%llu flg=%llu nreg=%llu regs=%016llx]", s_un5TagOff[t],
+                     static_cast<unsigned long long>(s_un5TagLo[t] & 0x7FFFu), static_cast<unsigned long long>((s_un5TagLo[t] >> 15) & 1u),
+                     static_cast<unsigned long long>((s_un5TagLo[t] >> 58) & 3u), static_cast<unsigned long long>((s_un5TagLo[t] >> 60) & 0xFu),
+                     static_cast<unsigned long long>(s_un5TagHi[t]));
+    if (s_un5CurPkt && s_un5CurPktSize >= 16u)
+    {
+        for (uint32_t o = 0; o + 16u <= s_un5CurPktSize && o < 16u * 3u; o += 16u)
+        {
+            uint64_t q0 = 0, q1 = 0;
+            std::memcpy(&q0, s_un5CurPkt + o, 8);
+            std::memcpy(&q1, s_un5CurPkt + o + 8, 8);
+            std::fprintf(stderr, "\n  ini %04x:%016llx_%016llx", o, static_cast<unsigned long long>(q1), static_cast<unsigned long long>(q0));
+        }
+        const uint32_t at = s_un5CurOff & ~15u;
+        const uint32_t from = at >= 16u * 12u ? at - 16u * 12u : 0u;
+        for (uint32_t o = from; o + 16u <= s_un5CurPktSize && o <= at + 16u * 4u; o += 16u)
+        {
+            uint64_t q0 = 0, q1 = 0;
+            std::memcpy(&q0, s_un5CurPkt + o, 8);
+            std::memcpy(&q1, s_un5CurPkt + o + 8, 8);
+            std::fprintf(stderr, "%s%04x:%016llx_%016llx", o == at ? "\n  >> " : "\n     ", o,
+                         static_cast<unsigned long long>(q1), static_cast<unsigned long long>(q0));
+        }
+    }
+    std::fprintf(stderr, "\n");
+    if (g_un5CurGifPath == 2)
+        un5DumpVif1DirectRing();
+}
 
 void ps2Vif1AsyncFence(); // ps2_memory.cpp
 
@@ -713,6 +779,7 @@ void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
     s_un5CurPkt = data;
     s_un5CurPktSize = sizeBytes;
     ++s_un5PktSeq;
+    s_un5TagCount = 0;
 
     const bool trace = GsTrace::on();
     if (trace)
@@ -769,6 +836,13 @@ void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
         recordGifTagDebugEventUnlocked(sizeBytes, nloop, flg, nreg);
         if (trace)
             GsTrace::gifTag(offset - 16u, tagLo, tagHi);
+        if (s_un5TagCount < 24u)
+        {
+            s_un5TagOff[s_un5TagCount] = offset - 16u;
+            s_un5TagLo[s_un5TagCount] = tagLo;
+            s_un5TagHi[s_un5TagCount] = tagHi;
+            ++s_un5TagCount;
+        }
         {
             // [UN5 diag] tag PACKED cujos 2 primeiros registradores sao PRIM (lista zerada?)
             static uint32_t s_un5ZeroRegs = 0;
@@ -809,6 +883,7 @@ void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
                     }
                     uint64_t lo = loadLE64(data + offset);
                     uint64_t hi = loadLE64(data + offset + 8);
+                    s_un5CurOff = offset;
                     offset += 16;
                     writeRegisterPacked(regs[r], lo, hi);
                 }
@@ -826,6 +901,7 @@ void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
                             GsTrace::packetTruncated(offset, sizeBytes, "REGLIST");
                         return;
                     }
+                    s_un5CurOff = offset;
                     writeRegisterUnlocked(regs[r], loadLE64(data + offset));
                     offset += 8;
                 }
@@ -1475,6 +1551,7 @@ void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
     case GS_REG_FRAME_2:
     {
         int ci = (regAddr == GS_REG_FRAME_2) ? 1 : 0;
+        un5CheckFrameReg(regAddr, value);
         m_ctx[ci].frame.fbp = static_cast<uint32_t>(value & 0x1FF);
         m_ctx[ci].frame.fbw = static_cast<uint32_t>((value >> 16) & 0x3F);
         m_ctx[ci].frame.psm = static_cast<uint8_t>((value >> 24) & 0x3F);

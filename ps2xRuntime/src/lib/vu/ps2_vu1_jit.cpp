@@ -283,6 +283,11 @@ void VU1Interpreter::jitSlowPair(uint32_t upper, uint32_t lower, uint32_t pc, ui
     m_state.vi[0] = 0;
 }
 
+// [UN5 diag] ultimo programa da VU1 posto para rodar (hash da imagem, PC de inicio): os pacotes do XGKICK
+// estranhos no frontend da GS dizem de onde vieram (gs_frontend.cpp).
+uint64_t g_un5Vu1LastHash = 0;
+uint32_t g_un5Vu1LastPc = 0;
+
 int VU1Interpreter::jitTryRun(const uint8_t *vuCode, uint32_t codeSize, uint8_t *vuData, uint32_t dataSize,
                               PS2Memory *memory, uint64_t budgetEnd)
 {
@@ -302,6 +307,11 @@ int VU1Interpreter::jitTryRun(const uint8_t *vuCode, uint32_t codeSize, uint8_t 
         m_jitCode = vuCode;
         m_jitGeneration = generation;
         m_jitHashValid = tracked;
+    }
+    if (!vu0)
+    {
+        g_un5Vu1LastHash = m_jitHash;
+        g_un5Vu1LastPc = m_state.pc;
     }
     if (!m_jitFn)
     {

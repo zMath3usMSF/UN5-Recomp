@@ -81,6 +81,41 @@ namespace
 
         return 0u;
     }
+
+    // [UN5 diag] offset da tag PACKED/REGLIST cujos dados passam do fim do DIRECT (o resto chega no proximo
+    // DIRECT e hoje seria lido como tags novas), ou -1.
+    int64_t un5Path2TagOverflow(const uint8_t *data, uint32_t sizeBytes, uint64_t &tagOut)
+    {
+        uint32_t offset = 0u;
+        while (offset + 16u <= sizeBytes)
+        {
+            uint64_t tagLo = 0u;
+            std::memcpy(&tagLo, data + offset, sizeof(tagLo));
+            const uint32_t tagOff = offset;
+            offset += 16u;
+            const uint32_t nloop = static_cast<uint32_t>(tagLo & 0x7FFFu);
+            const uint8_t flg = static_cast<uint8_t>((tagLo >> 58) & 0x3u);
+            uint32_t nreg = static_cast<uint32_t>((tagLo >> 60) & 0xFu);
+            if (nreg == 0u)
+                nreg = 16u;
+            uint64_t payloadBytes = 0u;
+            if (flg == 0u)
+                payloadBytes = static_cast<uint64_t>(nloop) * nreg * 16ull;
+            else if (flg == 1u)
+                payloadBytes = ((static_cast<uint64_t>(nloop) * nreg * 8ull) + 15ull) & ~15ull;
+            else if (flg == kGifFmtImage)
+                payloadBytes = static_cast<uint64_t>(nloop) * 16ull;
+            else
+                return -1;
+            if (payloadBytes > static_cast<uint64_t>(sizeBytes - offset))
+            {
+                tagOut = tagLo;
+                return flg == kGifFmtImage ? -1 : static_cast<int64_t>(tagOff);
+            }
+            offset += static_cast<uint32_t>(payloadBytes);
+        }
+        return -1;
+    }
 }
 
 void PS2Memory::processVIF0Data(uint32_t srcPhys, uint32_t sizeBytes)
@@ -348,6 +383,19 @@ namespace
     }
 }
 
+// [UN5 diag] imprime os ultimos DIRECT do VIF1 (sentinela de FRAME estranho em gs_frontend.cpp).
+void un5DumpVif1DirectRing()
+{
+    for (uint32_t k = 0; k < 8u; ++k)
+    {
+        const Un5DirectEvent &r = s_un5Ring[(s_un5RingPos + k) & 7u];
+        std::fprintf(stderr, "[UN5 vif1]   %s cmd=0x%08x qw=%u pendenteDepois=%u primeiro=%016llx_%016llx ultimo=%016llx_%016llx\n",
+                     r.kind ? "IMG-PEND" : "DIRECT  ", r.cmd, r.qw, r.pendingAfter,
+                     static_cast<unsigned long long>(r.q0hi), static_cast<unsigned long long>(r.q0lo),
+                     static_cast<unsigned long long>(r.qLastHi), static_cast<unsigned long long>(r.qLastLo));
+    }
+}
+
 // [UN5 fix] Envia dados de um DIRECT/DIRECTHL ao GIF (PATH2) mantendo o estado do GIF entre comandos.
 // No PS2, se um GIF tag IMAGE pede N qwords e o DIRECT acaba antes, os pixels chegam no(s)
 // PROXIMO(S) DIRECT/DIRECTHL (o VIF continua lendo codigos VIF normalmente). O runtime antes
@@ -391,6 +439,19 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
                 continue;
             }
 
+            {
+                uint64_t ovTag = 0u;
+                const int64_t ovOff = un5Path2TagOverflow(p, qw * 16u, ovTag);
+                static uint32_t s_ovLogs = 0u;
+                if (ovOff >= 0 && s_ovLogs < 16u)
+                {
+                    ++s_ovLogs;
+                    std::fprintf(stderr, "[UN5 vif1] DIRECT%s cmd=0x%08x qw=%u termina dentro da tag %s em 0x%llx (tag=%016llx nloop=%llu nreg=%llu)\n",
+                                 directHl ? "HL" : "", cmd, qw, ((ovTag >> 58) & 3u) == 0u ? "PACKED" : "REGLIST",
+                                 static_cast<unsigned long long>(ovOff), static_cast<unsigned long long>(ovTag),
+                                 static_cast<unsigned long long>(ovTag & 0x7FFFu), static_cast<unsigned long long>((ovTag >> 60) & 0xFu));
+                }
+            }
             submitGifPacket(GifPathId::Path2, p, qw * 16u, true, directHl);
             const uint32_t pendingImageQw = pendingGifImageQwc(p, qw * 16u);
             un5RecordDirect(0u, cmd, p, qw, pendingImageQw);
