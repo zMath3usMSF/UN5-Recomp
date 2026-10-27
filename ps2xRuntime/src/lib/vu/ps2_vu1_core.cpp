@@ -19,6 +19,7 @@
 #include <atomic>
 #include <intrin.h>
 #include <mutex>
+#include <unordered_map>
 
 namespace
 {
@@ -1739,12 +1740,12 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
     // PS2X_VU1DUMP=1: 1a, 50a e 500a execucao de cada (imagem do microcodigo, PC), ate 400 chaves, com os registradores
     // de entrada no fim do arquivo (un5_vu1_pc<pc>_h<hash>_n<execucao>.bin), para comparar interpretador e JIT.
     static const bool s_wideDump = [] { const char *e = std::getenv("PS2X_VU1DUMP"); return e && e[0] == '1'; }();
-    VU1State un5StateBefore = m_state;
+    // estado de entrada: so copiado quando a execucao vai para o disco (antes era a cada execucao da VU1)
+    static thread_local VU1State un5StateBefore{};
     uint64_t un5Generation = 0;
     uint32_t un5DumpIndex = 0;
     if (m_unit == Unit::VU1 && vuData && s_wideDump)
     {
-        static std::vector<std::pair<uint64_t, uint32_t>> s_seen;
         // chave: hash da imagem (o mesmo do JIT), recalculado so quando o microcodigo muda
         static uint64_t s_lastGen = ~0ull, s_lastHash = 0;
         const uint64_t gen = memory ? memory->getVU1CodeGeneration() : 0u;
@@ -1762,24 +1763,23 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
             s_lastGen = gen;
         }
         un5Generation = s_lastHash;
-        const auto key = std::make_pair(un5Generation, un5StartPc);
-        // 1a, 50a e 500a execucao de cada (programa, PC)
-        static std::vector<uint32_t> s_counts;
-        auto it = std::find(s_seen.begin(), s_seen.end(), key);
-        if (it == s_seen.end() && s_seen.size() < 400u)
+        // 1a, 50a e 500a execucao de cada (programa, PC). Tabela de hash: a busca linear em 400 chaves a cada execucao
+        // (dezenas de milhares por segundo) pesava no EE e mudava o ritmo do jogo (os dialogos do modo historia
+        // ficavam presos com o dump ligado).
+        static std::unordered_map<uint64_t, uint32_t> s_counts;
+        const uint64_t key = un5Generation ^ (static_cast<uint64_t>(un5StartPc) << 48);
+        auto it = s_counts.find(key);
+        if (it == s_counts.end() && s_counts.size() < 400u)
+            it = s_counts.emplace(key, 0u).first;
+        if (it != s_counts.end())
         {
-            s_seen.push_back(key);
-            s_counts.push_back(0u);
-            it = s_seen.end() - 1;
-        }
-        if (it != s_seen.end())
-        {
-            const uint32_t n = ++s_counts[static_cast<size_t>(it - s_seen.begin())];
+            const uint32_t n = ++it->second;
             if (n == 1u || n == 50u || n == 500u)
             {
                 un5Dump = true;
                 un5DumpIndex = n;
                 un5DataBefore.assign(vuData, vuData + dataSize);
+                un5StateBefore = m_state;
             }
         }
     }

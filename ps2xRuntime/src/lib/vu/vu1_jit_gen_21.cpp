@@ -29082,6 +29082,7 @@ cdispatch:
     case 0x7E8: goto L_07E8;
     case 0x8C8: goto L_08C8;
     case 0x908: goto L_0908;
+    case 0x930: goto L_0930;
     case 0x960: goto L_0960;
     case 0x980: goto L_0980;
     case 0xAE0: goto L_0AE0;
@@ -45443,6 +45444,7 @@ int vu1p_72d4ec46f1ee3a9d(VU1JitCtx &J, uint32_t pc)
         case 0x7E8:
         case 0x8C8:
         case 0x908:
+        case 0x930:
         case 0x960:
         case 0x980:
         case 0xAE0:
@@ -57609,6 +57611,7 @@ cdispatch:
     case 0x3148: goto L_3148;
     case 0x3290: goto L_3290;
     case 0x3518: goto L_3518;
+    case 0x3540: goto L_3540;
     case 0x3598: goto L_3598;
     case 0x35C0: goto L_35C0;
     case 0x3608: goto L_3608;
@@ -61933,6 +61936,7 @@ int vu1p_89bb840153180d1d(VU1JitCtx &J, uint32_t pc)
         case 0x3148:
         case 0x3290:
         case 0x3518:
+        case 0x3540:
         case 0x3598:
         case 0x35C0:
         case 0x3608:
