@@ -20,7 +20,7 @@ extern "C" __declspec(dllimport) void *__stdcall GetCurrentThread();
 extern "C" __declspec(dllimport) long __stdcall SetThreadDescription(void *thread, const wchar_t *description);
 #endif
 
-// [VIF1 assincrono] PS2_VIF1_ASYNC=1: a cadeia de DMA do VIF1 (UNPACK, microprogramas da VU1, XGKICK e o GIF que
+// [VIF1 assincrono] (padrao; PS2_VIF1_ASYNC=0 desliga): a cadeia de DMA do VIF1 (UNPACK, microprogramas da VU1, XGKICK e o GIF que
 // eles geram) roda numa thread propria enquanto o EE segue com o jogo. Na luta do UN5 o jogo manda UMA cadeia por
 // quadro (~6700 tags) e processa-la levava ~30 ms dentro do kick, com o EE parado.
 // - A cadeia ja e copiada no kick (o walker monta o chainData), entao o EE pode mexer na RAM depois.
@@ -99,9 +99,10 @@ bool ps2Vif1AsyncEnabled()
     static const bool s_on = []
     {
         const char *e = std::getenv("PS2_VIF1_ASYNC");
-        const bool on = e && e[0] == '1' && !GsTrace::on();
+        // ligado por padrao desde 2026-10-26: sem o catch-up do vsync, o tempo do kick (VU1 + GIF) esticava o quadro
+        const bool on = !(e && e[0] == '0') && !GsTrace::on();
         std::fprintf(stderr, "[VIF1 async] %s\n", on ? "ligado: cadeia do VIF1 (VU1 + GIF) numa thread propria"
-                                                    : "desligado (PS2_VIF1_ASYNC=1 liga; o trace da GS desliga)");
+                                                    : "desligado (PS2_VIF1_ASYNC=0 ou trace da GS)");
         return on;
     }();
     return s_on;
