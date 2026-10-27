@@ -84,7 +84,7 @@ namespace
 
     // [UN5 diag] offset da tag PACKED/REGLIST cujos dados passam do fim do DIRECT (o resto chega no proximo
     // DIRECT e hoje seria lido como tags novas), ou -1.
-    int64_t un5Path2TagOverflow(const uint8_t *data, uint32_t sizeBytes, uint64_t &tagOut)
+    int64_t un5Path2TagOverflow(const uint8_t *data, uint32_t sizeBytes, uint64_t &tagOut, uint64_t &unitBytesOut)
     {
         uint32_t offset = 0u;
         while (offset + 16u <= sizeBytes)
@@ -110,6 +110,7 @@ namespace
             if (payloadBytes > static_cast<uint64_t>(sizeBytes - offset))
             {
                 tagOut = tagLo;
+                unitBytesOut = 16ull + payloadBytes;
                 return flg == kGifFmtImage ? -1 : static_cast<int64_t>(tagOff);
             }
             offset += static_cast<uint32_t>(payloadBytes);
@@ -390,7 +391,7 @@ void un5DumpVif1DirectRing()
     {
         const Un5DirectEvent &r = s_un5Ring[(s_un5RingPos + k) & 7u];
         std::fprintf(stderr, "[UN5 vif1]   %s cmd=0x%08x qw=%u pendenteDepois=%u primeiro=%016llx_%016llx ultimo=%016llx_%016llx\n",
-                     r.kind ? "IMG-PEND" : "DIRECT  ", r.cmd, r.qw, r.pendingAfter,
+                     r.kind == 2u ? "CARRY   " : (r.kind ? "IMG-PEND" : "DIRECT  "), r.cmd, r.qw, r.pendingAfter,
                      static_cast<unsigned long long>(r.q0hi), static_cast<unsigned long long>(r.q0lo),
                      static_cast<unsigned long long>(r.qLastHi), static_cast<unsigned long long>(r.qLastLo));
     }
@@ -409,6 +410,13 @@ static uint32_t s_vif1MpgDest = 0u;
 static std::vector<uint8_t> s_vif1PendingUnpack;
 static uint32_t s_vif1PendingUnpackNeed = 0u;
 static bool s_un5DirectRemainHl = false;
+// Tag PACKED/REGLIST do PATH2 cujos dados passam do fim do DIRECT/DIRECTHL: no PS2 o GIF continua a tag com os qwords
+// do proximo DIRECT. Guarda tag + dados ate completar e manda a unidade inteira (UN5: rastro do shuriken, lista de
+// 36..72 vertices dividida em DIRECTHL de 33 qw + o resto; lido como tags novas, virava FRAME/XYZ de lixo).
+static std::vector<uint8_t> s_path2Carry;
+static uint64_t s_path2CarryNeed = 0u; // bytes que ainda faltam
+static bool s_path2CarryHl = false;
+constexpr uint64_t kPath2CarryMax = 4u * 1024u * 1024u; // tag maior que isso e lixo: nao segura
 
 void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
 {
@@ -417,6 +425,20 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
 
     auto sendPath2Data = [&](const uint8_t *p, uint32_t qw, bool directHl, uint32_t cmd)
     {
+        if (s_path2CarryNeed != 0u)
+        {
+            const uint32_t take = static_cast<uint32_t>(std::min<uint64_t>(s_path2CarryNeed, static_cast<uint64_t>(qw) * 16u));
+            s_path2Carry.insert(s_path2Carry.end(), p, p + take);
+            s_path2CarryNeed -= take;
+            p += take;
+            qw -= take / 16u;
+            if (s_path2CarryNeed != 0u)
+                return;
+            std::vector<uint8_t> unit;
+            unit.swap(s_path2Carry);
+            un5RecordDirect(2u, cmd, unit.data(), static_cast<uint32_t>(unit.size() / 16u), 0u);
+            submitGifPacket(GifPathId::Path2, unit.data(), static_cast<uint32_t>(unit.size()), true, s_path2CarryHl);
+        }
         while (qw != 0u)
         {
             if (m_vif1PendingPath2ImageQwc != 0u)
@@ -440,16 +462,26 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
             }
 
             {
-                uint64_t ovTag = 0u;
-                const int64_t ovOff = un5Path2TagOverflow(p, qw * 16u, ovTag);
-                static uint32_t s_ovLogs = 0u;
-                if (ovOff >= 0 && s_ovLogs < 16u)
+                uint64_t ovTag = 0u, ovUnit = 0u;
+                const int64_t ovOff = un5Path2TagOverflow(p, qw * 16u, ovTag, ovUnit);
+                if (ovOff >= 0 && ovUnit <= kPath2CarryMax)
                 {
-                    ++s_ovLogs;
-                    std::fprintf(stderr, "[UN5 vif1] DIRECT%s cmd=0x%08x qw=%u termina dentro da tag %s em 0x%llx (tag=%016llx nloop=%llu nreg=%llu)\n",
-                                 directHl ? "HL" : "", cmd, qw, ((ovTag >> 58) & 3u) == 0u ? "PACKED" : "REGLIST",
-                                 static_cast<unsigned long long>(ovOff), static_cast<unsigned long long>(ovTag),
-                                 static_cast<unsigned long long>(ovTag & 0x7FFFu), static_cast<unsigned long long>((ovTag >> 60) & 0xFu));
+                    // manda as tags completas e segura a ultima ate o proximo DIRECT completar os dados
+                    if (ovOff > 0)
+                        submitGifPacket(GifPathId::Path2, p, static_cast<uint32_t>(ovOff), true, directHl);
+                    s_path2Carry.assign(p + ovOff, p + qw * 16u);
+                    s_path2CarryNeed = ovUnit - (static_cast<uint64_t>(qw) * 16u - static_cast<uint64_t>(ovOff));
+                    s_path2CarryHl = directHl;
+                    un5RecordDirect(0u, cmd, p, qw, 0u);
+                    static uint32_t s_carryLogs = 0u;
+                    if (s_carryLogs < 4u)
+                    {
+                        ++s_carryLogs;
+                        std::fprintf(stderr, "[UN5 vif1] DIRECT%s qw=%u: tag %s em 0x%llx continua no proximo DIRECT (faltam %llu bytes)\n",
+                                     directHl ? "HL" : "", qw, ((ovTag >> 58) & 3u) == 0u ? "PACKED" : "REGLIST",
+                                     static_cast<unsigned long long>(ovOff), static_cast<unsigned long long>(s_path2CarryNeed));
+                    }
+                    break;
                 }
             }
             submitGifPacket(GifPathId::Path2, p, qw * 16u, true, directHl);
