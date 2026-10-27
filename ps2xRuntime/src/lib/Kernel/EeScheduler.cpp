@@ -18,6 +18,15 @@
 // PS2_PACELOG ([ritmo tela]).
 std::atomic<uint64_t> g_ps2EeIdleNs{0};
 
+// [diag] watchpoint de hardware da RAM do EE (ee_watchpoint.cpp, PS2_WATCH_ADDR).
+extern R5900Context *volatile g_ps2WatchCtx;
+void ps2WatchInstall(uint8_t *rdram);
+// ps2_runtime.cpp: checkpoint disparou e o codigo gerado esta voltando ate aqui; limpo antes de cada despacho.
+void ps2GuestUnwindClear();
+// [diag] anel de transferencias de controle (ps2_runtime.cpp, PS2_FLOW_RING=1).
+extern const bool g_ps2FlowRingOn;
+void ps2FlowRecord(char kind, uint32_t target, uint32_t source, const R5900Context *ctx);
+
 namespace
 {
     struct EeIdleTimer
@@ -258,6 +267,7 @@ void EeScheduler::run()
 {
     assertExecutor();
     m_running.store(true, std::memory_order_release);
+    ps2WatchInstall(m_rdram);
 
     while (!m_stopRequested.load(std::memory_order_acquire))
     {
@@ -398,6 +408,10 @@ void EeScheduler::run()
         {
             m_insideInterrupt = !running->invocations.empty() && running->invocations.back().kind == GuestInvocationKind::Interrupt;
             m_guestExecuting.store(true, std::memory_order_release);
+            g_ps2WatchCtx = &context;
+            ps2GuestUnwindClear();
+            if (g_ps2FlowRingOn)
+                ps2FlowRecord('S', context.pc, static_cast<uint32_t>(running->id), &context);
             function(m_rdram, &context, &m_runtime);
             m_guestExecuting.store(false, std::memory_order_release);
             m_insideInterrupt = false;

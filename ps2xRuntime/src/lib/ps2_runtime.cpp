@@ -1620,6 +1620,55 @@ void PS2Runtime::resetMissingFunctionReportOnce()
     m_missingFunctionReported.store(false, std::memory_order_release);
 }
 
+// Um checkpoint disparou e o codigo gerado esta voltando ate o escalonador (cada moldura retorna). O escalonador
+// limpa antes de despachar a proxima funcao (ps2GuestUnwindClear).
+bool g_ps2GuestUnwinding = false;
+void ps2GuestUnwindClear()
+{
+    g_ps2GuestUnwinding = false;
+}
+
+// [diag] PS2_FLOW_RING=1: anel com as ultimas transferencias de controle do EE (chamadas pelo dispatchGuestBranch,
+// a volta delas e cada funcao que o escalonador poe para rodar), com sp/ra. Sai no primeiro missing-target.
+extern const bool g_ps2FlowRingOn = []
+{
+    const char *e = std::getenv("PS2_FLOW_RING");
+    return e && e[0] == '1';
+}();
+namespace
+{
+    struct FlowEvent
+    {
+        char kind; // C chamada, J salto, V volta da chamada, P preempcao no checkpoint, S escalonador
+        uint32_t target, source, sp, ra;
+        const void *ctx;
+    };
+    FlowEvent g_flowRing[256] = {};
+    uint32_t g_flowPos = 0;
+}
+void ps2FlowRecord(char kind, uint32_t target, uint32_t source, const R5900Context *ctx)
+{
+    FlowEvent &e = g_flowRing[g_flowPos++ & 255u];
+    e.kind = kind;
+    e.target = target;
+    e.source = source;
+    e.sp = getRegU32(ctx, 29);
+    e.ra = getRegU32(ctx, 31);
+    e.ctx = ctx;
+}
+static void ps2FlowDump(const R5900Context *badCtx)
+{
+    std::fprintf(stderr, "[flow] ultimas transferencias (mais antiga primeiro; * = contexto do erro):\n");
+    for (uint32_t k = 0; k < 256u; ++k)
+    {
+        const FlowEvent &e = g_flowRing[(g_flowPos + k) & 255u];
+        if (!e.kind)
+            continue;
+        std::fprintf(stderr, "[flow] %c%c alvo=%08x origem=%08x sp=%08x ra=%08x\n", e.ctx == badCtx ? '*' : ' ', e.kind, e.target, e.source,
+                     e.sp, e.ra);
+    }
+}
+
 void PS2Runtime::reportMissingFunction(uint8_t *rdram,
                                        R5900Context *ctx,
                                        uint32_t targetPc,
@@ -1631,6 +1680,8 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
     const bool firstReport = !m_missingFunctionReported.exchange(true, std::memory_order_acq_rel);
     if (firstReport)
         g_ps2AutoEeDump.store(true); // threads e pilhas no ee_dump_<n>.txt
+    if (firstReport && g_ps2FlowRingOn)
+        ps2FlowDump(ctx);
 
     const uint32_t pc = ctx->pc;
     const uint32_t ra = static_cast<uint32_t>(_mm_extract_epi32(ctx->r[31], 0));
@@ -1790,12 +1841,17 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
 {
     ctx->pc = targetPc;
     const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
+    if (g_ps2FlowRingOn)
+        ps2FlowRecord(isCall ? 'C' : 'J', targetPc, sourcePc, ctx);
 
     // Every inter-function transfer is also a deterministic EE safe point.
     // Backward edges inside generated functions use eeCheckpointDue(), while
     // this charge bounds straight-line call chains that have no local loop.
     if (m_eeScheduler && m_eeScheduler->checkpointDue(EeScheduler::kGuestDispatchCycles))
     {
+        if (g_ps2FlowRingOn)
+            ps2FlowRecord('P', targetPc, sourcePc, ctx);
+        g_ps2GuestUnwinding = true;
         return false;
     }
 
@@ -1835,12 +1891,24 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
     RecompiledFunction targetFn = lookupFunction(targetPc);
     const uint32_t entryPc = ctx->pc;
     targetFn(rdram, ctx, this);
+    if (g_ps2FlowRingOn)
+        ps2FlowRecord('V', ctx->pc, targetPc, ctx);
 
     if (isStopRequested() || ctx->pc == 0u)
     {
         return false;
     }
 
+    // Preempcao mais para dentro (checkpoint no JAL ou num laco): todas as molduras voltam ao escalonador, que
+    // retoma em ctx->pc. Sem isso, com uma chamada recursiva a mesma funcao (__vec_delete -> destrutor ->
+    // __vec_delete), o pc da chamada de dentro era igual a entrada da de fora, a regra abaixo tomava como retorno e
+    // o chamador de fora seguia com o sp da de dentro: o epilogo lia o ra do lugar errado (UN5, "pc no heap").
+    if (g_ps2GuestUnwinding)
+    {
+        return false;
+    }
+
+    // Handler do host que nao mexe no pc: trata como retorno.
     if (ctx->pc == entryPc)
     {
         ctx->pc = fallthroughPc;
@@ -2727,7 +2795,10 @@ void PS2Runtime::postEeEvent(EeEvent event)
 
 bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
 {
-    return m_eeScheduler->checkpointDue(cycles);
+    if (!m_eeScheduler->checkpointDue(cycles))
+        return false;
+    g_ps2GuestUnwinding = true; // o codigo gerado volta ate o escalonador
+    return true;
 }
 
 [[noreturn]] void PS2Runtime::eeWaitVSyncTicks(uint32_t ticks, uint32_t resumePc)
