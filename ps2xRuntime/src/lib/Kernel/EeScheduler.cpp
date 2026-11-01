@@ -31,6 +31,7 @@ void ps2FlowRecord(char kind, uint32_t target, uint32_t source, const R5900Conte
 extern "C" __declspec(dllimport) int __stdcall IsDebuggerPresent(void);
 #endif
 void ps2Un5UjNote(uint64_t tick, int32_t rel, int32_t vs, int32_t abs, int32_t run); // gs_threaded_backend.cpp
+extern std::atomic<bool> g_vu1JitAbOff;                                                // ps2_vu1_jit.cpp
 namespace GsTrace
 {
     void armCapture(); // gs_trace.cpp
@@ -41,6 +42,8 @@ namespace GsTrace
 //   *(*(*(0x617D00) + 4) + 4). Anota o quadro (contador e vsyncs desde o inicio do UJ) para a thread do GS gravar as
 //   imagens (gs_threaded_backend.cpp) e avisa no stderr quando o UJ comeca e termina.
 //   PS2_UN5_UJ_TRACE=N (ou vN): com PS2_GS_TRACE=1, captura da GS no quadro N do contador (ou no vsync N) do UJ.
+//   PS2_UN5_UJ_AB=jit: os UJs pares rodam o VU1 no interpretador (a cena e a mesma: as imagens de uj1 e uj2 comparam
+//   JIT x interpretador quadro a quadro).
 namespace
 {
     bool un5UjOn()
@@ -88,12 +91,16 @@ namespace
             u.run = run;
             u.startCounter = counter;
             u.startTick = tick;
-            std::fprintf(stderr, "[UN5 UJ] %d comecou: vsync=%llu contador=%d gerenciador=0x%x\n", run, static_cast<unsigned long long>(tick),
-                         counter, mgr);
+            static const char *s_ab = std::getenv("PS2_UN5_UJ_AB");
+            const bool abJit = s_ab && std::strstr(s_ab, "jit") && (run % 2) == 0;
+            g_vu1JitAbOff.store(abJit, std::memory_order_relaxed);
+            std::fprintf(stderr, "[UN5 UJ] %d comecou: vsync=%llu contador=%d gerenciador=0x%x%s\n", run, static_cast<unsigned long long>(tick),
+                         counter, mgr, abJit ? " (VU1 no interpretador)" : "");
         }
         else if (!uj && u.active)
         {
             u.active = false;
+            g_vu1JitAbOff.store(false, std::memory_order_relaxed);
             std::fprintf(stderr, "[UN5 UJ] %d terminou: contador +%d, %llu vsyncs\n", u.run, u.lastRel,
                          static_cast<unsigned long long>(tick - u.startTick));
         }

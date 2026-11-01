@@ -128,7 +128,17 @@ namespace
         CreateDirectoryA("un5_uj", nullptr);
         char name[128];
         std::snprintf(name, sizeof(name), "un5_uj/uj%d_c%04d_v%04d.bmp", n.run, n.rel, n.vs);
-        const uint32_t w = f.width / 2u, h2 = f.height / 2u, rowBytes = (w * 3u + 3u) & ~3u;
+        // PS2_UN5_UJ_FULL=a-b: os quadros a..b do UJ no tamanho inteiro (o resto pela metade)
+        static int32_t s_fullA = -1, s_fullB = -1;
+        static const bool s_fullParsed = []
+        {
+            if (const char *e = std::getenv("PS2_UN5_UJ_FULL"))
+                std::sscanf(e, "%d-%d", &s_fullA, &s_fullB);
+            return true;
+        }();
+        (void)s_fullParsed;
+        const uint32_t sc = (n.rel >= s_fullA && n.rel <= s_fullB) ? 1u : 2u;
+        const uint32_t w = f.width / sc, h2 = f.height / sc, rowBytes = (w * 3u + 3u) & ~3u;
         std::vector<uint8_t> bmp(54u + static_cast<size_t>(rowBytes) * h2, 0u);
         auto put32 = [&](size_t at, uint32_t v) { std::memcpy(bmp.data() + at, &v, 4u); };
         bmp[0] = 'B';
@@ -147,11 +157,11 @@ namespace
             stride = f.pixels.size() / (4u * 512u);
         for (uint32_t y = 0; y < h2; ++y)
         {
-            const uint8_t *src = f.pixels.data() + static_cast<size_t>(y * 2u) * stride * 4u;
+            const uint8_t *src = f.pixels.data() + static_cast<size_t>(y * sc) * stride * 4u;
             uint8_t *dst = bmp.data() + 54u + static_cast<size_t>(h2 - 1u - y) * rowBytes;
             for (uint32_t x = 0; x < w; ++x)
             {
-                const uint8_t *px = src + static_cast<size_t>(x * 2u) * 4u;
+                const uint8_t *px = src + static_cast<size_t>(x * sc) * 4u;
                 dst[x * 3u + 0u] = px[2];
                 dst[x * 3u + 1u] = px[1];
                 dst[x * 3u + 2u] = px[0];

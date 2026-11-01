@@ -90,6 +90,9 @@ namespace
 
 // PS2X_VU0CHECK: o executeVU0Microprogram roda o interpretador para comparar com o JIT.
 thread_local bool g_vuJitForceOff = false;
+// [diag] VU1 todo no interpretador enquanto ligado, de qualquer thread (PS2_UN5_UJ_AB=jit no EeScheduler.cpp: os UJs
+// pares do UN5 rodam sem o JIT para comparar as imagens com os impares).
+std::atomic<bool> g_vu1JitAbOff{false};
 
 namespace
 {
@@ -293,7 +296,8 @@ int VU1Interpreter::jitTryRun(const uint8_t *vuCode, uint32_t codeSize, uint8_t 
 {
     // VU1: 16 KB de microcodigo; VU0 (VCALLMS): 4 KB, programas na tabela kVu0JitPrograms.
     const bool vu0 = m_unit == Unit::VU0;
-    if (!vu1JitEnabled() || g_vuJitForceOff || !vuCode || codeSize != (vu0 ? 0x1000u : 0x4000u) || !vuData ||
+    if (!vu1JitEnabled() || g_vuJitForceOff || (!vu0 && g_vu1JitAbOff.load(std::memory_order_relaxed)) || !vuCode ||
+        codeSize != (vu0 ? 0x1000u : 0x4000u) || !vuData ||
         dataSize < 16u || (dataSize & (dataSize - 1u)) != 0u || m_state.branchPending || m_state.ebit ||
         m_state.haltAfterDelaySlot || m_xgkick.active || m_cycle >= budgetEnd)
         return -1;
