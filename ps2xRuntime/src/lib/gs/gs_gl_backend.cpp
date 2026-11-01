@@ -868,6 +868,52 @@ struct GSGLBackend::Impl
     bool hasCur = false;
     std::vector<Vertex> verts;
 
+    // O que o flushBatch deixou no OpenGL, para mandar ao driver so o que muda (antes eram ~40 chamadas e um VBO de
+    // 1 MB orfao por lote; com milhares de lotes por quadro a thread do driver ficava ~87% ocupada e o present esperava
+    // por ela). glDirty: codigo fora do flushBatch mexeu em ligacoes/estado (texturas, FBOs, copia entre vistas,
+    // blit): o proximo lote manda tudo. Os uniforms ficam no programa principal, que so o flushBatch altera.
+    struct GlCache
+    {
+        GLuint fbo, tex;
+        GLint sx, sy, sw, sh;
+        GLint blend, depth, colorMask, depthMask;
+        GLenum eq, src, dst, depthFunc;
+    } gc{};
+    bool glDirty = true;
+    GlDrawState uLast{};
+    GLint uAfail = -1;
+    bool uValid = false;
+    size_t vboOffset = 0; // anel: o VBO so fica orfao quando da a volta
+    static constexpr size_t kVboRingBytes = 16u << 20;
+    // [diag] PS2_GL_STATS=1: chamadas ao driver por segundo, a cada 5 s no stderr
+    struct GlStats
+    {
+        uint64_t batches = 0, draws = 0, verts = 0, uniforms = 0, binds = 0, orphans = 0;
+        uint64_t newTex = 0, uploads = 0, uploadBytes = 0, downloads = 0, views = 0, blits = 0;
+    } gst{};
+    static bool statsOn()
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_GL_STATS"); return e && e[0] == '1'; }();
+        return s_on;
+    }
+    void statsTick()
+    {
+        if (!statsOn())
+            return;
+        static auto s_t0 = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        const double secs = std::chrono::duration<double>(now - s_t0).count();
+        if (secs < 5.0)
+            return;
+        std::fprintf(stderr, "[GL stats] por s: lotes %.0f, draws %.0f, vertices %.0fk, uniforms %.0f, ligacoes %.0f, VBO orfao %.0f | "
+                             "texturas novas %.0f, subidas %.0f (%.1f MB), descidas %.0f, copias de vista %.0f, blits %.0f\n",
+                     gst.batches / secs, gst.draws / secs, gst.verts / secs / 1000.0, gst.uniforms / secs, gst.binds / secs, gst.orphans / secs,
+                     gst.newTex / secs, gst.uploads / secs, gst.uploadBytes / secs / 1048576.0, gst.downloads / secs, gst.views / secs,
+                     gst.blits / secs);
+        gst = GlStats{};
+        s_t0 = now;
+    }
+
     explicit Impl(GSCpuBackend &m) : mem(m) {}
 
     // ------------------------------------------------------------ inicializacao
@@ -1006,6 +1052,7 @@ struct GSGLBackend::Impl
         GLuint t = 0;
         glGenTextures(1, &t);
         glBindTexture(GL_TEXTURE_2D, t);
+        gc.tex = ~0u;
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -1035,6 +1082,7 @@ struct GSGLBackend::Impl
         for (auto &kv : fbos)
             glDeleteFramebuffers(1, &kv.second);
         fbos.clear();
+        glDirty = true;
         for (auto &kv : texByContent)
             glDeleteTextures(1, &kv.second.tex);
         texByContent.clear();
@@ -1055,6 +1103,7 @@ struct GSGLBackend::Impl
         GLuint f = 0;
         glGenFramebuffers(1, &f);
         glBindFramebuffer(GL_FRAMEBUFFER, f);
+        glDirty = true;
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
         if (depth)
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
@@ -1223,6 +1272,7 @@ struct GSGLBackend::Impl
         }
         const auto tw0 = std::chrono::steady_clock::now();
         mem.WriteVramRect(t.psm, t.fbp * 32u, std::max<uint32_t>(t.fbw, 1u), 0u, y0, w, h, scratch.data());
+        ++gst.downloads;
         msWrite += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tw0).count();
         ++readbacks;
         bumpPages(written);
@@ -1277,6 +1327,9 @@ struct GSGLBackend::Impl
         const uint32_t rpsm = (precise && !t.depth && t.psm == GS_PSM_Z24) ? GS_PSM_Z32 : t.psm;
         mem.ReadVramRect(rpsm, t.fbp * 32u, std::max<uint32_t>(t.fbw, 1u), x0, y0, w, h, scratch.data());
         glBindTexture(GL_TEXTURE_2D, t.tex);
+        gc.tex = ~0u;
+        ++gst.uploads;
+        gst.uploadBytes += static_cast<uint64_t>(w) * h * 4u;
         if (t.depth)
         {
             const double sc = zScale(t.psm);
@@ -1385,6 +1438,7 @@ struct GSGLBackend::Impl
         else
         {
             glDeleteTextures(1, &tex);
+            glDirty = true; // a textura e os FBOs dela podem estar ligados
             for (auto f = fbos.begin(); f != fbos.end();)
             {
                 if ((f->first >> 32) == tex || (f->first & 0xFFFFFFFFull) == tex)
@@ -1733,6 +1787,8 @@ struct GSGLBackend::Impl
         uploadCpuRects(dst);
         materialize(dst, std::max(dstRows, y1));
         flushBatch();
+        glDirty = true;
+        ++gst.views;
         glUseProgram(viewProgram);
         glBindVertexArray(emptyVao);
         glActiveTexture(GL_TEXTURE0);
@@ -1914,6 +1970,8 @@ struct GSGLBackend::Impl
             {
                 // le e escreve o mesmo alvo: copia antes (o OpenGL nao define o resultado)
                 flushBatch();
+                glDirty = true;
+                ++gst.blits;
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, fboFor(t.tex, 0));
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fboFor(scratchTex, 0));
                 glDisable(GL_SCISSOR_TEST);
@@ -2014,9 +2072,11 @@ struct GSGLBackend::Impl
 
         scratch.resize(static_cast<size_t>(w) * h);
         mem.DecodeTextureRgba(st, w, h, scratch.data());
+        ++gst.newTex;
         GLuint t = 0;
         glGenTextures(1, &t);
         glBindTexture(GL_TEXTURE_2D, t);
+        gc.tex = ~0u;
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -2087,75 +2147,177 @@ struct GSGLBackend::Impl
             return;
         }
         const GlDrawState &s = cur;
-        glBindFramebuffer(GL_FRAMEBUFFER, fboFor(s.colorTex, s.depthTex));
-        glViewport(0, 0, kTargetW, kTargetH);
-        glEnable(GL_SCISSOR_TEST);
-        glScissor(s.sx0, s.sy0, std::max(0, s.sx1 - s.sx0 + 1), std::max(0, s.sy1 - s.sy0 + 1));
-        glUseProgram(program);
-        glBindVertexArray(vao);
-        glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        const size_t bytes = verts.size() * sizeof(Vertex);
-        if (bytes > vboBytes)
+        if (glDirty)
         {
-            vboBytes = std::max<size_t>(bytes, 1u << 20);
-            glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vboBytes), nullptr, GL_STREAM_DRAW);
+            std::memset(&gc, 0xFF, sizeof(gc)); // nada bate: tudo vai de novo
+            glViewport(0, 0, kTargetW, kTargetH);
+            glEnable(GL_SCISSOR_TEST);
+            glUseProgram(program);
+            glBindVertexArray(vao);
+            glBindBuffer(GL_ARRAY_BUFFER, vbo);
+            gst.binds += 5u;
         }
-        else
-            glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vboBytes), nullptr, GL_STREAM_DRAW); // orfao
-        glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), verts.data());
+        const GLuint fbo = fboFor(s.colorTex, s.depthTex);
+        glDirty = false; // (o fboFor de um FBO novo marca)
+        if (gc.fbo != fbo)
+        {
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            gc.fbo = fbo;
+            ++gst.binds;
+        }
+        const GLint sw = std::max(0, s.sx1 - s.sx0 + 1), sh = std::max(0, s.sy1 - s.sy0 + 1);
+        if (gc.sx != s.sx0 || gc.sy != s.sy0 || gc.sw != sw || gc.sh != sh)
+        {
+            glScissor(s.sx0, s.sy0, sw, sh);
+            gc.sx = s.sx0;
+            gc.sy = s.sy0;
+            gc.sw = sw;
+            gc.sh = sh;
+            ++gst.binds;
+        }
+        const size_t bytes = verts.size() * sizeof(Vertex);
+        if (bytes > vboBytes || vboOffset + bytes > vboBytes)
+        {
+            vboBytes = std::max(std::max(vboBytes, bytes), kVboRingBytes);
+            glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vboBytes), nullptr, GL_STREAM_DRAW); // orfao: o anel deu a volta
+            vboOffset = 0;
+            ++gst.orphans;
+        }
+        glBufferSubData(GL_ARRAY_BUFFER, static_cast<GLintptr>(vboOffset), static_cast<GLsizeiptr>(bytes), verts.data());
+        const GLint first = static_cast<GLint>(vboOffset / sizeof(Vertex));
+        vboOffset += bytes;
 
-        glBindTexture(GL_TEXTURE_2D, s.tme ? s.tex : 0u);
-        glUniform1i(u.tme, s.tme);
-        glUniform1i(u.iip, s.iip);
-        glUniform1i(u.coordMode, s.coordMode);
-        glUniform1i(u.linear, s.linear);
-        glUniform1i(u.tfx, s.tfx);
-        glUniform1i(u.tcc, s.tcc);
-        glUniform2i(u.texSize, s.texW, s.texH);
-        glUniform2i(u.texOrigin, s.texOx, s.texOy);
-        glUniform2i(u.wrap, s.wrapU, s.wrapV);
-        glUniform4i(u.region, s.minU, s.maxU, s.minV, s.maxV);
-        glUniform1i(u.texaMode, s.texaMode);
-        glUniform1i(u.texDepth, s.texDepth);
-        glUniform3i(u.texa, s.ta0, s.ta1, s.aem);
-        glUniform1i(u.ate, s.ate);
-        glUniform1i(u.atst, s.atst);
-        glUniform1i(u.aref, s.aref);
-        glUniform1i(u.fge, s.fge);
-        glUniform3f(u.fogCol, static_cast<float>(s.fogR), static_cast<float>(s.fogG), static_cast<float>(s.fogB));
-        glUniform1i(u.fba, s.fba);
-        glUniform1i(u.shaderBlend, s.shaderBlend);
-        glUniform1i(u.blendFix, s.blendFix);
-        glUniform1f(u.fix, static_cast<float>(s.fix));
-        glUniform1i(u.pabe, s.pabe);
-        glUniform1i(u.fb16, s.fb16);
+        const GLuint tex = s.tme ? s.tex : 0u;
+        if (gc.tex != tex)
+        {
+            glBindTexture(GL_TEXTURE_2D, tex);
+            gc.tex = tex;
+            ++gst.binds;
+        }
+        {
+            const GlDrawState &p = uLast;
+            const bool all = !uValid;
+            uint64_t n = 0;
+#define PS2GL_U1(field)                    \
+    if (all || s.field != p.field)         \
+    {                                      \
+        glUniform1i(u.field, s.field);     \
+        ++n;                               \
+    }
+            PS2GL_U1(tme)
+            PS2GL_U1(iip)
+            PS2GL_U1(coordMode)
+            PS2GL_U1(linear)
+            PS2GL_U1(tfx)
+            PS2GL_U1(tcc)
+            PS2GL_U1(texaMode)
+            PS2GL_U1(texDepth)
+            PS2GL_U1(ate)
+            PS2GL_U1(atst)
+            PS2GL_U1(aref)
+            PS2GL_U1(fge)
+            PS2GL_U1(fba)
+            PS2GL_U1(shaderBlend)
+            PS2GL_U1(blendFix)
+            PS2GL_U1(pabe)
+            PS2GL_U1(fb16)
+#undef PS2GL_U1
+            if (all || s.texW != p.texW || s.texH != p.texH)
+                glUniform2i(u.texSize, s.texW, s.texH), ++n;
+            if (all || s.texOx != p.texOx || s.texOy != p.texOy)
+                glUniform2i(u.texOrigin, s.texOx, s.texOy), ++n;
+            if (all || s.wrapU != p.wrapU || s.wrapV != p.wrapV)
+                glUniform2i(u.wrap, s.wrapU, s.wrapV), ++n;
+            if (all || s.minU != p.minU || s.maxU != p.maxU || s.minV != p.minV || s.maxV != p.maxV)
+                glUniform4i(u.region, s.minU, s.maxU, s.minV, s.maxV), ++n;
+            if (all || s.ta0 != p.ta0 || s.ta1 != p.ta1 || s.aem != p.aem)
+                glUniform3i(u.texa, s.ta0, s.ta1, s.aem), ++n;
+            if (all || s.fogR != p.fogR || s.fogG != p.fogG || s.fogB != p.fogB)
+                glUniform3f(u.fogCol, static_cast<float>(s.fogR), static_cast<float>(s.fogG), static_cast<float>(s.fogB)), ++n;
+            if (all || s.fix != p.fix)
+                glUniform1f(u.fix, static_cast<float>(s.fix)), ++n;
+            uLast = s;
+            uValid = true;
+            gst.uniforms += n;
+        }
 
+        const GLint blend = s.abe ? 1 : 0;
+        if (gc.blend != blend)
+        {
+            if (blend)
+                glEnable(GL_BLEND);
+            else
+                glDisable(GL_BLEND);
+            gc.blend = blend;
+            ++gst.binds;
+        }
         if (s.abe)
         {
-            glEnable(GL_BLEND);
-            glBlendEquationSeparate(s.eq, GL_FUNC_ADD);
-            glBlendFuncSeparate(s.src, s.dst, GL_ONE, GL_ZERO);
+            if (gc.eq != s.eq)
+            {
+                glBlendEquationSeparate(s.eq, GL_FUNC_ADD);
+                gc.eq = s.eq;
+                ++gst.binds;
+            }
+            if (gc.src != s.src || gc.dst != s.dst)
+            {
+                glBlendFuncSeparate(s.src, s.dst, GL_ONE, GL_ZERO);
+                gc.src = s.src;
+                gc.dst = s.dst;
+                ++gst.binds;
+            }
         }
-        else
-            glDisable(GL_BLEND);
 
+        const GLint depth = s.zte ? 1 : 0;
+        if (gc.depth != depth)
+        {
+            if (depth)
+                glEnable(GL_DEPTH_TEST);
+            else
+                glDisable(GL_DEPTH_TEST);
+            gc.depth = depth;
+            ++gst.binds;
+        }
         if (s.zte)
         {
-            glEnable(GL_DEPTH_TEST);
             static const GLenum kZ[4] = {GL_NEVER, GL_ALWAYS, GL_GEQUAL, GL_GREATER};
-            glDepthFunc(kZ[s.ztst & 3]);
+            const GLenum zf = kZ[s.ztst & 3];
+            if (gc.depthFunc != zf)
+            {
+                glDepthFunc(zf);
+                gc.depthFunc = zf;
+                ++gst.binds;
+            }
         }
-        else
-            glDisable(GL_DEPTH_TEST);
 
         const GLenum mode = s.topology == 1 ? GL_LINES : GL_TRIANGLES;
         const GLsizei count = static_cast<GLsizei>(verts.size());
+        ++gst.batches;
+        gst.verts += static_cast<uint64_t>(count);
         auto pass = [&](int afailPass, bool r, bool g, bool b, bool a, bool z)
         {
-            glUniform1i(u.afailPass, afailPass);
-            glColorMask(r, g, b, a);
-            glDepthMask(z ? 1 : 0);
-            glDrawArrays(mode, 0, count);
+            if (uAfail != afailPass)
+            {
+                glUniform1i(u.afailPass, afailPass);
+                uAfail = afailPass;
+                ++gst.uniforms;
+            }
+            const GLint cm = (r ? 1 : 0) | (g ? 2 : 0) | (b ? 4 : 0) | (a ? 8 : 0);
+            if (gc.colorMask != cm)
+            {
+                glColorMask(r, g, b, a);
+                gc.colorMask = cm;
+                ++gst.binds;
+            }
+            const GLint dm = z ? 1 : 0;
+            if (gc.depthMask != dm)
+            {
+                glDepthMask(dm);
+                gc.depthMask = dm;
+                ++gst.binds;
+            }
+            glDrawArrays(mode, first, count);
+            ++gst.draws;
         };
         const bool mr = s.maskR != 0, mg = s.maskG != 0, mb = s.maskB != 0, ma = s.maskA != 0;
         const bool zw = s.zte && s.zwrite;
@@ -2642,6 +2804,7 @@ PresentationFrame GSGLBackend::Present(const GSPresentationRequest &request)
     if (!m_impl->ensure())
         return m_memory->Present(request);
     Impl &im = *m_impl;
+    im.statsTick();
     const auto t0 = std::chrono::steady_clock::now();
     const double read0 = im.msRead, write0 = im.msWrite;
     const uint64_t readbacks0 = im.readbacks;

@@ -1665,13 +1665,18 @@ const VU1Interpreter::DecodedInstructionPair &VU1Interpreter::getDecodedInstruct
 
 void VU1Interpreter::reportReservedInstruction(bool upper, uint32_t instruction)
 {
-    RUNTIME_ERROR(
-        "[VU" << (m_unit == Unit::VU1 ? "1" : "0")
-              << " reserved " << (upper ? "upper" : "lower")
-              << "] cycle=" << m_cycle
-              << " pc=0x" << std::hex << m_state.pc
-              << " instruction=0x" << instruction
-              << std::dec << '\n');
+    // Pode repetir todo quadro (na luta do UN5, 12 GIFtags FLG=3 por quadro no XGKICK, ~240/s): escrever no console a
+    // cada vez custava ~3% da thread do VIF1. Saem as 32 primeiras e depois 1 a cada 4096, com o total.
+    static std::atomic<uint64_t> s_reported{0};
+    const uint64_t n = s_reported.fetch_add(1u, std::memory_order_relaxed) + 1u;
+    if (n <= 32u || (n & 4095u) == 0u)
+        RUNTIME_ERROR(
+            "[VU" << (m_unit == Unit::VU1 ? "1" : "0")
+                  << " reserved " << (upper ? "upper" : "lower")
+                  << "] cycle=" << m_cycle
+                  << " pc=0x" << std::hex << m_state.pc
+                  << " instruction=0x" << instruction
+                  << std::dec << " (" << n << " no total)\n");
     m_stopRequested = true;
 }
 
