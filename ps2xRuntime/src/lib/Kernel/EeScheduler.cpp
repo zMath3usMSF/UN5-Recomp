@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cctype>
 #include <cstdlib>
+#include <cstdio>
 #include <string>
 #include <cassert>
 #include <cstring>
@@ -26,6 +27,75 @@ void ps2GuestUnwindClear();
 // [diag] anel de transferencias de controle (ps2_runtime.cpp, PS2_FLOW_RING=1).
 extern const bool g_ps2FlowRingOn;
 void ps2FlowRecord(char kind, uint32_t target, uint32_t source, const R5900Context *ctx);
+#ifdef _WIN32
+extern "C" __declspec(dllimport) int __stdcall IsDebuggerPresent(void);
+#endif
+
+
+// [diag] PS2_EE_TROCAS=1: trocas de thread do EE (cada uma lanca EeDispatcherTransfer e desenrola a pilha do host
+// ate o despachante). A cada 5 s, quantas por origem e o tempo entre o throw e o catch, no stderr e em
+// ee_trocas.txt (pasta de trabalho).
+namespace
+{
+    bool eeTrocasOn()
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_EE_TROCAS"); return e && e[0] == '1'; }();
+        return s_on;
+    }
+    struct EeTrocaStats
+    {
+        uint64_t count[6] = {};
+        uint64_t ns = 0;
+        uint64_t caught = 0;
+        std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    };
+    EeTrocaStats g_eeTrocas;
+    thread_local std::chrono::steady_clock::time_point t_eeThrowAt{};
+    thread_local bool t_eeThrowPending = false;
+    const char *const kEeTrocaNomes[6] = {"startThread", "transferIfRequested", "queueInvocation", "queueInvocation2", "blockCurrent", "exitCurrent"};
+
+    [[noreturn]] void throwEeTransfer(int kind)
+    {
+        if (eeTrocasOn())
+        {
+            ++g_eeTrocas.count[kind];
+            t_eeThrowAt = std::chrono::steady_clock::now();
+            t_eeThrowPending = true;
+        }
+        throw EeDispatcherTransfer{};
+    }
+
+    void noteEeTransferCaught()
+    {
+        if (!eeTrocasOn() || !t_eeThrowPending)
+            return;
+        t_eeThrowPending = false;
+        const auto now = std::chrono::steady_clock::now();
+        g_eeTrocas.ns += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(now - t_eeThrowAt).count());
+        ++g_eeTrocas.caught;
+        const double secs = std::chrono::duration<double>(now - g_eeTrocas.t0).count();
+        if (secs < 5.0)
+            return;
+        char line[512];
+        int n = std::snprintf(line, sizeof(line), "[EE trocas] %.0f/s, desenrolar %.1f ms/s (%.1f us cada) |", g_eeTrocas.caught / secs,
+                              g_eeTrocas.ns / 1e6 / secs, g_eeTrocas.caught ? g_eeTrocas.ns / 1e3 / g_eeTrocas.caught : 0.0);
+        for (int i = 0; i < 6 && n > 0 && n < static_cast<int>(sizeof(line)); ++i)
+            if (g_eeTrocas.count[i])
+                n += std::snprintf(line + n, sizeof(line) - n, " %s=%.0f/s", kEeTrocaNomes[i], g_eeTrocas.count[i] / secs);
+#ifdef _WIN32
+        // com depurador anexado (F5 no VS) cada throw vira um evento de depuracao: centenas de us em vez de poucos us
+        if (IsDebuggerPresent() && n > 0 && n < static_cast<int>(sizeof(line)))
+            n += std::snprintf(line + n, sizeof(line) - n, " [com depurador]");
+#endif
+        std::fprintf(stderr, "%s\n", line);
+        if (std::FILE *f = std::fopen("ee_trocas.txt", "a"))
+        {
+            std::fprintf(f, "%s\n", line);
+            std::fclose(f);
+        }
+        g_eeTrocas = EeTrocaStats{};
+    }
+}
 
 namespace
 {
@@ -320,6 +390,7 @@ void EeScheduler::run()
             }
             catch (const EeDispatcherTransfer &)
             {
+                noteEeTransferCaught();
             }
             if (m_currentThreadId == 0)
             {
@@ -354,6 +425,7 @@ void EeScheduler::run()
                     }
                     catch (const EeDispatcherTransfer &)
                     {
+                        noteEeTransferCaught();
                     }
                 }
                 continue;
@@ -418,6 +490,7 @@ void EeScheduler::run()
         }
         catch (const EeDispatcherTransfer &)
         {
+            noteEeTransferCaught();
             m_guestExecuting.store(false, std::memory_order_release);
             m_insideInterrupt = false;
         }
@@ -669,7 +742,7 @@ int EeScheduler::startThread(int id, uint32_t arg, const R5900Context &caller, b
         m_runtime.guestFree(ownedStack);
     }
     publishSnapshot();
-    throw EeDispatcherTransfer{};
+    throwEeTransfer(5);
 }
 
 int EeScheduler::terminateThread(int id, uint32_t &ownedStack, bool interruptSafe)
@@ -958,7 +1031,7 @@ void EeScheduler::transferIfRequested(bool interruptSafe)
     m_rescheduleRequested = false;
     m_timeSliceExpired = false;
     publishSnapshot();
-    throw EeDispatcherTransfer{};
+    throwEeTransfer(1);
 }
 
 int EeScheduler::createSemaphore(int initCount, int maxCount, uint32_t attr, uint32_t option)
@@ -1261,7 +1334,7 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
     invocation.sequence = ++m_invocationSequence;
     owner->invocations.push_back(std::move(invocation));
     publishSnapshot();
-    throw EeDispatcherTransfer{};
+    throwEeTransfer(2);
 }
 
 [[noreturn]] void EeScheduler::invokeCurrentSequence(std::vector<GuestInvocation> invocations)
@@ -1280,7 +1353,7 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
         owner->invocations.push_back(std::move(*it));
     }
     publishSnapshot();
-    throw EeDispatcherTransfer{};
+    throwEeTransfer(3);
 }
 
 bool EeScheduler::hasInvocation(GuestInvocationKind kind, uint64_t tag) const
@@ -1863,7 +1936,7 @@ void EeScheduler::blockCurrent(EeWaitState wait)
     self->status = self->suspendCount == 0 ? EeThreadStatus::Waiting : EeThreadStatus::WaitingSuspended;
     m_currentThreadId = 0;
     publishSnapshot();
-    throw EeDispatcherTransfer{};
+    throwEeTransfer(4);
 }
 
 void EeScheduler::makeReady(GuestThread &item, int result, bool interruptSafe)
