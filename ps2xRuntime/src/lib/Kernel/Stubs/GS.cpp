@@ -812,43 +812,17 @@ namespace ps2_stubs
 
             if (runtime)
             {
-                uint32_t pktAddr = runtime->guestMalloc(128u, 16u);
-                if (pktAddr != 0u)
-                {
-                    uint8_t *pkt = getMemPtr(rdram, pktAddr);
-                    if (pkt)
-                    {
-                        uint64_t *q = reinterpret_cast<uint64_t *>(pkt);
-                        q[0] = makeGiftagAplusD(7u);
-                        q[1] = 0xEULL;
-                        q[2] = pmode;
-                        q[3] = 0x41ULL;
-                        q[4] = smode2;
-                        q[5] = 0x42ULL;
-                        q[6] = dispfb;
-                        q[7] = 0x59ULL;
-                        q[8] = display;
-                        q[9] = 0x5aULL;
-                        q[10] = dispfb;
-                        q[11] = 0x5bULL;
-                        q[12] = display;
-                        q[13] = 0x5cULL;
-                        q[14] = bgcolor;
-                        q[15] = 0x5fULL;
-                        constexpr uint32_t GIF_CHANNEL = 0x1000A000;
-                        constexpr uint32_t CHCR_STR_MODE0 = 0x101u;
-                        auto &mem = runtime->memory();
-                        mem.writeIORegister(GIF_CHANNEL + 0x10u, pktAddr);
-                        mem.writeIORegister(GIF_CHANNEL + 0x20u, 8u);
-                        mem.writeIORegister(GIF_CHANNEL + 0x00u, CHCR_STR_MODE0);
-                        mem.processPendingTransfers();
-                        runtime->guestFree(pktAddr);
-                    }
-                    else
-                    {
-                        runtime->guestFree(pktAddr);
-                    }
-                }
+                // Registradores privilegiados direto, como o EE faz (0x12000000...). Antes ia um pacote GIF com A+D
+                // para enderecos inventados (0x41/0x42 = PMODE/SMODE2, que na GS sao SCISSOR_2/ALPHA_1; 0x59-0x5f =
+                // DISPFB/DISPLAY/BGCOLOR, que a GS nao tem e o frontend agora ignora: eram lixo do fluxo GIF no UN5).
+                GSRegisters &gs = runtime->memory().gs();
+                gs.pmode = pmode;
+                gs.smode2 = smode2;
+                gs.dispfb1 = dispfb;
+                gs.display1 = display;
+                gs.dispfb2 = dispfb;
+                gs.display2 = display;
+                gs.bgcolor = bgcolor;
             }
         }
 

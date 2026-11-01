@@ -1744,9 +1744,19 @@ void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
     case 0x7F: // escrita de enchimento (A+D para 0x7F), a GS ignora
         break;
     default:
+    {
+        // A+D para um registrador que a GS nao tem: quase sempre lixo no fluxo GIF (dados lidos como A+D). Aviso
+        // limitado mesmo sem o trace, para notar de cara (ex.: XGKICK do JIT lendo o pacote antes de o programa
+        // terminar de grava-lo).
+        static std::atomic<uint64_t> s_unknown{0};
+        const uint64_t n = s_unknown.fetch_add(1u, std::memory_order_relaxed) + 1u;
+        if (n <= 8u || (n & 4095u) == 0u)
+            std::fprintf(stderr, "[GS] A+D da GIF para o registrador inexistente 0x%02x = 0x%016llx (%llu no total)\n",
+                         static_cast<unsigned>(regAddr), static_cast<unsigned long long>(value), static_cast<unsigned long long>(n));
         if (GsTrace::on())
             GsTrace::unknownReg(regAddr, value);
         break;
+    }
     }
 
     recordRegisterDebugEventUnlocked(regAddr, value);
