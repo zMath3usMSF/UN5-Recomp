@@ -63,6 +63,7 @@ namespace
     constexpr GLenum GL_UNSIGNED_BYTE = 0x1401;
     constexpr GLenum GL_FLOAT = 0x1406;
     constexpr GLenum GL_DEPTH_COMPONENT = 0x1902;
+    constexpr GLenum GL_RED = 0x1903;
     constexpr GLenum GL_RGBA = 0x1908;
     constexpr GLenum GL_VENDOR = 0x1F00;
     constexpr GLenum GL_RENDERER = 0x1F01;
@@ -79,6 +80,9 @@ namespace
     constexpr GLenum GL_CLAMP_TO_EDGE = 0x812F;
     constexpr GLenum GL_TEXTURE_MAX_LEVEL = 0x813D;
     constexpr GLenum GL_TEXTURE0 = 0x84C0;
+    constexpr GLenum GL_TEXTURE1 = 0x84C1;
+    constexpr GLenum GL_R8 = 0x8229;
+    constexpr GLenum GL_R32F = 0x822E;
     constexpr GLenum GL_SRC1_ALPHA = 0x8589;
     constexpr GLenum GL_ARRAY_BUFFER = 0x8892;
     constexpr GLenum GL_STREAM_DRAW = 0x88E0;
@@ -500,6 +504,27 @@ void main()
 }
 )";
 
+    // Blocos que uma transferencia reescreveu num alvo, da VRAM para a textura dele num desenho so: u_src tem o retangulo
+    // da VRAM ja convertido (cor RGBA8 ou Z em float) e u_mask um texel por 8 colunas x 1 linha dele (1 = sobe). Antes
+    // era uma leitura da VRAM e um glTexSubImage2D por bloco de 8x8: a textura nova de um item no RPG do UN5 (blocos
+    // espalhados pelo swizzle) virava centenas de milhares de chamadas.
+    const char *kScatterFragmentShader = R"(#version 330 core
+uniform sampler2D u_src;
+uniform sampler2D u_mask;
+uniform ivec2 u_org;
+uniform int u_depth;
+layout(location = 0) out vec4 o_col;
+void main()
+{
+    ivec2 p = ivec2(gl_FragCoord.xy) - u_org;
+    if (texelFetch(u_mask, ivec2(p.x >> 3, p.y), 0).r < 0.5)
+        discard;
+    vec4 c = texelFetch(u_src, p, 0);
+    gl_FragDepth = u_depth != 0 ? c.r : 0.0;
+    o_col = c;
+}
+)";
+
     GLuint compileShader(GLenum type, const char *src)
     {
         const GLuint s = glCreateShader(type);
@@ -824,6 +849,10 @@ struct GSGLBackend::Impl
     }();
     GLuint viewProgram = 0, emptyVao = 0;
     GLint uvDstG = -1, uvSrcG = -1, uvSrcRows = -1;
+    GLuint scatProgram = 0, scatColor = 0, scatDepth = 0, scatMask = 0;
+    GLint usOrg = -1, usDepth = -1;
+    std::vector<uint8_t> scatMaskBuf;
+    std::vector<float> scatZ;
     uint64_t readGen = 1; // muda quando muda o que so a GPU tem (linhas sujas, cpuMask, alvos)
     std::unordered_map<uint64_t, uint64_t> readOk; // textura (endereco, formato, tamanho) -> readGen em que a VRAM ja servia
     uint64_t xferSerial = 0;
@@ -838,9 +867,19 @@ struct GSGLBackend::Impl
         uint64_t key;
         uint32_t fbw, psm;
         std::vector<PixRect> rects;
+        std::vector<uint32_t> ready; // linha da transferencia (y) ate a qual o retangulo ja chegou inteiro; em ordem
+        size_t next = 0;             // rects[next..] ainda nao chegaram
     };
     std::vector<XferPrecise> xferPrecise; // alvos sujos que a transferencia em curso reescreve por blocos
     std::vector<PixRect> footRects;
+    std::vector<uint32_t> footReady;
+    // Transferencia host -> VRAM em curso e quanto dela ja chegou: cada pedaco (UploadImage) invalida e manda subir so as
+    // linhas novas. Antes cada pedaco invalidava a transferencia inteira e reenfileirava todos os blocos dela; com desenho
+    // entre os pedacos (PATH3 intercalado), a textura de um item no primeiro arremesso no RPG do UN5 virava ~800 mil
+    // subidas (~8 GB) e ~3 s de travada.
+    GSTransferCommand xferCmd{};
+    uint64_t xferPixels = 0;
+    uint32_t xferRowsFull = 0; // linhas inteiras ja escritas, contadas do dsay
     // Texturas de alvos que sumiram (cor, Z), para o proximo alvo: criar textura e FBO a cada troca de formato (o UN5
     // troca o fbp 480 duas vezes por quadro) fazia o driver esperar.
     std::vector<GLuint> freeTex[2];
@@ -889,7 +928,7 @@ struct GSGLBackend::Impl
     struct GlStats
     {
         uint64_t batches = 0, draws = 0, verts = 0, uniforms = 0, binds = 0, orphans = 0;
-        uint64_t newTex = 0, uploads = 0, uploadBytes = 0, downloads = 0, views = 0, blits = 0;
+        uint64_t newTex = 0, uploads = 0, uploadBytes = 0, downloads = 0, views = 0, blits = 0, xfers = 0, xferChunks = 0, scatters = 0, scatterRects = 0;
     } gst{};
     static bool statsOn()
     {
@@ -906,10 +945,11 @@ struct GSGLBackend::Impl
         if (secs < 5.0)
             return;
         std::fprintf(stderr, "[GL stats] por s: lotes %.0f, draws %.0f, vertices %.0fk, uniforms %.0f, ligacoes %.0f, VBO orfao %.0f | "
-                             "texturas novas %.0f, subidas %.0f (%.1f MB), descidas %.0f, copias de vista %.0f, blits %.0f\n",
+                             "texturas novas %.0f, subidas %.0f (%.1f MB), descidas %.0f, copias de vista %.0f, blits %.0f, transferencias %.0f em %.0f pedacos, pela GPU %.0f (%.0f blocos)\n",
                      gst.batches / secs, gst.draws / secs, gst.verts / secs / 1000.0, gst.uniforms / secs, gst.binds / secs, gst.orphans / secs,
                      gst.newTex / secs, gst.uploads / secs, gst.uploadBytes / secs / 1048576.0, gst.downloads / secs, gst.views / secs,
-                     gst.blits / secs);
+                     gst.blits / secs, gst.xfers / secs, gst.xferChunks / secs,
+                     gst.scatters / secs, gst.scatterRects / secs);
         gst = GlStats{};
         s_t0 = now;
     }
@@ -1014,6 +1054,56 @@ struct GSGLBackend::Impl
                 glUseProgram(program);
             }
             glGenVertexArrays(1, &emptyVao);
+        }
+        {
+            const GLuint svs = compileShader(GL_VERTEX_SHADER, kViewVertexShader);
+            const GLuint sfs = compileShader(GL_FRAGMENT_SHADER, kScatterFragmentShader);
+            if (svs && sfs)
+            {
+                scatProgram = glCreateProgram();
+                glAttachShader(scatProgram, svs);
+                glAttachShader(scatProgram, sfs);
+                glLinkProgram(scatProgram);
+                GLint slinked = 0;
+                glGetProgramiv(scatProgram, GL_LINK_STATUS, &slinked);
+                if (!slinked)
+                {
+                    char log[4096] = {};
+                    glGetProgramInfoLog(scatProgram, sizeof(log) - 1, nullptr, log);
+                    std::fprintf(stderr, "[GS gl] subida de blocos pela GPU desligada (erro ao ligar):" "\n%s\n", log);
+                    scatProgram = 0;
+                }
+            }
+            if (svs)
+                glDeleteShader(svs);
+            if (sfs)
+                glDeleteShader(sfs);
+            if (scatProgram)
+            {
+                usOrg = glGetUniformLocation(scatProgram, "u_org");
+                usDepth = glGetUniformLocation(scatProgram, "u_depth");
+                glUseProgram(scatProgram);
+                glUniform1i(glGetUniformLocation(scatProgram, "u_src"), 0);
+                glUniform1i(glGetUniformLocation(scatProgram, "u_mask"), 1);
+                glUseProgram(program);
+                auto make = [&](GLenum fmt, GLenum pixFmt, GLenum type, int w, int h)
+                {
+                    GLuint t = 0;
+                    glGenTextures(1, &t);
+                    glBindTexture(GL_TEXTURE_2D, t);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+                    glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(fmt), w, h, 0, pixFmt, type, nullptr);
+                    return t;
+                };
+                scatColor = make(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, kTargetW, kTargetH);
+                scatDepth = make(GL_R32F, GL_RED, GL_FLOAT, kTargetW, kTargetH);
+                scatMask = make(GL_R8, GL_RED, GL_UNSIGNED_BYTE, kTargetW / 8, kTargetH);
+                glBindTexture(GL_TEXTURE_2D, 0);
+            }
         }
 
         glGenVertexArrays(1, &vao);
@@ -1589,7 +1679,7 @@ struct GSGLBackend::Impl
     // 32 bits). write: so blocos cobertos inteiros (ou, com pixel de 32 bits nos dois, linhas inteiras do bloco); senao
     // false. Leitura: o bloco tocado inteiro (ou as linhas exatas, com 32 bits). false tambem se nao sabe fazer a conta.
     bool footprintOn(const Target &t, uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, bool write,
-                     std::vector<PixRect> &out) const
+                     std::vector<PixRect> &out, std::vector<uint32_t> *readyOut = nullptr) const
     {
         BlockGeom g;
         const int tl = layout32(t.psm);
@@ -1627,8 +1717,101 @@ struct GSGLBackend::Impl
                         return false;
                     out.push_back({rx, ry + (sy0 - cy0), rx + 8u, ry + (sy1 - cy0)});
                 }
+                if (readyOut)
+                    readyOut->push_back(sy1); // chega inteiro quando a transferencia passa da linha sy1 - 1
             }
         return true;
+    }
+
+    // Os retangulos de t.cpuRects num desenho so (ver kScatterFragmentShader).
+    void scatterCpuRects(Target &t)
+    {
+        uint32_t bx0 = kTargetW, by0 = kTargetH, bx1 = 0u, by1 = 0u;
+        for (const PixRect &r : t.cpuRects)
+        {
+            const uint32_t x1 = std::min<uint32_t>(r.x1, kTargetW), y1 = std::min<uint32_t>(r.y1, kTargetH);
+            if (x1 <= r.x0 || y1 <= r.y0)
+                continue;
+            bx0 = std::min(bx0, r.x0 & ~7u);
+            by0 = std::min(by0, r.y0);
+            bx1 = std::max(bx1, x1);
+            by1 = std::max(by1, y1);
+        }
+        if (bx1 <= bx0 || by1 <= by0)
+            return;
+        const uint32_t w = bx1 - bx0, h = by1 - by0, mw = (w + 7u) / 8u;
+        scatMaskBuf.assign(static_cast<size_t>(mw) * h, 0u);
+        for (const PixRect &r : t.cpuRects)
+        {
+            const uint32_t x1 = std::min<uint32_t>(r.x1, kTargetW), y1 = std::min<uint32_t>(r.y1, kTargetH);
+            if (x1 <= r.x0 || y1 <= r.y0)
+                continue;
+            const uint32_t u0 = (r.x0 - bx0) / 8u, u1 = (x1 - bx0 + 7u) / 8u;
+            for (uint32_t y = r.y0; y < y1; ++y)
+                std::fill(scatMaskBuf.begin() + static_cast<std::ptrdiff_t>((y - by0) * mw + u0),
+                          scatMaskBuf.begin() + static_cast<std::ptrdiff_t>((y - by0) * mw + u1), static_cast<uint8_t>(255u));
+        }
+        // a mesma leitura e conversao do uploadRect, no retangulo todo
+        scratch.resize(static_cast<size_t>(w) * h);
+        const uint32_t rpsm = (precise && !t.depth && t.psm == GS_PSM_Z24) ? GS_PSM_Z32 : t.psm;
+        mem.ReadVramRect(rpsm, t.fbp * 32u, std::max<uint32_t>(t.fbw, 1u), bx0, by0, w, h, scratch.data());
+        glDirty = true;
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, scatMask);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(mw), static_cast<GLsizei>(h), GL_RED, GL_UNSIGNED_BYTE, scatMaskBuf.data());
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glActiveTexture(GL_TEXTURE0);
+        if (t.depth)
+        {
+            const double sc = zScale(t.psm);
+            scatZ.resize(scratch.size());
+            for (size_t i = 0; i < scatZ.size(); ++i)
+                scatZ[i] = static_cast<float>(static_cast<double>(scratch[i]) / sc);
+            glBindTexture(GL_TEXTURE_2D, scatDepth);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_RED, GL_FLOAT, scatZ.data());
+        }
+        else
+        {
+            if (is16(t.psm))
+                for (uint32_t &c : scratch)
+                {
+                    const uint32_t r = c & 31u, g = (c >> 5) & 31u, b = (c >> 10) & 31u;
+                    c = ((r << 3) | (r >> 2)) | (((g << 3) | (g >> 2)) << 8) | (((b << 3) | (b >> 2)) << 16) | ((c & 0x8000u) ? 0x80000000u : 0u);
+                }
+            glBindTexture(GL_TEXTURE_2D, scatColor);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_RGBA, GL_UNSIGNED_BYTE, scratch.data());
+        }
+        glUseProgram(scatProgram);
+        glBindVertexArray(emptyVao);
+        glUniform2i(usOrg, static_cast<GLint>(bx0), static_cast<GLint>(by0));
+        glUniform1i(usDepth, t.depth ? 1 : 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, t.depth ? fboFor(scratchTex, t.tex) : fboFor(t.tex, 0));
+        glDirty = true;
+        glViewport(0, 0, kTargetW, kTargetH);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(static_cast<GLint>(bx0), static_cast<GLint>(by0), static_cast<GLsizei>(w), static_cast<GLsizei>(h));
+        glDisable(GL_BLEND);
+        if (t.depth)
+        {
+            glEnable(GL_DEPTH_TEST);
+            glDepthFunc(GL_ALWAYS);
+            glDepthMask(1);
+            glColorMask(0, 0, 0, 0);
+        }
+        else
+        {
+            glDisable(GL_DEPTH_TEST);
+            glDepthMask(0);
+            glColorMask(1, 1, 1, 1);
+        }
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindVertexArray(vao);
+        glUseProgram(program);
+        ++gst.scatters;
+        gst.scatterRects += t.cpuRects.size();
+        ++gst.uploads;
+        gst.uploadBytes += static_cast<uint64_t>(w) * h * 4u;
     }
 
     void uploadCpuRects(Target &t)
@@ -1636,6 +1819,16 @@ struct GSGLBackend::Impl
         if (t.cpuRects.empty())
             return;
         flushBatch();
+        mergeRects(t.cpuRects);
+        // PS2_GL_SCATTER=0: um glTexSubImage2D por retangulo, como antes
+        static const bool s_scatter = [] { const char *e = std::getenv("PS2_GL_SCATTER"); return !(e && e[0] == '0'); }();
+        if (s_scatter && scatProgram && t.cpuRects.size() >= 8u)
+        {
+            scatterCpuRects(t);
+            t.cpuRects.clear();
+            t.cpuRectsSerial = 0u;
+            return;
+        }
         for (const PixRect &r : t.cpuRects)
         {
             const uint32_t x1 = std::min<uint32_t>(r.x1, kTargetW), y1 = std::min<uint32_t>(r.y1, kTargetH);
@@ -1701,40 +1894,128 @@ struct GSGLBackend::Impl
             if (!t.gpuDirty || !dirtySpanOf(t).overlaps(dst))
                 continue;
             footRects.clear();
-            if (precise && footprintOn(t, bb.dbp, bb.dbw, bb.dpsm, x0, y0, x0 + c.trxreg.rrw, y0 + c.trxreg.rrh, true, footRects))
+            footReady.clear();
+            if (precise && footprintOn(t, bb.dbp, bb.dbw, bb.dpsm, x0, y0, x0 + c.trxreg.rrw, y0 + c.trxreg.rrh, true, footRects, &footReady))
             {
-                mergeRects(footRects);
+                // em ordem de chegada; os blocos que chegam na mesma linha juntos
+                XferPrecise e{kv.first, t.fbw, t.psm, {}, {}, 0};
+                std::vector<size_t> order(footRects.size());
+                for (size_t i = 0; i < order.size(); ++i)
+                    order[i] = i;
+                std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return footReady[a] < footReady[b]; });
+                std::vector<PixRect> group;
+                for (size_t i = 0; i < order.size();)
+                {
+                    const uint32_t ready = footReady[order[i]];
+                    group.clear();
+                    for (; i < order.size() && footReady[order[i]] == ready; ++i)
+                        group.push_back(footRects[order[i]]);
+                    mergeRects(group);
+                    for (const PixRect &r : group)
+                    {
+                        e.rects.push_back(r);
+                        e.ready.push_back(ready);
+                    }
+                }
                 t.xferSerial = xferSerial;
-                xferPrecise.push_back({kv.first, t.fbw, t.psm, footRects});
+                xferPrecise.push_back(std::move(e));
             }
             else
                 download(t);
         }
     }
 
-    // Um pedaco da transferencia chegou na VRAM: os blocos dela nos alvos tratados por blocos.
-    void applyPreciseXfer()
+    // A transferencia chegou na VRAM ate a linha doneY (y da transferencia, exclusivo): os blocos novos dela nos alvos
+    // tratados por blocos sobem antes do proximo uso (cada um uma vez) e passam a valer na VRAM.
+    void applyPreciseXfer(uint32_t doneY)
     {
-        for (const XferPrecise &e : xferPrecise)
+        for (XferPrecise &e : xferPrecise)
         {
+            if (e.next >= e.rects.size() || e.ready[e.next] > doneY)
+                continue;
             auto it = targets.find(e.key);
             if (it == targets.end() || it->second.fbw != e.fbw || it->second.psm != e.psm)
+            {
+                e.next = e.rects.size();
                 continue;
+            }
             Target &t = it->second;
             const uint32_t lim = std::min<uint32_t>(std::max(t.rows, t.uploadedRows), kTargetH);
-            const bool queued = t.cpuRectsSerial == xferSerial;
-            for (PixRect r : e.rects)
+            for (; e.next < e.rects.size() && e.ready[e.next] <= doneY; ++e.next)
             {
+                PixRect r = e.rects[e.next];
                 r.y1 = std::min(r.y1, lim);
                 r.x1 = std::min<uint32_t>(r.x1, kTargetW);
                 if (r.y1 <= r.y0 || r.x1 <= r.x0)
                     continue;
-                if (!queued)
-                    t.cpuRects.push_back(r);
+                t.cpuRects.push_back(r);
                 maskSet(t, r.x0, r.y0, r.x1, r.y1);
             }
-            t.cpuRectsSerial = xferSerial;
         }
+    }
+
+    // Paginas das linhas [y0, y1) da transferencia em curso (como o pageSpan dela: bloco inicial fora do comeco da
+    // pagina e colunas alem da largura do buffer pegam paginas a mais).
+    PageSpan xferRowsSpan(uint32_t y0, uint32_t y1)
+    {
+        const GSBitBltBuf &bb = xferCmd.bitbltbuf;
+        PageSpan sp = pageSpanRows(bb.dbp >> 5, bb.dbw, bb.dpsm, y0, y1);
+        if (sp.last <= sp.first)
+            return sp;
+        const PsmGeom g = psmGeom(bb.dpsm);
+        const uint32_t bufCols = std::max<uint32_t>(bb.dbw, 1u) * 64u;
+        const uint32_t cols = xferCmd.trxpos.dsax + xferCmd.trxreg.rrw;
+        if (cols > bufCols)
+            sp.last += (cols - bufCols + g.pw - 1u) / g.pw;
+        if ((bb.dbp & 31u) != 0u)
+            ++sp.last;
+        return sp;
+    }
+
+    // Um pedaco de sizeBytes da transferencia chegou (o GSCpuBackend ja escreveu na VRAM).
+    void xferChunk(uint32_t sizeBytes)
+    {
+        const uint32_t rrw = xferCmd.trxreg.rrw, rrh = xferCmd.trxreg.rrh;
+        if (rrw == 0u || rrh == 0u)
+            return;
+        // pixels deste pedaco, como o UploadImage do GSCpuBackend conta (24 bits: a sobra de bytes do pedaco fica fora)
+        uint64_t pix = 0;
+        switch (xferCmd.bitbltbuf.dpsm)
+        {
+        case GS_PSM_CT24:
+        case GS_PSM_Z24:
+            pix = sizeBytes / 3u;
+            break;
+        case GS_PSM_CT16:
+        case GS_PSM_CT16S:
+        case GS_PSM_Z16:
+        case GS_PSM_Z16S:
+            pix = sizeBytes / 2u;
+            break;
+        case GS_PSM_T8:
+        case GS_PSM_T8H:
+            pix = sizeBytes;
+            break;
+        case GS_PSM_T4:
+        case GS_PSM_T4HL:
+        case GS_PSM_T4HH:
+            pix = static_cast<uint64_t>(sizeBytes) * 2u;
+            break;
+        default:
+            pix = sizeBytes / 4u;
+            break;
+        }
+        const uint64_t total = static_cast<uint64_t>(rrw) * rrh;
+        xferPixels = std::min(total, xferPixels + pix);
+        const uint32_t full = static_cast<uint32_t>(xferPixels / rrw);
+        const uint32_t touched = static_cast<uint32_t>((xferPixels + rrw - 1u) / rrw);
+        const uint32_t dsay = xferCmd.trxpos.dsay;
+        ++gst.xferChunks;
+        applyPreciseXfer(dsay + full);
+        // a linha incompleta do pedaco anterior pode ter recebido mais pixels: entra de novo
+        if (touched > xferRowsFull)
+            invalidateFromVram(xferRowsSpan(dsay + xferRowsFull, dsay + touched));
+        xferRowsFull = full;
     }
 
     // CLD: a GS le a CLUT da VRAM (8x2 ou 16x16 em CSM1, uma linha em CSM2).
@@ -2749,9 +3030,15 @@ void GSGLBackend::BeginTransfer(const GSTransferCommand &command)
                                   (bb.sbp & 31u) != 0u);
     const PageSpan dst = pageSpan(bb.dbp >> 5, bb.dbw, bb.dpsm, command.trxpos.dsay + command.trxreg.rrh, command.trxpos.dsax + command.trxreg.rrw,
                                   (bb.dbp & 31u) != 0u);
+    if (im.transferActive)
+        im.applyPreciseXfer(~0u); // a anterior parou no meio: os blocos dela que faltavam sobem como antes
     im.transferActive = false;
     ++im.xferSerial;
     im.xferPrecise.clear();
+    im.xferCmd = command;
+    im.xferPixels = 0;
+    im.xferRowsFull = 0;
+    ++im.gst.xfers;
     if (Impl::syncLogOn())
     {
         std::snprintf(im.syncWhyBuf, sizeof(im.syncWhyBuf), "xfer dir%u dbp=%u dbw=%u dpsm=0x%x %ux%u em %u,%u", dir,
@@ -2768,7 +3055,9 @@ void GSGLBackend::BeginTransfer(const GSTransferCommand &command)
             im.syncTransferDst(command, dst); // alvos que ela reescreve por blocos inteiros ficam na GPU
         else
             im.syncToVram(dst); // o resto das linhas do alvo continua valendo
-        im.invalidateFromVram(dst);
+        if (dir == 2u)
+            im.invalidateFromVram(dst); // copia local -> local: ja escrita no BeginTransfer do GSCpuBackend
+        // host -> local: cada pedaco invalida as linhas que chegaram (xferChunk)
         im.transferPages = dst;
         im.transferActive = dir == 0u;
     }
@@ -2780,10 +3069,7 @@ void GSGLBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
 {
     m_memory->UploadImage(data, sizeBytes);
     if (m_impl->ok && m_impl->transferActive)
-    {
-        m_impl->applyPreciseXfer();
-        m_impl->invalidateFromVram(m_impl->transferPages);
-    }
+        m_impl->xferChunk(sizeBytes);
 }
 
 void GSGLBackend::Flush()
