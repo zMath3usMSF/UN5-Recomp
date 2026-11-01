@@ -792,6 +792,9 @@ void main()
     };
 }
 
+// [diag] PS2_GL_WATCH: armado pelo EeScheduler (PS2_UN5_UJ_WATCH=a-b) nos quadros do UJ escolhidos.
+std::atomic<bool> g_ps2GlWatchArmed{false};
+
 struct GSGLBackend::Impl
 {
     GSCpuBackend &mem;
@@ -906,6 +909,42 @@ struct GSGLBackend::Impl
     GlDrawState cur{};
     bool hasCur = false;
     std::vector<Vertex> verts;
+
+    // [diag] PS2_GL_WATCH="x,y;x,y" (pixels do alvo PS2_GL_WATCH_FBP, padrao 0): enquanto g_ps2GlWatchArmed (o
+    // EeScheduler arma nos quadros PS2_UN5_UJ_WATCH=a-b do UJ), cada lote que cobre um desses pixels le o pixel antes e
+    // depois de desenhar e grava em gl_watch.txt quem mudou o que (estado GS do lote, caixa, vertices).
+    struct WatchPt
+    {
+        int x, y;
+    };
+    std::vector<WatchPt> watchPts;
+    uint32_t watchFbp = 0;
+    bool watchParsed = false;
+    float bbX0 = 1e9f, bbY0 = 1e9f, bbX1 = -1e9f, bbY1 = -1e9f; // caixa dos vertices do lote pendente
+    uint32_t curFbp = ~0u;
+    char curDesc[512] = {};
+    uint64_t watchBatch = 0, watchPresent = 0;
+    bool watchOn()
+    {
+        if (!watchParsed)
+        {
+            watchParsed = true;
+            if (const char *e = std::getenv("PS2_GL_WATCH"))
+                for (const char *p = e; *p;)
+                {
+                    int x = 0, y = 0;
+                    if (std::sscanf(p, "%d,%d", &x, &y) == 2)
+                        watchPts.push_back({x, y});
+                    const char *sc = std::strchr(p, ';');
+                    if (!sc)
+                        break;
+                    p = sc + 1;
+                }
+            if (const char *e = std::getenv("PS2_GL_WATCH_FBP"))
+                watchFbp = static_cast<uint32_t>(std::atoi(e));
+        }
+        return !watchPts.empty() && g_ps2GlWatchArmed.load(std::memory_order_relaxed);
+    }
 
     // O que o flushBatch deixou no OpenGL, para mandar ao driver so o que muda (antes eram ~40 chamadas e um VBO de
     // 1 MB orfao por lote; com milhares de lotes por quadro a thread do driver ficava ~87% ocupada e o present esperava
@@ -2582,6 +2621,22 @@ struct GSGLBackend::Impl
 
         const GLenum mode = s.topology == 1 ? GL_LINES : GL_TRIANGLES;
         const GLsizei count = static_cast<GLsizei>(verts.size());
+        ++watchBatch;
+        std::vector<uint8_t> watchBefore;
+        std::vector<int> watchHit;
+        if (curFbp == watchFbp && watchOn())
+        {
+            for (size_t i = 0; i < watchPts.size(); ++i)
+                if (watchPts[i].x + 2 >= bbX0 && watchPts[i].x - 2 <= bbX1 && watchPts[i].y + 2 >= bbY0 && watchPts[i].y - 2 <= bbY1)
+                    watchHit.push_back(static_cast<int>(i));
+            if (!watchHit.empty())
+            {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+                watchBefore.resize(watchHit.size() * 9u * 4u);
+                for (size_t k = 0; k < watchHit.size(); ++k)
+                    glReadPixels(watchPts[watchHit[k]].x - 1, watchPts[watchHit[k]].y - 1, 3, 3, GL_RGBA, GL_UNSIGNED_BYTE, watchBefore.data() + k * 36u);
+            }
+        }
         ++gst.batches;
         gst.verts += static_cast<uint64_t>(count);
         auto pass = [&](int afailPass, bool r, bool g, bool b, bool a, bool z)
@@ -2633,7 +2688,42 @@ struct GSGLBackend::Impl
                 break;
             }
         }
+        if (!watchHit.empty())
+        {
+            if (std::FILE *wf = std::fopen("gl_watch.txt", "a"))
+            {
+                std::vector<uint8_t> after(watchHit.size() * 36u);
+                for (size_t k = 0; k < watchHit.size(); ++k)
+                    glReadPixels(watchPts[watchHit[k]].x - 1, watchPts[watchHit[k]].y - 1, 3, 3, GL_RGBA, GL_UNSIGNED_BYTE, after.data() + k * 36u);
+                for (size_t k = 0; k < watchHit.size(); ++k)
+                {
+                    const uint8_t *b = watchBefore.data() + k * 36u, *a = after.data() + k * 36u;
+                    int maxd = 0;
+                    for (int i = 0; i < 36; ++i)
+                        maxd = std::max(maxd, std::abs(int(a[i]) - int(b[i])));
+                    if (maxd == 0)
+                        continue;
+                    std::fprintf(wf, "present %llu lote %llu ponto (%d,%d) %d vertices caixa (%.1f,%.1f)-(%.1f,%.1f) | %s\n",
+                                 static_cast<unsigned long long>(watchPresent), static_cast<unsigned long long>(watchBatch),
+                                 watchPts[watchHit[k]].x, watchPts[watchHit[k]].y, static_cast<int>(verts.size()), bbX0, bbY0, bbX1, bbY1, curDesc);
+                    for (int row = 2; row >= 0; --row)
+                    {
+                        std::fprintf(wf, "   ");
+                        for (int col = 0; col < 3; ++col)
+                        {
+                            const int i = (row * 3 + col) * 4;
+                            std::fprintf(wf, " %3d,%3d,%3d,%3d -> %3d,%3d,%3d,%3d |", b[i], b[i + 1], b[i + 2], b[i + 3], a[i], a[i + 1], a[i + 2],
+                                         a[i + 3]);
+                        }
+                        std::fprintf(wf, "\n");
+                    }
+                }
+                std::fclose(wf);
+            }
+        }
         verts.clear();
+        bbX0 = bbY0 = 1e9f;
+        bbX1 = bbY1 = -1e9f;
     }
 
     void submit(const GSPrimitiveBatch &batch)
@@ -2771,6 +2861,16 @@ struct GSGLBackend::Impl
             flushBatch();
             cur = s;
             hasCur = true;
+            curFbp = c.frame.fbp;
+            if (watchOn())
+                std::snprintf(curDesc, sizeof(curDesc),
+                              "prim%u tme%d abe%d fst%d fb=%u psm%x msk%08x z=%u psm%x zmsk%d tex tbp=%u w%u psm%x %ux%u tfx%u tcc%u cbp=%u clamp=%llx tex1=%llx "
+                              "alpha=%llx test=%llx fba%u pabe%u scis %u,%u-%u,%u xyoff %.2f,%.2f",
+                              type, st.prim.tme ? 1 : 0, st.prim.abe ? 1 : 0, st.prim.fst ? 1 : 0, c.frame.fbp, c.frame.psm, c.frame.fbmsk,
+                              c.zbuf.zbp, c.zbuf.psm, c.zbuf.zmask ? 1 : 0, c.tex0.tbp0, c.tex0.tbw, c.tex0.psm, 1u << c.tex0.tw, 1u << c.tex0.th,
+                              c.tex0.tfx, c.tex0.tcc, c.tex0.cbp, static_cast<unsigned long long>(c.clamp), static_cast<unsigned long long>(c.tex1),
+                              static_cast<unsigned long long>(c.alpha), static_cast<unsigned long long>(c.test), static_cast<unsigned>(c.fba), static_cast<unsigned>(st.pabe), c.scissor.x0,
+                              c.scissor.y0, c.scissor.x1, c.scissor.y1, c.xyoffset.ofx / 16.0, c.xyoffset.ofy / 16.0);
         }
 
         // vertices
@@ -2796,6 +2896,10 @@ struct GSGLBackend::Impl
             v.q = q;
             v.fog = fog;
             verts.push_back(v);
+            bbX0 = std::min(bbX0, x);
+            bbY0 = std::min(bbY0, y);
+            bbX1 = std::max(bbX1, x);
+            bbY1 = std::max(bbY1, y);
         };
         auto texOf = [&](const GSVertex &v, float &a, float &b, float &q)
         {
@@ -3100,6 +3204,7 @@ PresentationFrame GSGLBackend::Present(const GSPresentationRequest &request)
         return m_memory->Present(request);
     Impl &im = *m_impl;
     im.statsTick();
+    ++im.watchPresent;
     const auto t0 = std::chrono::steady_clock::now();
     const double read0 = im.msRead, write0 = im.msWrite;
     const uint64_t readbacks0 = im.readbacks;
