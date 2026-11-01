@@ -1721,25 +1721,24 @@ void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
         break;
     }
     case 0x59:
-        if (m_privRegs)
-            m_privRegs->dispfb1 = value;
-        break;
     case 0x5a:
-        if (m_privRegs)
-            m_privRegs->display1 = value;
-        break;
     case 0x5b:
-        if (m_privRegs)
-            m_privRegs->dispfb2 = value;
-        break;
     case 0x5c:
-        if (m_privRegs)
-            m_privRegs->display2 = value;
-        break;
     case 0x5f:
-        if (m_privRegs)
-            m_privRegs->bgcolor = value;
+    {
+        // Nao existem na GS (os gerais vao ate HWREG 0x54 e SIGNAL/FINISH/LABEL 0x60-0x62): DISPFB/DISPLAY/BGCOLOR sao
+        // privilegiados, so o EE escreve (0x12000070...). Antes um A+D de lixo no fluxo GIF para 0x59/0x5b trocava o
+        // buffer exibido: no UJ do UN5 a tela mostrou o fbp 196 (meio do fb112) por um quadro, sempre no mesmo ponto.
+        static std::atomic<uint64_t> s_count{0};
+        const uint64_t n = s_count.fetch_add(1u, std::memory_order_relaxed) + 1u;
+        if (n <= 16u || (n & 1023u) == 0u)
+            std::fprintf(stderr, "[GS] A+D da GIF para o registrador 0x%02x (nao existe; antes virava DISPFB/DISPLAY/BGCOLOR) = 0x%016llx: "
+                                 "ignorado (%llu no total)\n",
+                         static_cast<unsigned>(regAddr), static_cast<unsigned long long>(value), static_cast<unsigned long long>(n));
+        if (GsTrace::on())
+            GsTrace::unknownReg(regAddr, value);
         break;
+    }
     case GS_REG_AD: // NOP no REGLIST
     case 0x0E:
     case 0x7F: // escrita de enchimento (A+D para 0x7F), a GS ignora
