@@ -700,6 +700,29 @@ void main()
     uint64_t hashBytes(const uint8_t *p, size_t n, uint64_t h)
     {
         size_t i = 0;
+        // 4 acumuladores independentes nos blocos grandes (as paginas de 8 KB das texturas): a cadeia
+        // multiplica -> desloca de um so acumulador limitava a vazao (hashBytes ~12% da thread da GS na luta).
+        if (n >= 64u)
+        {
+            uint64_t a = h ^ 0x9E3779B97F4A7C15ull, b = h + 0xC2B2AE3D27D4EB4Full, c = h ^ 0x165667B19E3779F9ull, d = h;
+            for (; i + 32u <= n; i += 32u)
+            {
+                uint64_t w0, w1, w2, w3;
+                std::memcpy(&w0, p + i, 8u);
+                std::memcpy(&w1, p + i + 8u, 8u);
+                std::memcpy(&w2, p + i + 16u, 8u);
+                std::memcpy(&w3, p + i + 24u, 8u);
+                a = (a ^ w0) * 0x100000001B3ull;
+                b = (b ^ w1) * 0x100000001B3ull;
+                c = (c ^ w2) * 0x100000001B3ull;
+                d = (d ^ w3) * 0x100000001B3ull;
+                a ^= a >> 29;
+                b ^= b >> 29;
+                c ^= c >> 29;
+                d ^= d >> 29;
+            }
+            h = hashMix(hashMix(hashMix(hashMix(h, a), b), c), d);
+        }
         for (; i + 8u <= n; i += 8u)
         {
             uint64_t w;
@@ -1100,6 +1123,14 @@ struct GSGLBackend::Impl
     // [diag] PS2_GL_SYNCLOG=<s>: a partir de s segundos, uma linha por descida GPU -> VRAM com o motivo (ate 400).
     const char *syncWhy = "?";
     char syncWhyBuf[96] = {};
+    uint64_t clutGen = 0, clutHashGen = ~0ull, clutHash = 0; // geracao da CLUT (LoadClut) e o hash dela
+    // O motivo so e formatado com o log ligado: o snprintf em todo decodedTexture/transferencia era ~18% da
+    // thread da GS na luta do UN5 (o wcstol/Gettnames do perfil sao o snprintf do CRT).
+    static bool syncLogOn()
+    {
+        static const bool s_on = std::getenv("PS2_GL_SYNCLOG") != nullptr;
+        return s_on;
+    }
     void syncLog(const Target &t, uint32_t y0, uint32_t y1)
     {
         // [diag] PS2_GL_SYNCLOG=1: a cada 5 s, quantas descidas GPU -> VRAM houve por motivo e alvo (com as linhas).
@@ -1903,9 +1934,12 @@ struct GSGLBackend::Impl
         const GSTex0Reg &tx = st.context.tex0;
         const PsmGeom g = psmGeom(tx.psm);
         const PageSpan span = pageSpan(tx.tbp0 >> 5, tx.tbw, tx.psm, h, w, (tx.tbp0 & 31u) != 0u);
-        std::snprintf(syncWhyBuf, sizeof(syncWhyBuf), "textura tbp=%u tbw=%u psm=0x%x %ux%u", static_cast<unsigned>(tx.tbp0),
-                      static_cast<unsigned>(tx.tbw), static_cast<unsigned>(tx.psm), w, h);
-        syncWhy = syncWhyBuf;
+        if (syncLogOn())
+        {
+            std::snprintf(syncWhyBuf, sizeof(syncWhyBuf), "textura tbp=%u tbw=%u psm=0x%x %ux%u", static_cast<unsigned>(tx.tbp0),
+                          static_cast<unsigned>(tx.tbw), static_cast<unsigned>(tx.psm), w, h);
+            syncWhy = syncWhyBuf;
+        }
         // textura em cima de algo que a GPU desenhou: desce primeiro, se le blocos que so a GPU tem
         const uint64_t rkey = hashMix(hashMix(hashMix(0x52ull, tx.tbp0), (static_cast<uint64_t>(tx.tbw) << 8) | tx.psm), (static_cast<uint64_t>(w) << 16) | h);
         auto rk = readOk.find(rkey);
@@ -1929,8 +1963,14 @@ struct GSGLBackend::Impl
         if (indexed)
         {
             key = hashMix(key, (static_cast<uint64_t>(tx.cpsm) << 16) | (static_cast<uint64_t>(tx.csm) << 8) | tx.csa);
-            const auto &clut = mem.ClutBuffer();
-            key = hashBytes(reinterpret_cast<const uint8_t *>(clut.data()), clut.size() * sizeof(uint16_t), key);
+            // hash da CLUT so quando ela muda (LoadClut), nao em todo desenho com textura indexada
+            if (clutHashGen != clutGen)
+            {
+                const auto &clut = mem.ClutBuffer();
+                clutHash = hashBytes(reinterpret_cast<const uint8_t *>(clut.data()), clut.size() * sizeof(uint16_t), 0x43ull);
+                clutHashGen = clutGen;
+            }
+            key = hashMix(key, clutHash);
         }
         uint64_t genHash = 0x77ull;
         for (uint32_t p = span.first; p < span.last; ++p)
@@ -2490,6 +2530,7 @@ void GSGLBackend::Reset()
     if (m_impl->ensure())
         m_impl->destroyAll();
     m_memory->Reset();
+    ++m_impl->clutGen; // o Reset zera a CLUT
 }
 
 void GSGLBackend::Submit(const GSPrimitiveBatch &batch)
@@ -2518,6 +2559,8 @@ void GSGLBackend::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
     if (m_impl->ensure() && tex0.cld != 0u)
         m_impl->syncClutToVram(tex0, texclut);
     m_memory->LoadClut(tex0, texclut);
+    if (tex0.cld != 0u)
+        ++m_impl->clutGen;
 }
 
 void GSGLBackend::BeginTransfer(const GSTransferCommand &command)
@@ -2538,11 +2581,14 @@ void GSGLBackend::BeginTransfer(const GSTransferCommand &command)
     im.transferActive = false;
     ++im.xferSerial;
     im.xferPrecise.clear();
-    std::snprintf(im.syncWhyBuf, sizeof(im.syncWhyBuf), "xfer dir%u dbp=%u dbw=%u dpsm=0x%x %ux%u em %u,%u", dir,
-                  static_cast<unsigned>(bb.dbp), static_cast<unsigned>(bb.dbw), static_cast<unsigned>(bb.dpsm),
-                  static_cast<unsigned>(command.trxreg.rrw), static_cast<unsigned>(command.trxreg.rrh),
-                  static_cast<unsigned>(command.trxpos.dsax), static_cast<unsigned>(command.trxpos.dsay));
-    im.syncWhy = im.syncWhyBuf;
+    if (Impl::syncLogOn())
+    {
+        std::snprintf(im.syncWhyBuf, sizeof(im.syncWhyBuf), "xfer dir%u dbp=%u dbw=%u dpsm=0x%x %ux%u em %u,%u", dir,
+                      static_cast<unsigned>(bb.dbp), static_cast<unsigned>(bb.dbw), static_cast<unsigned>(bb.dpsm),
+                      static_cast<unsigned>(command.trxreg.rrw), static_cast<unsigned>(command.trxreg.rrh),
+                      static_cast<unsigned>(command.trxpos.dsax), static_cast<unsigned>(command.trxpos.dsay));
+        im.syncWhy = im.syncWhyBuf;
+    }
     if (dir == 1u || dir == 2u)
         im.syncToVram(src);
     if (dir == 0u || dir == 2u)
