@@ -306,14 +306,14 @@ def emit_lower(lo):
         return ('storeVF<%d>(J, %d, _mm_loadu_ps((const float*)qw(J, J.st.vi[%d] + (%d))));' % (d, t, s, imm11(lo)), None, False)
     if opHi == 0x01:  # SQ
         s, t = FS(lo), VIT(lo)
-        return ('storeMem<%d>(J, qw(J, J.st.vi[%d] + (%d)), V(J,%d));' % (d, t, imm11(lo), s), None, False)
+        return ('storeMem<%d>(J, J.cyc, qw(J, J.st.vi[%d] + (%d)), V(J,%d));' % (d, t, imm11(lo), s), None, False)
     if opHi == 0x04:  # ILW
         t, s = VIT(lo), VIS(lo)
         c = first_lane(d)
         return ('{ uint32_t w_; std::memcpy(&w_, qw(J, J.st.vi[%d] + (%d)) + %d, 4); %s }' % (s, imm11(lo), c * 4, vi_set(t, '(int16_t)(w_ & 0xFFFF)')), t or None, False)
     if opHi == 0x05:  # ISW
         t, s = VIT(lo), VIS(lo)
-        return ('storeMem<%d>(J, qw(J, J.st.vi[%d] + (%d)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[%d])));' % (d, s, imm11(lo), t), None, False)
+        return ('storeMem<%d>(J, J.cyc, qw(J, J.st.vi[%d] + (%d)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[%d])));' % (d, s, imm11(lo), t), None, False)
     if opHi in (0x08, 0x09):  # IADDIU / ISUBIU
         t, s = VIT(lo), VIS(lo)
         imm = sext((lo & 0x7FF) | ((lo >> 10) & 0x7800), 16)
@@ -385,7 +385,7 @@ def emit_lower(lo):
         code = ''
         if not inc and vt != 0:
             code += 'J.st.vi[%d] = (int16_t)(J.st.vi[%d] - 1); ' % (vt, vt)
-        code += 'storeMem<%d>(J, qw(J, (uint16_t)J.st.vi[%d]), V(J,%d));' % (d, vt, fS)
+        code += 'storeMem<%d>(J, J.cyc, qw(J, (uint16_t)J.st.vi[%d]), V(J,%d));' % (d, vt, fS)
         if inc and vt != 0:
             code += ' J.st.vi[%d] = (int16_t)(J.st.vi[%d] + 1);' % (vt, vt)
         return (code, vt or None, True)
@@ -401,11 +401,11 @@ def emit_lower(lo):
         c = first_lane(d)
         return ('{ uint32_t w_; std::memcpy(&w_, qw(J, (uint16_t)J.st.vi[%d]) + %d, 4); %s }' % (vs, c * 4, vi_set(vt, '(int16_t)(w_ & 0xFFFF)')), vt or None, False)
     if f2 == 0x3F:  # ISWR
-        return ('storeMem<%d>(J, qw(J, (uint16_t)J.st.vi[%d]), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[%d])));' % (d, vs, vt), None, False)
+        return ('storeMem<%d>(J, J.cyc, qw(J, (uint16_t)J.st.vi[%d]), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[%d])));' % (d, vs, vt), None, False)
     if f2 == 0x64: return ('resolveP(J); storeVF<%d>(J, %d, _mm_set1_ps(J.st.p));' % (d, fT), None, False)
     if f2 == 0x68: return (vi_set(vt, 'J.st.top & 0x3FF'), vt or None, False)
     if f2 == 0x69: return (vi_set(vt, 'J.st.itop & 0x3FF'), vt or None, False)
-    if f2 == 0x6C: return ('J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[%d]);' % vs, None, False)
+    if f2 == 0x6C: return ('xgkick(J, J.cyc, (uint32_t)(uint16_t)J.st.vi[%d]);' % vs, None, False)
     if f2 == 0x70: return ('opESADD(J, %d);' % fS, None, False)
     if f2 == 0x71: return ('opERSADD(J, %d);' % fS, None, False)
     if f2 == 0x72: return ('opELENG(J, %d);' % fS, None, False)

@@ -181,66 +181,88 @@ namespace
     constexpr uint8_t laneBit(uint32_t component) { return static_cast<uint8_t>(8u >> component); }
 }
 
+// XGKICK do JIT no ritmo do PATH1. O hardware le o pacote da memoria da VU enquanto o programa continua (~1 qword a
+// cada 2 ciclos, como o progressXgkick do interpretador): o que o programa grava logo depois do XGKICK entra no pacote.
+// O programa dos volumes de sombra do UN5 (2bef6b122ab7aac0) da XGKICK nas tampas e so depois grava os A+D do pacote;
+// copiando tudo na hora iam os restos do pacote anterior (vertices lidos como A+D: XYOFFSET_1/DISPFB com lixo, quadro
+// so com o cenario no UJ). O codigo gerado passa o ciclo (g_vu1JitXgCyc): antes de cada escrita na memoria com um
+// XGKICK em curso sai o que o PATH1 ja teria lido (kXgkickCatchUp); o resto, no proximo XGKICK (o hardware espera o
+// anterior) ou no fim do programa (kXgkickFinish). Copia por tag em bloco; as tags passam pelo progressXgkick.
+thread_local uint64_t g_vu1JitXgCyc = 0;
+thread_local bool g_vu1JitXgActive = false;
+namespace
+{
+    uint64_t s_vu1XgIssueCyc = 0; // ciclo do XGKICK em curso (so a thread da VU1 usa)
+}
+
 void VU1Interpreter::jitXgkick(uint32_t qwordAddress)
 {
-    // Pacote inteiro na hora (o interpretador copia 1 qword a cada 2 ciclos). Copia tag + dados de cada GIFtag de
-    // uma vez (antes passava pelo progressXgkick qword a qword, ~3% do EE na luta); qualquer coisa fora do comum
-    // (tamanho estourando o buffer, formato invalido) volta para o caminho qword a qword, que reporta o erro.
-    startXgkick(qwordAddress);
-    if (!m_xgkick.active)
-        return;
     const uint32_t size = m_activeVuDataSize;
-    auto copyBytes = [&](uint32_t bytes)
+    // copia ate limit bytes do pacote (ou ate o fim dele)
+    auto copyUpTo = [&](uint32_t limit)
     {
-        uint32_t src = (m_xgkick.sourceAddress + m_xgkick.copiedBytes) % size;
-        uint8_t *dst = m_xgkick.packet.data() + m_xgkick.copiedBytes;
-        while (bytes)
+        for (uint32_t guard = 0; m_xgkick.active && m_xgkick.copiedBytes < limit && guard < 0x40000u; ++guard)
         {
-            const uint32_t chunk = std::min(bytes, size - src);
-            std::memcpy(dst, m_activeVuData + src, chunk);
-            dst += chunk;
-            bytes -= chunk;
-            m_xgkick.copiedBytes += chunk;
-            src = 0u;
+            if (m_xgkick.currentTagEnd == 0u || size == 0u || (size & 15u) != 0u)
+            {
+                // um qword (a tag, ou tudo se a memoria for estranha) pelo caminho do interpretador
+                m_xgkick.cycleCredit = 1u;
+                progressXgkick();
+                continue;
+            }
+            const uint32_t end = std::min(limit, m_xgkick.currentTagEnd);
+            uint32_t bytes = end > m_xgkick.copiedBytes ? end - m_xgkick.copiedBytes : 0u;
+            uint32_t src = (m_xgkick.sourceAddress + m_xgkick.copiedBytes) % size;
+            uint8_t *dst = m_xgkick.packet.data() + m_xgkick.copiedBytes;
+            while (bytes)
+            {
+                const uint32_t chunk = std::min(bytes, size - src);
+                std::memcpy(dst, m_activeVuData + src, chunk);
+                dst += chunk;
+                bytes -= chunk;
+                src = 0u;
+            }
+            m_xgkick.copiedBytes = std::max(m_xgkick.copiedBytes, end);
+            if (m_xgkick.copiedBytes >= m_xgkick.currentTagEnd)
+            {
+                if (m_xgkick.currentTagEop)
+                    finishXgkick();
+                else
+                {
+                    m_xgkick.currentTagEnd = 0u;
+                    m_xgkick.currentTagEop = false;
+                }
+            }
         }
     };
-    while (m_xgkick.copiedBytes + 16u <= XgkickPipeline::kBufferSize && (size & 15u) == 0u)
+
+    if (qwordAddress == vu1jit::kXgkickCatchUp)
     {
-        uint64_t tagLo = 0;
-        std::memcpy(&tagLo, m_activeVuData + (m_xgkick.sourceAddress + m_xgkick.copiedBytes) % size, sizeof(tagLo));
-        const uint32_t nloop = static_cast<uint32_t>(tagLo & 0x7FFFu);
-        const uint32_t format = static_cast<uint32_t>((tagLo >> 58) & 0x3u);
-        uint32_t nreg = static_cast<uint32_t>((tagLo >> 60) & 0xFu);
-        if (nreg == 0u)
-            nreg = 16u;
-        uint64_t tagBytes = 16u;
-        if (format == 0u)
-            tagBytes += static_cast<uint64_t>(nloop) * nreg * 16u;
-        else if (format == 1u)
-            tagBytes += ((static_cast<uint64_t>(nloop) * nreg + 1u) & ~1ull) * 8u;
-        else if (format == 2u)
-            tagBytes += static_cast<uint64_t>(nloop) * 16u;
-        else
-            break;
-        if (tagBytes > XgkickPipeline::kBufferSize - m_xgkick.copiedBytes)
-            break;
-        copyBytes(static_cast<uint32_t>(tagBytes));
-        if (((tagLo >> 15) & 1u) != 0u)
+        // o k-esimo qword e lido no ciclo do XGKICK + 1 + 2k
+        const uint64_t c = g_vu1JitXgCyc;
+        if (m_xgkick.active && c > s_vu1XgIssueCyc)
         {
-            m_xgkick.totalBytes = m_xgkick.copiedBytes;
-            finishXgkick();
-            return;
+            const uint64_t qwords = (c - s_vu1XgIssueCyc + 1u) / 2u;
+            copyUpTo(static_cast<uint32_t>(std::min<uint64_t>(qwords * 16u, XgkickPipeline::kBufferSize)));
         }
+        g_vu1JitXgActive = m_xgkick.active;
+        return;
     }
-    // caminho antigo a partir de onde parou (o qword seguinte comeca uma GIFtag)
-    m_xgkick.currentTagEnd = 0u;
-    m_xgkick.currentTagEop = false;
-    for (uint32_t guard = 0; m_xgkick.active && guard < 0x20000u; ++guard)
-        progressXgkick();
+    // o anterior sai inteiro (no hardware o XGKICK seguinte espera por ele)
+    copyUpTo(~0u);
+    if (qwordAddress != vu1jit::kXgkickFinish)
+    {
+        startXgkick(qwordAddress);
+        s_vu1XgIssueCyc = g_vu1JitXgCyc;
+    }
+    g_vu1JitXgActive = m_xgkick.active;
 }
 
 void VU1Interpreter::jitSlowPair(uint32_t upper, uint32_t lower, uint32_t pc, uint32_t &workClip)
 {
+    // um XGKICK do JIT em curso termina antes (o par lento pode dar outro XGKICK pelo interpretador)
+    if (m_xgkick.active)
+        jitXgkick(vu1jit::kXgkickFinish);
     m_state.pc = pc;
     m_workingClip = workClip;
     if ((upper >> 31) & 1u)
@@ -337,6 +359,9 @@ int VU1Interpreter::jitTryRun(const uint8_t *vuCode, uint32_t codeSize, uint8_t 
         vu1JitNoteEntry(m_jitHash, m_state.pc & (vu0 ? 0xFF8u : 0x3FF8u), vu0);
         result = vu1jit::kBail;
     }
+    // XGKICK ainda em curso: o resto do pacote sai agora (se o interpretador continua, segue no ritmo dele)
+    if (m_xgkick.active && result != vu1jit::kBail)
+        jitXgkick(vu1jit::kXgkickFinish);
 
     m_workingClip = J.workClip;
     m_cycle += J.cyc;

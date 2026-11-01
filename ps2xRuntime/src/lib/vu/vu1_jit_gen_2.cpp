@@ -63,7 +63,7 @@ L_0010:
     ++cyc;
 L_0018:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[1]);
     }
     ++cyc;
     {
@@ -101,7 +101,7 @@ L_0040:
 L_0048:
     stallTo(J, cyc, J.vir[4]);
     {
-        storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<8>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0050:
@@ -157,7 +157,7 @@ L_0080:
 L_0088:
     stallTo(J, cyc, umax(umax(J.vfr[6][1], J.vfr[6][2]), J.vir[1]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,6));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,6));
     }
     ++cyc;
 L_0090:
@@ -188,7 +188,7 @@ L_00A0:
 L_00A8:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,2), bc<1>(V(J,5)))));
-        storeMem<1>(J, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -287,7 +287,7 @@ L_00F8:
 L_0100:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,5), _mm_set1_ps(J.st.q)));
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,10));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,10));
         storeVF<14>(J, 10, u_);
         J.vfr[10][0] = cyc + 4; J.vfr[10][1] = cyc + 4; J.vfr[10][2] = cyc + 4;
     }
@@ -303,7 +303,7 @@ L_0108:
 L_0110:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,11), _mm_set1_ps(J.st.q)));
-        storeMem<1>(J, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
         storeVF<14>(J, 11, u_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4; J.vfr[11][2] = cyc + 4;
     }
@@ -361,7 +361,7 @@ L_0138:
     ++cyc;
 L_0140:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (194)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (194)), V(J,10));
     }
     ++cyc;
 L_0148:
@@ -381,7 +381,7 @@ L_0150:
 L_0158:
     {
         const __m128 u_ = itof(V(J,7), 1.0f);
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,12));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,12));
         storeVF<1>(J, 7, u_);
         J.vfr[7][3] = cyc + 4;
     }
@@ -389,14 +389,14 @@ L_0158:
 L_0160:
     {
         const __m128 u_ = itof(V(J,9), (1.0f/4096.0f));
-        storeMem<1>(J, qw(J, J.st.vi[2] + (204)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (204)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
         storeVF<14>(J, 9, u_);
         J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vfr[9][2] = cyc + 4;
     }
     ++cyc;
 L_0168:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (196)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (196)), V(J,10));
     }
     ++cyc;
 L_0170:
@@ -472,7 +472,7 @@ L_01B0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[4][0], J.vfr[4][1]), umax(J.vfr[4][2], J.vfr[4][3])), umax(umax(J.vfr[10][0], J.vfr[10][1]), umax(J.vfr[10][2], J.vir[2]))));
     {
         const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-        storeMem<14>(J, qw(J, J.st.vi[2] + (194)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (194)), V(J,10));
         storeVF<15>(J, 8, u_);
         J.vfr[8][0] = cyc + 4; J.vfr[8][1] = cyc + 4; J.vfr[8][2] = cyc + 4; J.vfr[8][3] = cyc + 4;
     }
@@ -496,7 +496,7 @@ L_01C8:
     stallTo(J, cyc, umax(J.vfr[5][0], J.vfr[5][1]));
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,5), _mm_set1_ps(J.st.q)));
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,7));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,7));
         storeVF<14>(J, 5, u_);
         J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4;
     }
@@ -520,7 +520,7 @@ L_01E0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[8][0], J.vfr[8][1]), umax(J.vfr[8][2], J.vfr[5][0])), umax(umax(J.vfr[5][1], J.vfr[5][2]), J.vir[2])));
     {
         const __m128 u_ = ftoi(V(J,8), 16.0f);
-        storeMem<14>(J, qw(J, J.st.vi[2] + (198)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (198)), V(J,5));
         storeVF<14>(J, 5, u_);
         J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4;
     }
@@ -528,7 +528,7 @@ L_01E0:
 L_01E8:
     stallTo(J, cyc, umax(umax(J.vfr[11][0], J.vfr[11][1]), umax(J.vfr[11][2], J.vir[2])));
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (196)), V(J,11));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (196)), V(J,11));
     }
     ++cyc;
 L_01F0:
@@ -537,7 +537,7 @@ L_01F0:
         ++cyc; J.bkReg = -1;
         stallTo(J, cyc, umax(umax(J.vfr[5][0], J.vfr[5][1]), J.vfr[5][2]));
         {
-            storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,5));
+            storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (200)), V(J,5));
         }
         ++cyc;
         if (taken_) { goto L_0238; }
@@ -546,7 +546,7 @@ L_01F0:
 L_01F8:
     stallTo(J, cyc, umax(umax(J.vfr[5][0], J.vfr[5][1]), umax(J.vfr[5][2], J.vir[2])));
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (200)), V(J,5));
     }
     ++cyc;
 L_0200:
@@ -576,7 +576,7 @@ L_0218:
     stallTo(J, cyc, umax(J.vfr[5][0], J.vfr[5][1]));
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,5), _mm_set1_ps(J.st.q)));
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,7));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,7));
         storeVF<14>(J, 5, u_);
         J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4;
     }
@@ -592,7 +592,7 @@ L_0228:
     stallTo(J, cyc, umax(umax(umax(J.vfr[8][0], J.vfr[8][1]), umax(J.vfr[8][2], J.vfr[5][0])), umax(J.vfr[5][1], J.vfr[5][2])));
     {
         const __m128 u_ = ftoi(V(J,8), 16.0f);
-        storeMem<14>(J, qw(J, J.st.vi[2] + (198)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (198)), V(J,5));
         storeVF<14>(J, 5, u_);
         J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4;
     }
@@ -600,13 +600,13 @@ L_0228:
 L_0230:
     stallTo(J, cyc, umax(umax(J.vfr[5][0], J.vfr[5][1]), J.vfr[5][2]));
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (200)), V(J,5));
     }
     ++cyc;
 L_0238:
     stallTo(J, cyc, J.vir[1]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[1]);
     }
     ++cyc;
     {
@@ -646,7 +646,7 @@ L_0268:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+            storeMem<8>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x50; { J.cyc = cyc; return kBudget; } } goto L_0050; }
@@ -655,7 +655,7 @@ L_0268:
 L_0270:
     stallTo(J, cyc, umax(J.vir[1], J.vir[4]));
     {
-        storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<8>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0278:
@@ -692,7 +692,7 @@ L_0290:
         ++cyc; J.bkReg = -1;
         {
             const __m128 a_ = clampF(_mm_mul_ps(V(J,9), bc<0>(V(J,19))));
-            storeMem<15>(J, qw(J, J.st.vi[2] + (191)), V(J,13));
+            storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (191)), V(J,13));
             storeACC<14>(J, a_);
             J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
         }
@@ -704,7 +704,7 @@ L_0298:
     stallTo(J, cyc, umax(umax(umax(umax(J.vfr[9][0], J.vfr[9][1]), umax(J.vfr[9][2], J.vfr[19][0])), umax(umax(J.vfr[13][0], J.vfr[13][1]), umax(J.vfr[13][2], J.vfr[13][3]))), J.vir[2]));
     {
         const __m128 a_ = clampF(_mm_mul_ps(V(J,9), bc<0>(V(J,19))));
-        storeMem<15>(J, qw(J, J.st.vi[2] + (191)), V(J,13));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (191)), V(J,13));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -760,7 +760,7 @@ L_02C8:
 L_02D0:
     {
         const __m128 u_ = ftoi(V(J,14), 1.0f);
-        storeMem<14>(J, qw(J, J.st.vi[2] + (198)), V(J,13));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (198)), V(J,13));
         storeVF<14>(J, 13, u_);
         J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
     }
@@ -769,7 +769,7 @@ L_02D8:
     stallTo(J, cyc, umax(umax(J.vfr[17][0], J.vfr[17][1]), J.vfr[17][2]));
     {
         const __m128 u_ = vmin(V(J,17), _mm_set1_ps(vfLane(J,12,3)));
-        storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (200)), V(J,19));
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4;
     }
@@ -786,7 +786,7 @@ L_02E8:
     stallTo(J, cyc, umax(umax(umax(J.vfr[14][0], J.vfr[14][1]), umax(J.vfr[14][2], J.vfr[13][0])), umax(J.vfr[13][1], J.vfr[13][2])));
     {
         const __m128 u_ = ftoi(V(J,14), 1.0f);
-        storeMem<15>(J, qw(J, J.st.vi[2] + (195)), V(J,13));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (195)), V(J,13));
         storeVF<14>(J, 13, u_);
         J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
     }
@@ -794,7 +794,7 @@ L_02E8:
 L_02F0:
     stallTo(J, cyc, J.vfr[5][3]);
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (197)), V(J,5));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (197)), V(J,5));
     }
     ++cyc;
 L_02F8:
@@ -803,7 +803,7 @@ L_02F8:
         ++cyc; J.bkReg = -1;
         stallTo(J, cyc, umax(umax(J.vfr[13][0], J.vfr[13][1]), J.vfr[13][2]));
         {
-            storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,13));
+            storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,13));
         }
         ++cyc;
         if (taken_) { goto L_0368; }
@@ -812,7 +812,7 @@ L_02F8:
 L_0300:
     stallTo(J, cyc, umax(umax(umax(J.vfr[13][0], J.vfr[13][1]), umax(J.vfr[13][2], J.vfr[13][3])), J.vir[2]));
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,13));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,13));
     }
     ++cyc;
 L_0308:
@@ -845,7 +845,7 @@ L_0320:
         const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,12), bc<3>(V(J,0)))));
         const uint32_t xm_ = exactMac<14, EX_MADD>(V(J,12), bc<3>(V(J,0)), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[2] + (198)), V(J,13));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (198)), V(J,13));
         storeVF<14>(J, 13, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
@@ -892,25 +892,25 @@ L_0348:
 L_0350:
     stallTo(J, cyc, umax(umax(J.vfr[17][0], J.vfr[17][1]), J.vfr[17][2]));
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,17));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (200)), V(J,17));
     }
     ++cyc;
 L_0358:
     stallTo(J, cyc, J.vfr[5][3]);
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (197)), V(J,5));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (197)), V(J,5));
     }
     ++cyc;
 L_0360:
     stallTo(J, cyc, umax(umax(J.vfr[13][0], J.vfr[13][1]), J.vfr[13][2]));
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,13));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,13));
     }
     ++cyc;
 L_0368:
     stallTo(J, cyc, J.vir[1]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[1]);
     }
     ++cyc;
     {
@@ -950,7 +950,7 @@ L_0398:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+            storeMem<8>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x80; { J.cyc = cyc; return kBudget; } } goto L_0080; }
@@ -959,13 +959,13 @@ L_0398:
 L_03A0:
     stallTo(J, cyc, umax(J.vir[1], J.vir[4]));
     {
-        storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<8>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_03A8:
     stallTo(J, cyc, umax(J.vir[3], J.vir[5]));
     {
-        storeMem<1>(J, qw(J, J.st.vi[3] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[3] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
     }
     ++cyc;
 L_03B0:
@@ -978,7 +978,7 @@ L_03B0:
 L_03B8:
     stallTo(J, cyc, umax(J.vir[2], J.vir[5]));
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
     }
     ++cyc;
 L_03C0:
@@ -986,7 +986,7 @@ L_03C0:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
+            storeMem<8>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x90; { J.cyc = cyc; return kBudget; } } goto L_0090; }
@@ -995,7 +995,7 @@ L_03C0:
 L_03C8:
     stallTo(J, cyc, umax(J.vir[1], J.vir[3]));
     {
-        storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
+        storeMem<8>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
     }
     ++cyc;
 L_03D0:
@@ -1060,7 +1060,7 @@ L_0400:
         const __m128 u_ = clampF(_mm_sub_ps(V(J,16), V(J,5)));
         const uint32_t xm_ = exactMac<14, EX_SUB>(V(J,16), V(J,5), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-4)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-4)), V(J,20));
         storeVF<14>(J, 6, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[6][0] = cyc + 4; J.vfr[6][1] = cyc + 4; J.vfr[6][2] = cyc + 4;
@@ -1082,7 +1082,7 @@ L_0410:
         const __m128 a_ = clampF(_mm_mul_ps(V(J,1), bc<0>(V(J,21))));
         const uint32_t xm_ = exactMac<15, EX_MUL>(V(J,1), bc<0>(V(J,21)), ACC(J));
         const __m128 ax_ = fixExact<15>(a_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,18));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,18));
         storeACC<15>(J, ax_);
         pushMac(J, cyc, xm_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
@@ -1135,7 +1135,7 @@ L_0438:
 L_0440:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,9), bc<1>(V(J,20)))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
         storeACC<4>(J, a_);
         J.accr[1] = cyc + 1;
     }
@@ -1176,7 +1176,7 @@ L_0460:
 L_0468:
     {
         const __m128 u_ = vmax(V(J,19), V(J,19));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,7));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,7));
         storeVF<12>(J, 16, u_);
         J.vfr[16][0] = cyc + 4; J.vfr[16][1] = cyc + 4;
     }
@@ -1222,7 +1222,7 @@ L_0490:
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,18), _mm_set1_ps(J.st.q)));
         const uint32_t xm_ = exactMac<14, EX_MUL>(V(J,18), _mm_set1_ps(J.st.q), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,11));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,11));
         storeVF<14>(J, 18, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[18][0] = cyc + 4; J.vfr[18][1] = cyc + 4; J.vfr[18][2] = cyc + 4;
@@ -1282,7 +1282,7 @@ L_04C0:
         const __m128 u_ = clampF(_mm_sub_ps(V(J,16), V(J,5)));
         const uint32_t xm_ = exactMac<14, EX_SUB>(V(J,16), V(J,5), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-4)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-4)), V(J,20));
         storeVF<14>(J, 20, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[20][0] = cyc + 4; J.vfr[20][1] = cyc + 4; J.vfr[20][2] = cyc + 4;
@@ -1291,7 +1291,7 @@ L_04C0:
 L_04C8:
     {
         const __m128 u_ = ftoi(V(J,5), 16.0f);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
         storeVF<14>(J, 1, u_);
         J.vfr[1][0] = cyc + 4; J.vfr[1][1] = cyc + 4; J.vfr[1][2] = cyc + 4;
     }
@@ -1313,7 +1313,7 @@ L_04D8:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,20), bc<0>(V(J,8))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,20), bc<0>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,18));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,18));
         storeVF<12>(J, 20, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[20][0] = cyc + 4; J.vfr[20][1] = cyc + 4;
@@ -1322,7 +1322,7 @@ L_04D8:
 L_04E0:
     stallTo(J, cyc, umax(umax(J.vfr[1][0], J.vfr[1][1]), J.vfr[1][2]));
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,1));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,1));
     }
     ++cyc;
 L_04E8:
@@ -1400,7 +1400,7 @@ L_0530:
             const __m128 u_ = clampF(_mm_mul_ps(V(J,20), bc<0>(V(J,8))));
             const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,20), bc<0>(V(J,8)), ACC(J));
             const __m128 ux_ = fixExact<12>(u_, xm_);
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
             storeVF<12>(J, 17, ux_);
             pushMac(J, cyc, xm_);
             J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
@@ -1415,7 +1415,7 @@ L_0538:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,20), bc<0>(V(J,8))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,20), bc<0>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 17, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
@@ -1435,7 +1435,7 @@ L_0550:
         const __m128 u_ = clampF(_mm_sub_ps(V(J,16), V(J,5)));
         const uint32_t xm_ = exactMac<14, EX_SUB>(V(J,16), V(J,5), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-4)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-4)), V(J,20));
         storeVF<14>(J, 20, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[20][0] = cyc + 4; J.vfr[20][1] = cyc + 4; J.vfr[20][2] = cyc + 4;
@@ -1444,7 +1444,7 @@ L_0550:
 L_0558:
     {
         const __m128 u_ = ftoi(V(J,5), 16.0f);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,18));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,18));
         storeVF<14>(J, 1, u_);
         J.vfr[1][0] = cyc + 4; J.vfr[1][1] = cyc + 4; J.vfr[1][2] = cyc + 4;
     }
@@ -1475,7 +1475,7 @@ L_0568:
 L_0570:
     stallTo(J, cyc, umax(umax(J.vfr[1][0], J.vfr[1][1]), J.vfr[1][2]));
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,1));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,1));
     }
     ++cyc;
 L_0578:
@@ -1544,7 +1544,7 @@ L_05B0:
 L_05B8:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,20), bc<0>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 17, u_);
         J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
     }
@@ -1569,27 +1569,27 @@ L_05D0:
     ++cyc;
 L_05D8:
     {
-        storeMem<2>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<2>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
     }
     ++cyc;
 L_05E0:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
 L_05E8:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
 L_05F0:
     {
-        storeMem<2>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<2>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_05F8:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -1632,12 +1632,12 @@ L_0628:
     ++cyc;
 L_0630:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[5]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[5]);
     }
     ++cyc;
 L_0638:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,15));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,15));
     }
     ++cyc;
 L_0640:
@@ -1706,7 +1706,7 @@ L_0680:
     ++cyc;
 L_0688:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-8)), V(J,3));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-8)), V(J,3));
     }
     ++cyc;
 L_0690:
@@ -1717,7 +1717,7 @@ L_0690:
     ++cyc;
 L_0698:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-7)), V(J,2));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-7)), V(J,2));
     }
     ++cyc;
 L_06A0:
@@ -1728,7 +1728,7 @@ L_06A0:
     ++cyc;
 L_06A8:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (-6)), V(J,5));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (-6)), V(J,5));
     }
     ++cyc;
 L_06B0:
@@ -1739,7 +1739,7 @@ L_06B0:
     ++cyc;
 L_06B8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-5)), V(J,4));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-5)), V(J,4));
     }
     ++cyc;
 L_06C0:
@@ -1750,12 +1750,12 @@ L_06C0:
     ++cyc;
 L_06C8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-4)), V(J,1));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-4)), V(J,1));
     }
     ++cyc;
 L_06D0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-3)), V(J,3));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-3)), V(J,3));
     }
     ++cyc;
 L_06D8:
@@ -1766,17 +1766,17 @@ L_06D8:
     ++cyc;
 L_06E0:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (-2)), V(J,2));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (-2)), V(J,2));
     }
     ++cyc;
 L_06E8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-1)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-1)), V(J,5));
     }
     ++cyc;
 L_06F0:
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_06F8:
@@ -1787,12 +1787,12 @@ L_06F8:
     ++cyc;
 L_0700:
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0708:
     {
-        storeMem<8>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
+        storeMem<8>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
     }
     ++cyc;
 L_0710:
@@ -1800,7 +1800,7 @@ L_0710:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,15));
+            storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,15));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0xC0; { J.cyc = cyc; return kBudget; } } goto L_00C0; }
@@ -1809,7 +1809,7 @@ L_0710:
 L_0718:
     stallTo(J, cyc, umax(umax(J.vfr[15][1], J.vfr[15][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,15));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,15));
     }
     ++cyc;
 L_0720:
@@ -2171,7 +2171,7 @@ L_08B8:
     stallTo(J, cyc, umax(umax(J.vfr[7][2], J.vfr[5][1]), J.vfr[5][2]));
     {
         const __m128 u_ = clampF(_mm_add_ps(V(J,0), bc<2>(V(J,7))));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,5));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,5));
         storeVF<4>(J, 18, u_);
         J.vfr[18][1] = cyc + 4;
     }
@@ -2180,7 +2180,7 @@ L_08C0:
     stallTo(J, cyc, J.vfr[7][0]);
     {
         const __m128 u_ = clampF(_mm_add_ps(V(J,0), bc<0>(V(J,7))));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
         storeVF<4>(J, 15, u_);
         J.vfr[15][1] = cyc + 4;
     }
@@ -2298,7 +2298,7 @@ L_0930:
 L_0938:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,7), bc<1>(V(J,19)))));
-        storeMem<15>(J, qw(J, J.st.vi[4] + (2)), V(J,11));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (2)), V(J,11));
         storeACC<4>(J, a_);
         J.accr[1] = cyc + 1;
     }
@@ -2450,7 +2450,7 @@ L_09B0:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,19), V(J,17)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,19), V(J,17), ACC(J));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,23));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,23));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -2507,7 +2507,7 @@ L_09D8:
 L_09E0:
     {
         const __m128 u_ = itof(V(J,6), (1.0f/4096.0f));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
         storeVF<12>(J, 6, u_);
         J.vfr[6][0] = cyc + 4; J.vfr[6][1] = cyc + 4;
     }
@@ -2515,7 +2515,7 @@ L_09E0:
 L_09E8:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,8))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,21));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,21));
         storeVF<12>(J, 17, u_);
         J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
     }
@@ -2523,7 +2523,7 @@ L_09E8:
 L_09F0:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,20), _mm_set1_ps(J.st.q)));
-        storeMem<15>(J, qw(J, J.st.vi[4] + (2)), V(J,11));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (2)), V(J,11));
         storeVF<14>(J, 20, u_);
         J.vfr[20][0] = cyc + 4; J.vfr[20][1] = cyc + 4; J.vfr[20][2] = cyc + 4;
     }
@@ -2531,7 +2531,7 @@ L_09F0:
 L_09F8:
     {
         const __m128 a_ = clampF(_mm_mul_ps(V(J,15), bc<0>(V(J,23))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-4)), V(J,22));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-4)), V(J,22));
         storeACC<4>(J, a_);
         J.accr[1] = cyc + 1;
     }
@@ -2665,7 +2665,7 @@ L_0A60:
         const __m128 u_ = clampF(_mm_add_ps(V(J,6), bc<3>(V(J,6))));
         const uint32_t xm_ = exactMac<4, EX_ADD>(V(J,6), bc<3>(V(J,6)), ACC(J));
         const __m128 ux_ = fixExact<4>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,21));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,21));
         storeVF<4>(J, 6, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[6][1] = cyc + 4;
@@ -2702,17 +2702,17 @@ L_0A80:
     ++cyc;
 L_0A88:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
     }
     ++cyc;
 L_0A90:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,20));
     }
     ++cyc;
 L_0A98:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-4)), V(J,6));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-4)), V(J,6));
     }
     ++cyc;
 L_0AA0:
@@ -2729,27 +2729,27 @@ L_0AA8:
     ++cyc;
 L_0AB0:
     {
-        storeMem<2>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<2>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
     }
     ++cyc;
 L_0AB8:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
 L_0AC0:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
 L_0AC8:
     {
-        storeMem<2>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<2>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_0AD0:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -2792,12 +2792,12 @@ L_0B00:
     ++cyc;
 L_0B08:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[5]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[5]);
     }
     ++cyc;
 L_0B10:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,5));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,5));
     }
     ++cyc;
 L_0B18:
@@ -2866,7 +2866,7 @@ L_0B58:
     ++cyc;
 L_0B60:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-8)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-8)), V(J,20));
     }
     ++cyc;
 L_0B68:
@@ -2877,7 +2877,7 @@ L_0B68:
     ++cyc;
 L_0B70:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-7)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-7)), V(J,19));
     }
     ++cyc;
 L_0B78:
@@ -2888,7 +2888,7 @@ L_0B78:
     ++cyc;
 L_0B80:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (-6)), V(J,22));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (-6)), V(J,22));
     }
     ++cyc;
 L_0B88:
@@ -2899,7 +2899,7 @@ L_0B88:
     ++cyc;
 L_0B90:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-5)), V(J,21));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-5)), V(J,21));
     }
     ++cyc;
 L_0B98:
@@ -2910,12 +2910,12 @@ L_0B98:
     ++cyc;
 L_0BA0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-4)), V(J,6));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-4)), V(J,6));
     }
     ++cyc;
 L_0BA8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-3)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-3)), V(J,20));
     }
     ++cyc;
 L_0BB0:
@@ -2926,17 +2926,17 @@ L_0BB0:
     ++cyc;
 L_0BB8:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (-2)), V(J,19));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (-2)), V(J,19));
     }
     ++cyc;
 L_0BC0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-1)), V(J,22));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-1)), V(J,22));
     }
     ++cyc;
 L_0BC8:
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0BD0:
@@ -2947,12 +2947,12 @@ L_0BD0:
     ++cyc;
 L_0BD8:
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0BE0:
     {
-        storeMem<8>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
+        storeMem<8>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
     }
     ++cyc;
 L_0BE8:
@@ -2960,7 +2960,7 @@ L_0BE8:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,5));
+            storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,5));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x8C8; { J.cyc = cyc; return kBudget; } } goto L_08C8; }
@@ -2969,7 +2969,7 @@ L_0BE8:
 L_0BF0:
     stallTo(J, cyc, umax(umax(J.vfr[5][1], J.vfr[5][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,5));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,5));
     }
     ++cyc;
 L_0BF8:
@@ -3060,13 +3060,13 @@ L_0C50:
     ++cyc;
 L_0C58:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,17));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,17));
     }
     ++cyc;
 L_0C60:
     {
         const __m128 u_ = ftoi(V(J,16), 16.0f);
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-6)), V(J,19));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-6)), V(J,19));
         storeVF<14>(J, 19, u_);
         J.vfr[19][0] = cyc + 4; J.vfr[19][1] = cyc + 4; J.vfr[19][2] = cyc + 4;
     }
@@ -3113,17 +3113,17 @@ L_0C90:
     ++cyc;
 L_0C98:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
     }
     ++cyc;
 L_0CA0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,19));
     }
     ++cyc;
 L_0CA8:
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,16));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,16));
     }
     ++cyc;
 L_0CB0:
@@ -3143,7 +3143,7 @@ L_0CC0:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
         }
         ++cyc;
         if (taken_) { goto L_0E28; }
@@ -3152,7 +3152,7 @@ L_0CC0:
 L_0CC8:
     stallTo(J, cyc, umax(J.vir[4], J.vir[9]));
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
     }
     ++cyc;
 L_0CD0:
@@ -3196,7 +3196,7 @@ L_0CE8:
     ++cyc;
 L_0CF0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,20));
     }
     ++cyc;
 L_0CF8:
@@ -3246,7 +3246,7 @@ L_0D20:
 L_0D28:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,11), bc<2>(V(J,8)))));
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-6)), V(J,19));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-6)), V(J,19));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -3291,17 +3291,17 @@ L_0D50:
     ++cyc;
 L_0D58:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,17));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,17));
     }
     ++cyc;
 L_0D60:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
     }
     ++cyc;
 L_0D68:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,19));
     }
     ++cyc;
 L_0D70:
@@ -3320,7 +3320,7 @@ L_0D78:
     ++cyc;
 L_0D80:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
     }
     ++cyc;
 L_0D88:
@@ -3328,7 +3328,7 @@ L_0D88:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,16));
+            storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,16));
         }
         ++cyc;
         if (taken_) { goto L_0E28; }
@@ -3337,7 +3337,7 @@ L_0D88:
 L_0D90:
     stallTo(J, cyc, umax(umax(umax(J.vfr[16][0], J.vfr[16][1]), umax(J.vfr[16][2], J.vfr[16][3])), J.vir[4]));
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,16));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,16));
     }
     ++cyc;
 L_0D98:
@@ -3406,7 +3406,7 @@ L_0DC8:
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,11), bc<2>(V(J,8)))));
         const uint32_t xm_ = exactMac<14, EX_MADD>(V(J,11), bc<2>(V(J,8)), ACC(J));
         const __m128 ax_ = fixExact<14>(a_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,17));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,17));
         storeACC<14>(J, ax_);
         pushMac(J, cyc, xm_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
@@ -3458,7 +3458,7 @@ L_0E00:
     stallTo(J, cyc, umax(umax(umax(J.vfr[16][0], J.vfr[16][1]), umax(J.vfr[16][2], J.vfr[16][3])), umax(umax(J.vfr[17][0], J.vfr[17][1]), J.vfr[17][2])));
     {
         const __m128 u_ = ftoi(V(J,16), 1.0f);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,17));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,17));
         storeVF<15>(J, 16, u_);
         J.vfr[16][0] = cyc + 4; J.vfr[16][1] = cyc + 4; J.vfr[16][2] = cyc + 4; J.vfr[16][3] = cyc + 4;
     }
@@ -3478,18 +3478,18 @@ L_0E10:
     ++cyc;
 L_0E18:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
     }
     ++cyc;
 L_0E20:
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,16));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,16));
     }
     ++cyc;
 L_0E28:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -3526,7 +3526,7 @@ L_0E50:
     ++cyc;
 L_0E58:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,15));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,15));
     }
     ++cyc;
 L_0E60:
@@ -5218,7 +5218,7 @@ L_19D0:
 L_19D8:
     {
         const __m128 u_ = ftoi(V(J,13), 16.0f);
-        storeMem<12>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<12>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4; J.vir[4] = cyc + 1;
     }
@@ -5257,7 +5257,7 @@ L_19F8:
         ++cyc; J.bkReg = -1;
         {
             resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,12), _mm_set1_ps(J.st.q)));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
             storeVF<14>(J, 13, u_);
             J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
         }
@@ -5269,7 +5269,7 @@ L_1A00:
     stallTo(J, cyc, umax(umax(J.vfr[12][0], J.vfr[12][1]), umax(J.vfr[12][2], J.vir[4])));
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,12), _mm_set1_ps(J.st.q)));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
         storeVF<14>(J, 13, u_);
         J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
     }
@@ -5285,7 +5285,7 @@ L_1A08:
         stallTo(J, cyc, umax(umax(umax(J.vfr[9][0], J.vfr[9][1]), umax(J.vfr[14][0], J.vfr[14][1])), umax(J.vfr[14][2], J.vir[4])));
         {
             const __m128 u_ = itof(V(J,9), (1.0f/4096.0f));
-            storeMem<14>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+            storeMem<14>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
             storeVF<12>(J, 9, u_);
             J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vir[4] = cyc + 1;
         }
@@ -5297,7 +5297,7 @@ L_1A10:
     stallTo(J, cyc, umax(umax(umax(J.vfr[9][0], J.vfr[9][1]), umax(J.vfr[14][0], J.vfr[14][1])), umax(J.vfr[14][2], J.vir[4])));
     {
         const __m128 u_ = itof(V(J,9), (1.0f/4096.0f));
-        storeMem<14>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<14>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         storeVF<12>(J, 9, u_);
         J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vir[4] = cyc + 1;
     }
@@ -5332,7 +5332,7 @@ L_1A28:
 L_1A30:
     {
         const __m128 u_ = ftoi(V(J,13), 16.0f);
-        storeMem<12>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<12>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4; J.vir[4] = cyc + 1;
     }
@@ -5361,7 +5361,7 @@ L_1A50:
         ++cyc; J.bkReg = -1;
         {
             resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,12), _mm_set1_ps(J.st.q)));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
             storeVF<14>(J, 13, u_);
             J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
         }
@@ -5373,7 +5373,7 @@ L_1A58:
     stallTo(J, cyc, umax(umax(J.vfr[12][0], J.vfr[12][1]), umax(J.vfr[12][2], J.vir[4])));
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,12), _mm_set1_ps(J.st.q)));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
         storeVF<14>(J, 13, u_);
         J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
     }
@@ -5382,7 +5382,7 @@ L_1A60:
     stallTo(J, cyc, umax(umax(umax(J.vfr[9][0], J.vfr[9][1]), umax(J.vfr[14][0], J.vfr[14][1])), umax(J.vfr[14][2], J.vir[4])));
     {
         const __m128 u_ = itof(V(J,9), (1.0f/4096.0f));
-        storeMem<14>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<14>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         storeVF<12>(J, 9, u_);
         J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vir[4] = cyc + 1;
     }
@@ -5407,7 +5407,7 @@ L_1A78:
     stallTo(J, cyc, umax(J.vfr[9][0], J.vfr[9][1]));
     {
         const __m128 u_ = ftoi(V(J,13), 16.0f);
-        storeMem<12>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<12>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4; J.vir[4] = cyc + 1;
     }
@@ -5433,7 +5433,7 @@ L_1A98:
         const bool taken_ = (int16_t)rb(J,13) != (int16_t)rb(J,1);
         ++cyc; J.bkReg = -1;
         {
-            storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
         }
         ++cyc;
         if (taken_) { goto L_1AD0; }
@@ -5442,7 +5442,7 @@ L_1A98:
 L_1AA0:
     stallTo(J, cyc, J.vir[4]);
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
     }
     ++cyc;
 L_1AA8:
@@ -5452,19 +5452,19 @@ L_1AA8:
 L_1AB0:
     stallTo(J, cyc, umax(umax(J.vfr[14][0], J.vfr[14][1]), umax(J.vfr[14][2], J.vir[4])));
     {
-        storeMem<14>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<14>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         J.vir[4] = cyc + 1;
     }
     ++cyc;
 L_1AB8:
     stallTo(J, cyc, J.vfr[22][3]);
     {
-        storeMem<1>(J, qw(J, J.st.vi[0] + (18)), V(J,22));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[0] + (18)), V(J,22));
     }
     ++cyc;
 L_1AC0:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
 L_1AC8:
@@ -5594,7 +5594,7 @@ L_1B58:
 L_1B60:
     {
         const __m128 u_ = clampF(_mm_sub_ps(V(J,0), bc<3>(V(J,0))));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,11));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,11));
         storeVF<2>(J, 8, u_);
         J.vfr[8][2] = cyc + 4;
     }
@@ -5602,7 +5602,7 @@ L_1B60:
 L_1B68:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
         storeVF<1>(J, 5, u_);
         J.vfr[5][3] = cyc + 4;
     }
@@ -6051,7 +6051,7 @@ L_1D40:
     ++cyc;
 L_1D48:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,5));
     }
     ++cyc;
 L_1D50:
@@ -6059,7 +6059,7 @@ L_1D50:
         const bool taken_ = (int16_t)rb(J,5) != (int16_t)rb(J,4);
         ++cyc; J.bkReg = -1;
         {
-            storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,7));
+            storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,7));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x1C00; { J.cyc = cyc; return kBudget; } } goto L_1C00; }
@@ -6068,7 +6068,7 @@ L_1D50:
 L_1D58:
     stallTo(J, cyc, umax(umax(umax(J.vfr[7][0], J.vfr[7][1]), umax(J.vfr[7][2], J.vfr[7][3])), J.vir[4]));
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,7));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,7));
     }
     ++cyc;
 L_1D60:
@@ -6374,7 +6374,7 @@ L_1E88:
     ++cyc;
 L_1E90:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,5));
     }
     ++cyc;
 L_1E98:
@@ -6412,7 +6412,7 @@ L_1EC0:
         const bool taken_ = (int16_t)rb(J,5) != (int16_t)rb(J,4);
         ++cyc; J.bkReg = -1;
         {
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x1D78; { J.cyc = cyc; return kBudget; } } goto L_1D78; }
@@ -6421,7 +6421,7 @@ L_1EC0:
 L_1EC8:
     stallTo(J, cyc, umax(J.vir[1], J.vir[4]));
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_1ED0:
@@ -6433,13 +6433,13 @@ L_1ED0:
 L_1ED8:
     stallTo(J, cyc, umax(umax(J.vfr[5][1], J.vfr[5][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,5));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,5));
     }
     ++cyc;
 L_1EE0:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -6476,7 +6476,7 @@ L_1F08:
     ++cyc;
 L_1F10:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,11));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,11));
     }
     ++cyc;
 L_1F18:
@@ -6841,7 +6841,7 @@ L_20B8:
     stallTo(J, cyc, umax(J.vfr[8][1], J.vfr[8][2]));
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,8));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,8));
         storeVF<12>(J, 6, u_);
         J.vfr[6][0] = cyc + 4; J.vfr[6][1] = cyc + 4;
     }
@@ -6849,7 +6849,7 @@ L_20B8:
 L_20C0:
     {
         const __m128 u_ = clampF(_mm_sub_ps(V(J,0), bc<3>(V(J,0))));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
         storeVF<2>(J, 7, u_);
         J.vfr[7][2] = cyc + 4;
     }
@@ -7160,7 +7160,7 @@ L_21F0:
     ++cyc;
 L_21F8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,9));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,9));
     }
     ++cyc;
 L_2200:
@@ -7198,7 +7198,7 @@ L_2228:
         const bool taken_ = (int16_t)rb(J,5) != (int16_t)rb(J,4);
         ++cyc; J.bkReg = -1;
         {
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x20E0; { J.cyc = cyc; return kBudget; } } goto L_20E0; }
@@ -7207,7 +7207,7 @@ L_2228:
 L_2230:
     stallTo(J, cyc, umax(J.vir[1], J.vir[4]));
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_2238:
@@ -7219,13 +7219,13 @@ L_2238:
 L_2240:
     stallTo(J, cyc, umax(umax(J.vfr[9][1], J.vfr[9][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,9));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,9));
     }
     ++cyc;
 L_2248:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -7262,7 +7262,7 @@ L_2270:
     ++cyc;
 L_2278:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,8));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,8));
     }
     ++cyc;
 L_2280:
@@ -7442,7 +7442,7 @@ L_2328:
     stallTo(J, cyc, umax(umax(J.vfr[9][1], J.vfr[9][2]), J.vir[1]));
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,9));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,9));
         storeVF<14>(J, 10, u_);
         J.vfr[10][0] = cyc + 4; J.vfr[10][1] = cyc + 4; J.vfr[10][2] = cyc + 4;
     }
@@ -7450,7 +7450,7 @@ L_2328:
 L_2330:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
         storeVF<14>(J, 11, u_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4; J.vfr[11][2] = cyc + 4;
     }
@@ -7899,7 +7899,7 @@ L_2508:
     ++cyc;
 L_2510:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,5));
     }
     ++cyc;
 L_2518:
@@ -7907,7 +7907,7 @@ L_2518:
         const bool taken_ = (int16_t)rb(J,5) != (int16_t)rb(J,4);
         ++cyc; J.bkReg = -1;
         {
-            storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,7));
+            storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,7));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x23C8; { J.cyc = cyc; return kBudget; } } goto L_23C8; }
@@ -7916,7 +7916,7 @@ L_2518:
 L_2520:
     stallTo(J, cyc, umax(umax(umax(J.vfr[7][0], J.vfr[7][1]), umax(J.vfr[7][2], J.vfr[7][3])), J.vir[4]));
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,7));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,7));
     }
     ++cyc;
 L_2528:
@@ -8192,7 +8192,7 @@ L_2638:
 L_2640:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,3), bc<2>(V(J,14)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,16));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -8275,7 +8275,7 @@ L_2680:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,14), bc<0>(V(J,8))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,14), bc<0>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,16));
         storeVF<12>(J, 11, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
@@ -8311,7 +8311,7 @@ L_2698:
 L_26A0:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,7), bc<2>(V(J,15)))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -8431,7 +8431,7 @@ L_2710:
 L_2718:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q)));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,16));
         storeVF<14>(J, 16, u_);
         J.vfr[16][0] = cyc + 4; J.vfr[16][1] = cyc + 4; J.vfr[16][2] = cyc + 4;
     }
@@ -8476,7 +8476,7 @@ L_2740:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,12), bc<0>(V(J,8))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,12), bc<0>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 12, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[12][0] = cyc + 4; J.vfr[12][1] = cyc + 4;
@@ -8532,7 +8532,7 @@ L_2780:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,13), V(J,11)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,13), V(J,11), ACC(J));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -8544,7 +8544,7 @@ L_2788:
     ++cyc;
 L_2790:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,16));
     }
     ++cyc;
 L_2798:
@@ -8577,7 +8577,7 @@ L_27B8:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,13), bc<0>(V(J,8))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
             storeVF<12>(J, 11, u_);
             J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
         }
@@ -8589,7 +8589,7 @@ L_27C0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[13][0], J.vfr[13][1]), umax(J.vfr[8][0], J.vir[2])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,13), bc<0>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 11, u_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
     }
@@ -8618,7 +8618,7 @@ L_27D8:
 L_27E0:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q)));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,16));
         storeVF<14>(J, 16, u_);
         J.vfr[16][0] = cyc + 4; J.vfr[16][1] = cyc + 4; J.vfr[16][2] = cyc + 4;
     }
@@ -8711,7 +8711,7 @@ L_2840:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,13), V(J,11)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,13), V(J,11), ACC(J));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -8723,7 +8723,7 @@ L_2848:
     ++cyc;
 L_2850:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,16));
     }
     ++cyc;
 L_2858:
@@ -8756,7 +8756,7 @@ L_2878:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,13), bc<0>(V(J,8))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
             storeVF<12>(J, 11, u_);
             J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
         }
@@ -8768,7 +8768,7 @@ L_2880:
     stallTo(J, cyc, umax(umax(umax(J.vfr[13][0], J.vfr[13][1]), umax(J.vfr[8][0], J.vir[2])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,13), bc<0>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 11, u_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
     }
@@ -8820,7 +8820,7 @@ L_28B0:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<2>(V(J,8))));
         const uint32_t xm_ = exactMac<8, EX_MUL>(V(J,8), bc<2>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<8>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,1));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,1));
         storeVF<8>(J, 8, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[8][0] = cyc + 4;
@@ -8881,7 +8881,7 @@ L_28F0:
 L_28F8:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,1), bc<0>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 11, u_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
     }
@@ -8895,13 +8895,13 @@ L_2900:
 L_2908:
     stallTo(J, cyc, umax(umax(J.vfr[1][1], J.vfr[1][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,1));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,1));
     }
     ++cyc;
 L_2910:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -8938,7 +8938,7 @@ L_2938:
     ++cyc;
 L_2940:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,9));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,9));
     }
     ++cyc;
 L_2948:
@@ -9296,7 +9296,7 @@ L_2AE0:
     stallTo(J, cyc, umax(J.vfr[9][1], J.vfr[9][2]));
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,9));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,9));
         storeVF<14>(J, 6, u_);
         J.vfr[6][0] = cyc + 4; J.vfr[6][1] = cyc + 4; J.vfr[6][2] = cyc + 4;
     }
@@ -9304,7 +9304,7 @@ L_2AE0:
 L_2AE8:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
         storeVF<14>(J, 7, u_);
         J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4; J.vfr[7][2] = cyc + 4;
     }
@@ -9633,7 +9633,7 @@ L_2C18:
     stallTo(J, cyc, umax(umax(umax(J.vfr[17][0], J.vfr[17][1]), umax(J.vfr[17][2], J.vfr[14][0])), umax(umax(J.vfr[14][1], J.vfr[14][2]), J.vir[4])));
     {
         const __m128 u_ = itof(V(J,17), 1.0f);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-9)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-9)), V(J,14));
         storeVF<14>(J, 17, u_);
         J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4; J.vfr[17][2] = cyc + 4;
     }
@@ -9772,7 +9772,7 @@ L_2C88:
 L_2C90:
     {
         const __m128 u_ = itof(V(J,18), 1.0f);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-9)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-9)), V(J,14));
         storeVF<14>(J, 18, u_);
         J.vfr[18][0] = cyc + 4; J.vfr[18][1] = cyc + 4; J.vfr[18][2] = cyc + 4;
     }
@@ -9821,7 +9821,7 @@ L_2CB8:
 L_2CC0:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,12), bc<2>(V(J,18)))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-17)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-17)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -9900,7 +9900,7 @@ L_2D00:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,5), bc<2>(V(J,8))));
         const uint32_t xm_ = exactMac<8, EX_MUL>(V(J,5), bc<2>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<8>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-9)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-9)), V(J,14));
         storeVF<8>(J, 10, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[10][0] = cyc + 4;
@@ -9973,7 +9973,7 @@ L_2D40:
 L_2D48:
     {
         const __m128 u_ = ftoi(V(J,19), 16.0f);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-13)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-13)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4;
     }
@@ -10004,7 +10004,7 @@ L_2D60:
     ++cyc;
 L_2D68:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,14));
     }
     ++cyc;
 L_2D70:
@@ -10045,7 +10045,7 @@ L_2D90:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,8))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,19), bc<0>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 19, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[19][0] = cyc + 4; J.vfr[19][1] = cyc + 4;
@@ -10095,7 +10095,7 @@ L_2DC0:
     ++cyc;
 L_2DC8:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_2DD0:
@@ -10110,7 +10110,7 @@ L_2DD8:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,16), V(J,7)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,16), V(J,7), ACC(J));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,10));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -10150,7 +10150,7 @@ L_2E08:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<0>(V(J,14))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
             storeVF<12>(J, 7, u_);
             J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
         }
@@ -10162,7 +10162,7 @@ L_2E10:
     stallTo(J, cyc, umax(umax(umax(J.vfr[8][0], J.vfr[8][1]), umax(J.vfr[14][0], J.vir[2])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<0>(V(J,14))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 7, u_);
         J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
     }
@@ -10234,7 +10234,7 @@ L_2E50:
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q)));
         const uint32_t xm_ = exactMac<14, EX_MUL>(V(J,16), _mm_set1_ps(J.st.q), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-9)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-9)), V(J,14));
         storeVF<14>(J, 12, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[12][0] = cyc + 4; J.vfr[12][1] = cyc + 4; J.vfr[12][2] = cyc + 4;
@@ -10265,7 +10265,7 @@ L_2E68:
 L_2E70:
     {
         const __m128 u_ = clampF(_mm_sub_ps(V(J,6), V(J,12)));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,19));
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4;
     }
@@ -10288,7 +10288,7 @@ L_2E88:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,16), V(J,7)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,16), V(J,7), ACC(J));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -10347,7 +10347,7 @@ L_2EC0:
     ++cyc;
 L_2EC8:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_2ED0:
@@ -10362,7 +10362,7 @@ L_2ED8:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,16), V(J,7)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,16), V(J,7), ACC(J));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,19));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -10402,7 +10402,7 @@ L_2F08:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,8))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
             storeVF<12>(J, 7, u_);
             J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
         }
@@ -10414,7 +10414,7 @@ L_2F10:
     stallTo(J, cyc, umax(umax(umax(J.vfr[19][0], J.vfr[19][1]), umax(J.vfr[8][0], J.vir[2])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 7, u_);
         J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
     }
@@ -10484,7 +10484,7 @@ L_2F58:
     stallTo(J, cyc, umax(umax(J.vfr[19][0], J.vfr[19][1]), J.vfr[19][2]));
     {
         const __m128 u_ = ftoi(V(J,11), 16.0f);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,19));
         storeVF<14>(J, 19, u_);
         J.vfr[19][0] = cyc + 4; J.vfr[19][1] = cyc + 4; J.vfr[19][2] = cyc + 4;
     }
@@ -10549,7 +10549,7 @@ L_2F98:
 L_2FA0:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<2>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<8>(J, 5, u_);
         J.vfr[5][0] = cyc + 4;
     }
@@ -10567,7 +10567,7 @@ L_2FB0:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,16), V(J,7)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,16), V(J,7), ACC(J));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,19));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -10607,7 +10607,7 @@ L_2FE0:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,10))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
             storeVF<12>(J, 7, u_);
             J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
         }
@@ -10619,7 +10619,7 @@ L_2FE8:
     stallTo(J, cyc, umax(umax(umax(J.vfr[19][0], J.vfr[19][1]), umax(J.vfr[10][0], J.vir[2])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,10))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 7, u_);
         J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
     }
@@ -10686,7 +10686,7 @@ L_3028:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,16), V(J,7)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,16), V(J,7), ACC(J));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,10));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -10723,7 +10723,7 @@ L_3050:
 L_3058:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<0>(V(J,10))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 7, u_);
         J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
     }
@@ -10737,13 +10737,13 @@ L_3060:
 L_3068:
     stallTo(J, cyc, umax(umax(J.vfr[5][1], J.vfr[5][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,5));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,5));
     }
     ++cyc;
 L_3070:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -10780,7 +10780,7 @@ L_3098:
     ++cyc;
 L_30A0:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,9));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,9));
     }
     ++cyc;
 L_30A8:
@@ -10869,7 +10869,7 @@ L_3108:
     ++cyc;
 L_3110:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[1]);
     }
     ++cyc;
     {
@@ -11040,7 +11040,7 @@ L_31A0:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-            storeMem<15>(J, qw(J, J.st.vi[3] + (0)), V(J,18));
+            storeMem<15>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,18));
             storeVF<15>(J, 24, u_);
             J.vfr[24][0] = cyc + 4; J.vfr[24][1] = cyc + 4; J.vfr[24][2] = cyc + 4; J.vfr[24][3] = cyc + 4;
         }
@@ -11052,7 +11052,7 @@ L_31A8:
     stallTo(J, cyc, umax(umax(umax(umax(J.vfr[4][0], J.vfr[4][1]), umax(J.vfr[4][2], J.vfr[4][3])), umax(umax(J.vfr[18][0], J.vfr[18][1]), umax(J.vfr[18][2], J.vfr[18][3]))), J.vir[3]));
     {
         const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-        storeMem<15>(J, qw(J, J.st.vi[3] + (0)), V(J,18));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,18));
         storeVF<15>(J, 24, u_);
         J.vfr[24][0] = cyc + 4; J.vfr[24][1] = cyc + 4; J.vfr[24][2] = cyc + 4; J.vfr[24][3] = cyc + 4;
     }
@@ -11241,7 +11241,7 @@ L_3258:
 L_3260:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,1), bc<0>(V(J,27)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,26));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -11388,7 +11388,7 @@ L_32D8:
 L_32E0:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,21), bc<2>(V(J,28)))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -11396,7 +11396,7 @@ L_32E0:
 L_32E8:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,1), bc<0>(V(J,27)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,26));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -11493,7 +11493,7 @@ L_3338:
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q)));
         const uint32_t xm_ = exactMac<14, EX_MUL>(V(J,24), _mm_set1_ps(J.st.q), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,26));
         storeVF<14>(J, 26, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[26][0] = cyc + 4; J.vfr[26][1] = cyc + 4; J.vfr[26][2] = cyc + 4;
@@ -11558,7 +11558,7 @@ L_3370:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,24), bc<0>(V(J,17)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         storeVF<12>(J, 24, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[24][0] = cyc + 4; J.vfr[24][1] = cyc + 4;
@@ -11585,7 +11585,7 @@ L_3388:
 L_3390:
     {
         const __m128 a_ = clampF(zeroW(opProduct(V(J,23), V(J,24))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -11625,7 +11625,7 @@ L_33B8:
     ++cyc;
 L_33C0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,26));
     }
     ++cyc;
 L_33C8:
@@ -11640,7 +11640,7 @@ L_33D0:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
             storeVF<12>(J, 23, u_);
             J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
         }
@@ -11652,7 +11652,7 @@ L_33D8:
     stallTo(J, cyc, umax(umax(umax(J.vfr[24][0], J.vfr[24][1]), umax(J.vfr[17][0], J.vir[1])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -11676,7 +11676,7 @@ L_33F0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[24][0], J.vfr[24][1]), umax(J.vfr[24][2], J.vfr[26][0])), umax(umax(J.vfr[26][1], J.vfr[26][2]), J.vir[4])));
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q)));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,26));
         storeVF<14>(J, 26, u_);
         J.vfr[26][0] = cyc + 4; J.vfr[26][1] = cyc + 4; J.vfr[26][2] = cyc + 4;
     }
@@ -11760,7 +11760,7 @@ L_3440:
 L_3448:
     {
         const __m128 a_ = clampF(zeroW(opProduct(V(J,23), V(J,24))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -11800,7 +11800,7 @@ L_3470:
     ++cyc;
 L_3478:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,26));
     }
     ++cyc;
 L_3480:
@@ -11815,7 +11815,7 @@ L_3488:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
             storeVF<12>(J, 23, u_);
             J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
         }
@@ -11827,7 +11827,7 @@ L_3490:
     stallTo(J, cyc, umax(umax(umax(J.vfr[24][0], J.vfr[24][1]), umax(J.vfr[17][0], J.vir[1])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -11911,7 +11911,7 @@ L_34E0:
     ++cyc;
 L_34E8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,25));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,25));
     }
     ++cyc;
 L_34F0:
@@ -11929,7 +11929,7 @@ L_34F8:
 L_3500:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -11937,7 +11937,7 @@ L_3500:
 L_3508:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -12041,7 +12041,7 @@ L_3580:
     ++cyc;
 L_3588:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
     {
@@ -12111,7 +12111,7 @@ L_35C8:
 L_35D0:
     stallTo(J, cyc, umax(umax(J.vfr[18][0], J.vfr[18][1]), umax(J.vfr[18][2], J.vfr[18][3])));
     {
-        storeMem<15>(J, qw(J, J.st.vi[5] + (0)), V(J,18));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[5] + (0)), V(J,18));
     }
     ++cyc;
 L_35D8:
@@ -12458,7 +12458,7 @@ L_37A8:
 L_37B0:
     {
         const __m128 u_ = ftoi(V(J,24), 16.0f);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
         storeVF<14>(J, 24, u_);
         J.vfr[24][0] = cyc + 4; J.vfr[24][1] = cyc + 4; J.vfr[24][2] = cyc + 4;
     }
@@ -12477,7 +12477,7 @@ L_37C8:
     ++cyc;
 L_37D0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,24));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,24));
     }
     ++cyc;
 L_37D8:
@@ -12505,7 +12505,7 @@ L_37F0:
 L_37F8:
     stallTo(J, cyc, J.vir[5]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[5]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[5]);
     }
     ++cyc;
     {
@@ -12723,7 +12723,7 @@ L_38D0:
     ++cyc;
 L_38D8:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (0)), V(J,18));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (0)), V(J,18));
     }
     ++cyc;
 L_38E0:
@@ -12935,7 +12935,7 @@ L_39A8:
 L_39B0:
     {
         const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,27));
         storeVF<15>(J, 25, u_);
         J.vfr[25][0] = cyc + 4; J.vfr[25][1] = cyc + 4; J.vfr[25][2] = cyc + 4; J.vfr[25][3] = cyc + 4;
     }
@@ -13047,7 +13047,7 @@ L_3A00:
 L_3A08:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,21), bc<2>(V(J,28)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,27));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -13063,7 +13063,7 @@ L_3A10:
 L_3A18:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,2), bc<1>(V(J,26)))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -13212,7 +13212,7 @@ L_3A98:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,25), V(J,23)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,25), V(J,23), ACC(J));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -13265,7 +13265,7 @@ L_3AD0:
     stallTo(J, cyc, umax(J.vfr[23][0], J.vfr[23][1]));
     {
         const __m128 a_ = clampF(zeroW(opProduct(V(J,23), V(J,24))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,27));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -13290,7 +13290,7 @@ L_3AE0:
     ++cyc;
 L_3AE8:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_3AF0:
@@ -13309,7 +13309,7 @@ L_3AF8:
     ++cyc;
 L_3B00:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,27));
     }
     ++cyc;
 L_3B08:
@@ -13327,7 +13327,7 @@ L_3B10:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,25), bc<0>(V(J,17))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
             storeVF<12>(J, 23, u_);
             J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
         }
@@ -13339,7 +13339,7 @@ L_3B18:
     stallTo(J, cyc, umax(umax(umax(J.vfr[25][0], J.vfr[25][1]), umax(J.vfr[17][0], J.vir[4])), J.vir[5]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,25), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -13453,7 +13453,7 @@ L_3B88:
     stallTo(J, cyc, umax(J.vfr[23][0], J.vfr[23][1]));
     {
         const __m128 a_ = clampF(zeroW(opProduct(V(J,23), V(J,24))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,27));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -13478,7 +13478,7 @@ L_3B98:
     ++cyc;
 L_3BA0:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
     }
     ++cyc;
 L_3BA8:
@@ -13497,7 +13497,7 @@ L_3BB0:
     ++cyc;
 L_3BB8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,27));
     }
     ++cyc;
 L_3BC0:
@@ -13515,7 +13515,7 @@ L_3BC8:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,25), bc<0>(V(J,17))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
             storeVF<12>(J, 23, u_);
             J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
         }
@@ -13527,7 +13527,7 @@ L_3BD0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[25][0], J.vfr[25][1]), umax(J.vfr[17][0], J.vir[1])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,25), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -13568,7 +13568,7 @@ L_3BF0:
 L_3BF8:
     stallTo(J, cyc, umax(umax(J.vfr[24][0], J.vfr[24][1]), J.vfr[24][2]));
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,24));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,24));
     }
     ++cyc;
 L_3C00:
@@ -13639,7 +13639,7 @@ L_3C40:
 L_3C48:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -13652,13 +13652,13 @@ L_3C50:
     ++cyc;
 L_3C58:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[1]);
     }
     ++cyc;
 L_3C60:
     stallTo(J, cyc, J.vir[2]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
     {
@@ -13990,7 +13990,7 @@ L_3DB8:
 L_3DC0:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,27), _mm_set1_ps(J.st.q)));
-        storeMem<15>(J, qw(J, J.st.vi[3] + (0)), V(J,18));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,18));
         storeVF<14>(J, 27, u_);
         J.vfr[27][0] = cyc + 4; J.vfr[27][1] = cyc + 4; J.vfr[27][2] = cyc + 4;
     }
@@ -14209,7 +14209,7 @@ L_3E80:
 L_3E88:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,28), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (204)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (204)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -14238,7 +14238,7 @@ L_3EA0:
         const __m128 a_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,29))));
         const uint32_t xm_ = exactMac<15, EX_MUL>(V(J,19), bc<0>(V(J,29)), ACC(J));
         const __m128 ax_ = fixExact<15>(a_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (204)), V(J,30));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (204)), V(J,30));
         storeACC<15>(J, ax_);
         pushMac(J, cyc, xm_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
@@ -14395,13 +14395,13 @@ L_3F28:
     ++cyc;
 L_3F30:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
 L_3F38:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -14665,7 +14665,7 @@ L_0010:
     ++cyc;
 L_0018:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[1]);
     }
     ++cyc;
     {
@@ -14703,7 +14703,7 @@ L_0040:
 L_0048:
     stallTo(J, cyc, J.vir[4]);
     {
-        storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<8>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0050:
@@ -14759,7 +14759,7 @@ L_0080:
 L_0088:
     stallTo(J, cyc, umax(umax(J.vfr[6][1], J.vfr[6][2]), J.vir[1]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,6));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,6));
     }
     ++cyc;
 L_0090:
@@ -14790,7 +14790,7 @@ L_00A0:
 L_00A8:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,2), bc<1>(V(J,5)))));
-        storeMem<1>(J, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -14889,7 +14889,7 @@ L_00F8:
 L_0100:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,5), _mm_set1_ps(J.st.q)));
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,10));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,10));
         storeVF<14>(J, 10, u_);
         J.vfr[10][0] = cyc + 4; J.vfr[10][1] = cyc + 4; J.vfr[10][2] = cyc + 4;
     }
@@ -14905,7 +14905,7 @@ L_0108:
 L_0110:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,11), _mm_set1_ps(J.st.q)));
-        storeMem<1>(J, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
         storeVF<14>(J, 11, u_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4; J.vfr[11][2] = cyc + 4;
     }
@@ -14963,7 +14963,7 @@ L_0138:
     ++cyc;
 L_0140:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (194)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (194)), V(J,10));
     }
     ++cyc;
 L_0148:
@@ -14983,7 +14983,7 @@ L_0150:
 L_0158:
     {
         const __m128 u_ = itof(V(J,7), 1.0f);
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,12));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,12));
         storeVF<1>(J, 7, u_);
         J.vfr[7][3] = cyc + 4;
     }
@@ -14991,14 +14991,14 @@ L_0158:
 L_0160:
     {
         const __m128 u_ = itof(V(J,9), (1.0f/4096.0f));
-        storeMem<1>(J, qw(J, J.st.vi[2] + (204)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (204)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
         storeVF<14>(J, 9, u_);
         J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vfr[9][2] = cyc + 4;
     }
     ++cyc;
 L_0168:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (196)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (196)), V(J,10));
     }
     ++cyc;
 L_0170:
@@ -15074,7 +15074,7 @@ L_01B0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[4][0], J.vfr[4][1]), umax(J.vfr[4][2], J.vfr[4][3])), umax(umax(J.vfr[10][0], J.vfr[10][1]), umax(J.vfr[10][2], J.vir[2]))));
     {
         const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-        storeMem<14>(J, qw(J, J.st.vi[2] + (194)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (194)), V(J,10));
         storeVF<15>(J, 8, u_);
         J.vfr[8][0] = cyc + 4; J.vfr[8][1] = cyc + 4; J.vfr[8][2] = cyc + 4; J.vfr[8][3] = cyc + 4;
     }
@@ -15098,7 +15098,7 @@ L_01C8:
     stallTo(J, cyc, umax(J.vfr[5][0], J.vfr[5][1]));
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,5), _mm_set1_ps(J.st.q)));
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,7));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,7));
         storeVF<14>(J, 5, u_);
         J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4;
     }
@@ -15121,7 +15121,7 @@ L_01E0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[8][0], J.vfr[8][1]), umax(J.vfr[8][2], J.vfr[5][0])), umax(J.vfr[5][1], J.vfr[5][2])));
     {
         const __m128 u_ = ftoi(V(J,8), 16.0f);
-        storeMem<14>(J, qw(J, J.st.vi[2] + (198)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (198)), V(J,5));
         storeVF<14>(J, 5, u_);
         J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4;
     }
@@ -15129,7 +15129,7 @@ L_01E0:
 L_01E8:
     stallTo(J, cyc, umax(umax(J.vfr[11][0], J.vfr[11][1]), J.vfr[11][2]));
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (196)), V(J,11));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (196)), V(J,11));
     }
     ++cyc;
 L_01F0:
@@ -15138,7 +15138,7 @@ L_01F0:
         ++cyc; J.bkReg = -1;
         stallTo(J, cyc, umax(umax(J.vfr[5][0], J.vfr[5][1]), J.vfr[5][2]));
         {
-            storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,5));
+            storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (200)), V(J,5));
         }
         ++cyc;
         if (taken_) { goto L_0238; }
@@ -15147,7 +15147,7 @@ L_01F0:
 L_01F8:
     stallTo(J, cyc, umax(umax(J.vfr[5][0], J.vfr[5][1]), umax(J.vfr[5][2], J.vir[2])));
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (200)), V(J,5));
     }
     ++cyc;
 L_0200:
@@ -15177,7 +15177,7 @@ L_0218:
     stallTo(J, cyc, umax(J.vfr[5][0], J.vfr[5][1]));
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,5), _mm_set1_ps(J.st.q)));
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,7));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,7));
         storeVF<14>(J, 5, u_);
         J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4;
     }
@@ -15193,7 +15193,7 @@ L_0228:
     stallTo(J, cyc, umax(umax(umax(J.vfr[8][0], J.vfr[8][1]), umax(J.vfr[8][2], J.vfr[5][0])), umax(J.vfr[5][1], J.vfr[5][2])));
     {
         const __m128 u_ = ftoi(V(J,8), 16.0f);
-        storeMem<14>(J, qw(J, J.st.vi[2] + (198)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (198)), V(J,5));
         storeVF<14>(J, 5, u_);
         J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4; J.vfr[5][2] = cyc + 4;
     }
@@ -15201,13 +15201,13 @@ L_0228:
 L_0230:
     stallTo(J, cyc, umax(umax(J.vfr[5][0], J.vfr[5][1]), J.vfr[5][2]));
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (200)), V(J,5));
     }
     ++cyc;
 L_0238:
     stallTo(J, cyc, J.vir[1]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[1]);
     }
     ++cyc;
     {
@@ -15247,7 +15247,7 @@ L_0268:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+            storeMem<8>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x50; { J.cyc = cyc; return kBudget; } } goto L_0050; }
@@ -15256,7 +15256,7 @@ L_0268:
 L_0270:
     stallTo(J, cyc, umax(J.vir[1], J.vir[4]));
     {
-        storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<8>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0278:
@@ -15272,7 +15272,7 @@ L_0280:
     stallTo(J, cyc, umax(umax(umax(J.vfr[13][1], J.vfr[6][3]), umax(J.vfr[12][0], J.vfr[12][1])), umax(J.vfr[12][2], J.vir[2])));
     {
         const __m128 u_ = clampF(_mm_add_ps(V(J,13), bc<3>(V(J,6))));
-        storeMem<14>(J, qw(J, J.st.vi[2] + (198)), V(J,12));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (198)), V(J,12));
         storeVF<4>(J, 9, u_);
         J.vfr[9][1] = cyc + 4;
     }
@@ -15288,13 +15288,13 @@ L_0288:
 L_0290:
     stallTo(J, cyc, umax(umax(J.vfr[9][0], J.vfr[9][1]), J.vfr[9][2]));
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (197)), V(J,9));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (197)), V(J,9));
     }
     ++cyc;
 L_0298:
     stallTo(J, cyc, umax(umax(J.vfr[10][0], J.vfr[10][1]), J.vfr[10][2]));
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (200)), V(J,10));
     }
     ++cyc;
 L_02A0:
@@ -15317,7 +15317,7 @@ L_02B0:
     ++cyc;
 L_02B8:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[5]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[5]);
     }
     ++cyc;
 L_02C0:
@@ -15328,27 +15328,27 @@ L_02C0:
     ++cyc;
 L_02C8:
     {
-        storeMem<2>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<2>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_02D0:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[1]);
     }
     ++cyc;
 L_02D8:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[5]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[5]);
     }
     ++cyc;
 L_02E0:
     {
-        storeMem<2>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
+        storeMem<2>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
     }
     ++cyc;
 L_02E8:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[1]);
     }
     ++cyc;
     {
@@ -15416,7 +15416,7 @@ L_0338:
     ++cyc;
 L_0340:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (193)), V(J,13));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (193)), V(J,13));
     }
     ++cyc;
 L_0348:
@@ -15427,7 +15427,7 @@ L_0348:
     ++cyc;
 L_0350:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (194)), V(J,12));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (194)), V(J,12));
     }
     ++cyc;
 L_0358:
@@ -15438,7 +15438,7 @@ L_0358:
     ++cyc;
 L_0360:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (195)), V(J,14));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (195)), V(J,14));
     }
     ++cyc;
 L_0368:
@@ -15449,7 +15449,7 @@ L_0368:
     ++cyc;
 L_0370:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (196)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (196)), V(J,10));
     }
     ++cyc;
 L_0378:
@@ -15460,12 +15460,12 @@ L_0378:
     ++cyc;
 L_0380:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (197)), V(J,9));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (197)), V(J,9));
     }
     ++cyc;
 L_0388:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (198)), V(J,13));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (198)), V(J,13));
     }
     ++cyc;
 L_0390:
@@ -15476,17 +15476,17 @@ L_0390:
     ++cyc;
 L_0398:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,12));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,12));
     }
     ++cyc;
 L_03A0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (200)), V(J,14));
     }
     ++cyc;
 L_03A8:
     {
-        storeMem<1>(J, qw(J, J.st.vi[3] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[3] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
     }
     ++cyc;
 L_03B0:
@@ -15497,7 +15497,7 @@ L_03B0:
     ++cyc;
 L_03B8:
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
     }
     ++cyc;
 L_03C0:
@@ -15505,7 +15505,7 @@ L_03C0:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
+            storeMem<8>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x90; { J.cyc = cyc; return kBudget; } } goto L_0090; }
@@ -15514,7 +15514,7 @@ L_03C0:
 L_03C8:
     stallTo(J, cyc, umax(J.vir[1], J.vir[3]));
     {
-        storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
+        storeMem<8>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
     }
     ++cyc;
 L_03D0:
@@ -15539,7 +15539,7 @@ L_03E0:
         const __m128 a_ = clampF(_mm_sub_ps(V(J,6), V(J,14)));
         const uint32_t xm_ = exactMac<13, EX_SUB>(V(J,6), V(J,14), ACC(J));
         const __m128 ax_ = fixExact<13>(a_, xm_);
-        storeMem<2>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<2>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         storeACC<13>(J, ax_);
         pushMac(J, cyc, xm_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[3] = cyc + 1;
@@ -15555,7 +15555,7 @@ L_03E8:
     ++cyc;
 L_03F0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,15));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,15));
     }
     ++cyc;
 L_03F8:
@@ -15594,7 +15594,7 @@ L_0418:
     ++cyc;
 L_0420:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
     }
     ++cyc;
 L_0428:
@@ -15605,12 +15605,12 @@ L_0428:
     ++cyc;
 L_0430:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,2));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,2));
     }
     ++cyc;
 L_0438:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-4)), V(J,6));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-4)), V(J,6));
     }
     ++cyc;
 L_0440:
@@ -15621,22 +15621,22 @@ L_0440:
     ++cyc;
 L_0448:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
 L_0450:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
 L_0458:
     {
-        storeMem<2>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<2>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_0460:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -15679,12 +15679,12 @@ L_0490:
     ++cyc;
 L_0498:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[5]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[5]);
     }
     ++cyc;
 L_04A0:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,12));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,12));
     }
     ++cyc;
 L_04A8:
@@ -15753,7 +15753,7 @@ L_04E8:
     ++cyc;
 L_04F0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-8)), V(J,3));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-8)), V(J,3));
     }
     ++cyc;
 L_04F8:
@@ -15764,7 +15764,7 @@ L_04F8:
     ++cyc;
 L_0500:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-7)), V(J,2));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-7)), V(J,2));
     }
     ++cyc;
 L_0508:
@@ -15775,7 +15775,7 @@ L_0508:
     ++cyc;
 L_0510:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (-6)), V(J,5));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (-6)), V(J,5));
     }
     ++cyc;
 L_0518:
@@ -15786,7 +15786,7 @@ L_0518:
     ++cyc;
 L_0520:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-5)), V(J,4));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-5)), V(J,4));
     }
     ++cyc;
 L_0528:
@@ -15797,12 +15797,12 @@ L_0528:
     ++cyc;
 L_0530:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-4)), V(J,1));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-4)), V(J,1));
     }
     ++cyc;
 L_0538:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-3)), V(J,3));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-3)), V(J,3));
     }
     ++cyc;
 L_0540:
@@ -15813,17 +15813,17 @@ L_0540:
     ++cyc;
 L_0548:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (-2)), V(J,2));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (-2)), V(J,2));
     }
     ++cyc;
 L_0550:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-1)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-1)), V(J,5));
     }
     ++cyc;
 L_0558:
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0560:
@@ -15834,12 +15834,12 @@ L_0560:
     ++cyc;
 L_0568:
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0570:
     {
-        storeMem<8>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
+        storeMem<8>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
     }
     ++cyc;
 L_0578:
@@ -15847,7 +15847,7 @@ L_0578:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,12));
+            storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,12));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0xC0; { J.cyc = cyc; return kBudget; } } goto L_00C0; }
@@ -15856,7 +15856,7 @@ L_0578:
 L_0580:
     stallTo(J, cyc, umax(umax(J.vfr[12][1], J.vfr[12][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,12));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,12));
     }
     ++cyc;
 L_0588:
@@ -16208,7 +16208,7 @@ L_0720:
     stallTo(J, cyc, umax(umax(J.vfr[7][0], J.vfr[5][1]), J.vfr[5][2]));
     {
         const __m128 u_ = clampF(_mm_add_ps(V(J,0), bc<0>(V(J,7))));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,5));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,5));
         storeVF<4>(J, 12, u_);
         J.vfr[12][1] = cyc + 4;
     }
@@ -16217,7 +16217,7 @@ L_0728:
     stallTo(J, cyc, J.vfr[7][2]);
     {
         const __m128 u_ = clampF(_mm_add_ps(V(J,0), bc<2>(V(J,7))));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
         storeVF<4>(J, 15, u_);
         J.vfr[15][1] = cyc + 4;
     }
@@ -16310,7 +16310,7 @@ L_0780:
     ++cyc;
 L_0788:
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (2)), V(J,8));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (2)), V(J,8));
     }
     ++cyc;
 L_0790:
@@ -16439,7 +16439,7 @@ L_07E8:
 L_07F0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[8][0], J.vfr[8][1]), umax(J.vfr[8][2], J.vfr[8][3])), J.vir[4]));
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (2)), V(J,8));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (2)), V(J,8));
     }
     ++cyc;
 L_07F8:
@@ -16479,7 +16479,7 @@ L_0810:
 L_0818:
     {
         const __m128 a_ = clampF(_mm_mul_ps(V(J,9), bc<0>(V(J,21))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -16495,7 +16495,7 @@ L_0820:
 L_0828:
     {
         const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,11), bc<2>(V(J,21)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,18));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,18));
         storeVF<14>(J, 20, u_);
         J.vfr[20][0] = cyc + 4; J.vfr[20][1] = cyc + 4; J.vfr[20][2] = cyc + 4;
     }
@@ -16503,7 +16503,7 @@ L_0828:
 L_0830:
     {
         const __m128 u_ = clampF(_mm_add_ps(V(J,19), bc<3>(V(J,6))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,6));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,6));
         storeVF<4>(J, 18, u_);
         J.vfr[18][1] = cyc + 4;
     }
@@ -16577,7 +16577,7 @@ L_0868:
         const __m128 a_ = clampF(_mm_sub_ps(V(J,16), V(J,14)));
         const uint32_t xm_ = exactMac<13, EX_SUB>(V(J,16), V(J,14), ACC(J));
         const __m128 ax_ = fixExact<13>(a_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-8)), V(J,18));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-8)), V(J,18));
         storeACC<13>(J, ax_);
         pushMac(J, cyc, xm_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[3] = cyc + 1;
@@ -16648,7 +16648,7 @@ L_08A0:
 L_08A8:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,6), _mm_set1_ps(J.st.q)));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
         storeVF<14>(J, 6, u_);
         J.vfr[6][0] = cyc + 4; J.vfr[6][1] = cyc + 4; J.vfr[6][2] = cyc + 4;
     }
@@ -16680,20 +16680,20 @@ L_08C0:
 L_08C8:
     {
         const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,11), bc<2>(V(J,20)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,6));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,6));
         storeVF<14>(J, 20, u_);
         J.vfr[20][0] = cyc + 4; J.vfr[20][1] = cyc + 4; J.vfr[20][2] = cyc + 4;
     }
     ++cyc;
 L_08D0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,18));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,18));
     }
     ++cyc;
 L_08D8:
     {
         const __m128 u_ = clampF(_mm_add_ps(V(J,19), bc<3>(V(J,6))));
-        storeMem<15>(J, qw(J, J.st.vi[4] + (2)), V(J,8));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (2)), V(J,8));
         storeVF<4>(J, 18, u_);
         J.vfr[18][1] = cyc + 4;
     }
@@ -16793,7 +16793,7 @@ L_0930:
 L_0938:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,6), _mm_set1_ps(J.st.q)));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-8)), V(J,18));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-8)), V(J,18));
         storeVF<14>(J, 6, u_);
         J.vfr[6][0] = cyc + 4; J.vfr[6][1] = cyc + 4; J.vfr[6][2] = cyc + 4;
     }
@@ -16821,7 +16821,7 @@ L_0950:
 L_0958:
     {
         const __m128 u_ = ftoi(V(J,16), 16.0f);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
         storeVF<14>(J, 16, u_);
         J.vfr[16][0] = cyc + 4; J.vfr[16][1] = cyc + 4; J.vfr[16][2] = cyc + 4;
     }
@@ -16829,7 +16829,7 @@ L_0958:
 L_0960:
     {
         const __m128 u_ = clampF(_mm_add_ps(V(J,17), bc<3>(V(J,6))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,6));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,6));
         storeVF<4>(J, 6, u_);
         J.vfr[6][1] = cyc + 4;
     }
@@ -16848,7 +16848,7 @@ L_0970:
     ++cyc;
 L_0978:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,16));
     }
     ++cyc;
 L_0980:
@@ -16857,7 +16857,7 @@ L_0980:
         ++cyc; J.bkReg = -1;
         stallTo(J, cyc, umax(umax(J.vfr[6][0], J.vfr[6][1]), umax(J.vfr[6][2], J.vir[4])));
         {
-            storeMem<14>(J, qw(J, J.st.vi[4] + (-4)), V(J,6));
+            storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-4)), V(J,6));
         }
         ++cyc;
         if (taken_) { goto L_0A10; }
@@ -16866,7 +16866,7 @@ L_0980:
 L_0988:
     stallTo(J, cyc, umax(umax(J.vfr[6][0], J.vfr[6][1]), umax(J.vfr[6][2], J.vir[4])));
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-4)), V(J,6));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-4)), V(J,6));
     }
     ++cyc;
 L_0990:
@@ -16949,7 +16949,7 @@ L_09D8:
 L_09E0:
     {
         const __m128 u_ = clampF(_mm_add_ps(V(J,17), bc<3>(V(J,6))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,6));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,6));
         storeVF<4>(J, 6, u_);
         J.vfr[6][1] = cyc + 4;
     }
@@ -16962,7 +16962,7 @@ L_09E8:
     ++cyc;
 L_09F0:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
     }
     ++cyc;
 L_09F8:
@@ -16973,12 +16973,12 @@ L_09F8:
     ++cyc;
 L_0A00:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,16));
     }
     ++cyc;
 L_0A08:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-4)), V(J,6));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-4)), V(J,6));
     }
     ++cyc;
 L_0A10:
@@ -17001,27 +17001,27 @@ L_0A20:
     ++cyc;
 L_0A28:
     {
-        storeMem<2>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<2>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
     }
     ++cyc;
 L_0A30:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
 L_0A38:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
 L_0A40:
     {
-        storeMem<2>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<2>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_0A48:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -17064,12 +17064,12 @@ L_0A78:
     ++cyc;
 L_0A80:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[5]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[5]);
     }
     ++cyc;
 L_0A88:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,5));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,5));
     }
     ++cyc;
 L_0A90:
@@ -17138,7 +17138,7 @@ L_0AD0:
     ++cyc;
 L_0AD8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-8)), V(J,17));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-8)), V(J,17));
     }
     ++cyc;
 L_0AE0:
@@ -17149,7 +17149,7 @@ L_0AE0:
     ++cyc;
 L_0AE8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-7)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-7)), V(J,16));
     }
     ++cyc;
 L_0AF0:
@@ -17160,7 +17160,7 @@ L_0AF0:
     ++cyc;
 L_0AF8:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (-6)), V(J,19));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (-6)), V(J,19));
     }
     ++cyc;
 L_0B00:
@@ -17171,7 +17171,7 @@ L_0B00:
     ++cyc;
 L_0B08:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-5)), V(J,18));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-5)), V(J,18));
     }
     ++cyc;
 L_0B10:
@@ -17182,12 +17182,12 @@ L_0B10:
     ++cyc;
 L_0B18:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-4)), V(J,6));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-4)), V(J,6));
     }
     ++cyc;
 L_0B20:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-3)), V(J,17));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-3)), V(J,17));
     }
     ++cyc;
 L_0B28:
@@ -17198,17 +17198,17 @@ L_0B28:
     ++cyc;
 L_0B30:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (-2)), V(J,16));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (-2)), V(J,16));
     }
     ++cyc;
 L_0B38:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-1)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-1)), V(J,19));
     }
     ++cyc;
 L_0B40:
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0B48:
@@ -17220,13 +17220,13 @@ L_0B48:
 L_0B50:
     stallTo(J, cyc, umax(J.vir[2], J.vir[4]));
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0B58:
     stallTo(J, cyc, umax(J.vir[3], J.vir[6]));
     {
-        storeMem<8>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
+        storeMem<8>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
     }
     ++cyc;
 L_0B60:
@@ -17234,7 +17234,7 @@ L_0B60:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,5));
+            storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,5));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x730; { J.cyc = cyc; return kBudget; } } goto L_0730; }
@@ -17243,7 +17243,7 @@ L_0B60:
 L_0B68:
     stallTo(J, cyc, umax(umax(J.vfr[5][1], J.vfr[5][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,5));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,5));
     }
     ++cyc;
 L_0B70:
@@ -17347,7 +17347,7 @@ L_0BD0:
 L_0BD8:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,11), bc<2>(V(J,21)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-7)), V(J,22));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-7)), V(J,22));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -17369,7 +17369,7 @@ L_0BE8:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = itof(V(J,17), (1.0f/4096.0f));
-            storeMem<15>(J, qw(J, J.st.vi[4] + (-10)), V(J,20));
+            storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-10)), V(J,20));
             storeVF<12>(J, 17, u_);
             J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
         }
@@ -17381,7 +17381,7 @@ L_0BF0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[17][0], J.vfr[17][1]), umax(J.vfr[20][0], J.vfr[20][1])), umax(umax(J.vfr[20][2], J.vfr[20][3]), J.vir[4])));
     {
         const __m128 u_ = itof(V(J,17), (1.0f/4096.0f));
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-10)), V(J,20));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-10)), V(J,20));
         storeVF<12>(J, 17, u_);
         J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
     }
@@ -17428,7 +17428,7 @@ L_0C18:
         const __m128 a_ = clampF(_mm_sub_ps(V(J,16), V(J,14)));
         const uint32_t xm_ = exactMac<13, EX_SUB>(V(J,16), V(J,14), ACC(J));
         const __m128 ax_ = fixExact<13>(a_, xm_);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
         storeACC<13>(J, ax_);
         pushMac(J, cyc, xm_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[3] = cyc + 1;
@@ -17437,7 +17437,7 @@ L_0C18:
 L_0C20:
     {
         const __m128 u_ = ftoi(V(J,19), 1.0f);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,20));
         storeVF<15>(J, 19, u_);
         J.vfr[19][0] = cyc + 4; J.vfr[19][1] = cyc + 4; J.vfr[19][2] = cyc + 4; J.vfr[19][3] = cyc + 4;
     }
@@ -17499,13 +17499,13 @@ L_0C50:
     ++cyc;
 L_0C58:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,17));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,17));
     }
     ++cyc;
 L_0C60:
     {
         const __m128 u_ = ftoi(V(J,16), 16.0f);
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-6)), V(J,19));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-6)), V(J,19));
         storeVF<14>(J, 19, u_);
         J.vfr[19][0] = cyc + 4; J.vfr[19][1] = cyc + 4; J.vfr[19][2] = cyc + 4;
     }
@@ -17552,17 +17552,17 @@ L_0C90:
     ++cyc;
 L_0C98:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
     }
     ++cyc;
 L_0CA0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,19));
     }
     ++cyc;
 L_0CA8:
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,16));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,16));
     }
     ++cyc;
 L_0CB0:
@@ -17582,7 +17582,7 @@ L_0CC0:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
         }
         ++cyc;
         if (taken_) { goto L_0E28; }
@@ -17591,7 +17591,7 @@ L_0CC0:
 L_0CC8:
     stallTo(J, cyc, umax(J.vir[4], J.vir[9]));
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
     }
     ++cyc;
 L_0CD0:
@@ -17635,7 +17635,7 @@ L_0CE8:
     ++cyc;
 L_0CF0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,20));
     }
     ++cyc;
 L_0CF8:
@@ -17685,7 +17685,7 @@ L_0D20:
 L_0D28:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,11), bc<2>(V(J,8)))));
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-6)), V(J,19));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-6)), V(J,19));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -17733,17 +17733,17 @@ L_0D50:
     ++cyc;
 L_0D58:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,17));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,17));
     }
     ++cyc;
 L_0D60:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
     }
     ++cyc;
 L_0D68:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,19));
     }
     ++cyc;
 L_0D70:
@@ -17762,7 +17762,7 @@ L_0D78:
     ++cyc;
 L_0D80:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
     }
     ++cyc;
 L_0D88:
@@ -17770,7 +17770,7 @@ L_0D88:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,16));
+            storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,16));
         }
         ++cyc;
         if (taken_) { goto L_0E28; }
@@ -17779,7 +17779,7 @@ L_0D88:
 L_0D90:
     stallTo(J, cyc, umax(umax(umax(J.vfr[16][0], J.vfr[16][1]), umax(J.vfr[16][2], J.vfr[16][3])), J.vir[4]));
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,16));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,16));
     }
     ++cyc;
 L_0D98:
@@ -17848,7 +17848,7 @@ L_0DC8:
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,11), bc<2>(V(J,8)))));
         const uint32_t xm_ = exactMac<14, EX_MADD>(V(J,11), bc<2>(V(J,8)), ACC(J));
         const __m128 ax_ = fixExact<14>(a_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,17));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,17));
         storeACC<14>(J, ax_);
         pushMac(J, cyc, xm_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
@@ -17903,7 +17903,7 @@ L_0E00:
     stallTo(J, cyc, umax(umax(umax(J.vfr[16][0], J.vfr[16][1]), umax(J.vfr[16][2], J.vfr[16][3])), umax(umax(J.vfr[17][0], J.vfr[17][1]), J.vfr[17][2])));
     {
         const __m128 u_ = ftoi(V(J,16), 1.0f);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,17));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,17));
         storeVF<15>(J, 16, u_);
         J.vfr[16][0] = cyc + 4; J.vfr[16][1] = cyc + 4; J.vfr[16][2] = cyc + 4; J.vfr[16][3] = cyc + 4;
     }
@@ -17923,18 +17923,18 @@ L_0E10:
     ++cyc;
 L_0E18:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
     }
     ++cyc;
 L_0E20:
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,16));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,16));
     }
     ++cyc;
 L_0E28:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -17971,7 +17971,7 @@ L_0E50:
     ++cyc;
 L_0E58:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,15));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,15));
     }
     ++cyc;
 L_0E60:
@@ -19663,7 +19663,7 @@ L_19D0:
 L_19D8:
     {
         const __m128 u_ = ftoi(V(J,13), 16.0f);
-        storeMem<12>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<12>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4; J.vir[4] = cyc + 1;
     }
@@ -19702,7 +19702,7 @@ L_19F8:
         ++cyc; J.bkReg = -1;
         {
             resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,12), _mm_set1_ps(J.st.q)));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
             storeVF<14>(J, 13, u_);
             J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
         }
@@ -19714,7 +19714,7 @@ L_1A00:
     stallTo(J, cyc, umax(umax(J.vfr[12][0], J.vfr[12][1]), umax(J.vfr[12][2], J.vir[4])));
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,12), _mm_set1_ps(J.st.q)));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
         storeVF<14>(J, 13, u_);
         J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
     }
@@ -19730,7 +19730,7 @@ L_1A08:
         stallTo(J, cyc, umax(umax(umax(J.vfr[9][0], J.vfr[9][1]), umax(J.vfr[14][0], J.vfr[14][1])), umax(J.vfr[14][2], J.vir[4])));
         {
             const __m128 u_ = itof(V(J,9), (1.0f/4096.0f));
-            storeMem<14>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+            storeMem<14>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
             storeVF<12>(J, 9, u_);
             J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vir[4] = cyc + 1;
         }
@@ -19742,7 +19742,7 @@ L_1A10:
     stallTo(J, cyc, umax(umax(umax(J.vfr[9][0], J.vfr[9][1]), umax(J.vfr[14][0], J.vfr[14][1])), umax(J.vfr[14][2], J.vir[4])));
     {
         const __m128 u_ = itof(V(J,9), (1.0f/4096.0f));
-        storeMem<14>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<14>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         storeVF<12>(J, 9, u_);
         J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vir[4] = cyc + 1;
     }
@@ -19777,7 +19777,7 @@ L_1A28:
 L_1A30:
     {
         const __m128 u_ = ftoi(V(J,13), 16.0f);
-        storeMem<12>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<12>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4; J.vir[4] = cyc + 1;
     }
@@ -19806,7 +19806,7 @@ L_1A50:
         ++cyc; J.bkReg = -1;
         {
             resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,12), _mm_set1_ps(J.st.q)));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
             storeVF<14>(J, 13, u_);
             J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
         }
@@ -19818,7 +19818,7 @@ L_1A58:
     stallTo(J, cyc, umax(umax(J.vfr[12][0], J.vfr[12][1]), umax(J.vfr[12][2], J.vir[4])));
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,12), _mm_set1_ps(J.st.q)));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
         storeVF<14>(J, 13, u_);
         J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
     }
@@ -19827,7 +19827,7 @@ L_1A60:
     stallTo(J, cyc, umax(umax(umax(J.vfr[9][0], J.vfr[9][1]), umax(J.vfr[14][0], J.vfr[14][1])), umax(J.vfr[14][2], J.vir[4])));
     {
         const __m128 u_ = itof(V(J,9), (1.0f/4096.0f));
-        storeMem<14>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<14>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         storeVF<12>(J, 9, u_);
         J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vir[4] = cyc + 1;
     }
@@ -19852,7 +19852,7 @@ L_1A78:
     stallTo(J, cyc, umax(J.vfr[9][0], J.vfr[9][1]));
     {
         const __m128 u_ = ftoi(V(J,13), 16.0f);
-        storeMem<12>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<12>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4; J.vir[4] = cyc + 1;
     }
@@ -19878,7 +19878,7 @@ L_1A98:
         const bool taken_ = (int16_t)rb(J,13) != (int16_t)rb(J,1);
         ++cyc; J.bkReg = -1;
         {
-            storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
         }
         ++cyc;
         if (taken_) { goto L_1AD0; }
@@ -19887,7 +19887,7 @@ L_1A98:
 L_1AA0:
     stallTo(J, cyc, J.vir[4]);
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
     }
     ++cyc;
 L_1AA8:
@@ -19897,19 +19897,19 @@ L_1AA8:
 L_1AB0:
     stallTo(J, cyc, umax(umax(J.vfr[14][0], J.vfr[14][1]), umax(J.vfr[14][2], J.vir[4])));
     {
-        storeMem<14>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<14>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         J.vir[4] = cyc + 1;
     }
     ++cyc;
 L_1AB8:
     stallTo(J, cyc, J.vfr[22][3]);
     {
-        storeMem<1>(J, qw(J, J.st.vi[0] + (18)), V(J,22));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[0] + (18)), V(J,22));
     }
     ++cyc;
 L_1AC0:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
 L_1AC8:
@@ -20039,7 +20039,7 @@ L_1B58:
 L_1B60:
     {
         const __m128 u_ = clampF(_mm_sub_ps(V(J,0), bc<3>(V(J,0))));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,11));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,11));
         storeVF<2>(J, 8, u_);
         J.vfr[8][2] = cyc + 4;
     }
@@ -20047,7 +20047,7 @@ L_1B60:
 L_1B68:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
         storeVF<1>(J, 5, u_);
         J.vfr[5][3] = cyc + 4;
     }
@@ -20496,7 +20496,7 @@ L_1D40:
     ++cyc;
 L_1D48:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,5));
     }
     ++cyc;
 L_1D50:
@@ -20504,7 +20504,7 @@ L_1D50:
         const bool taken_ = (int16_t)rb(J,5) != (int16_t)rb(J,4);
         ++cyc; J.bkReg = -1;
         {
-            storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,7));
+            storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,7));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x1C00; { J.cyc = cyc; return kBudget; } } goto L_1C00; }
@@ -20513,7 +20513,7 @@ L_1D50:
 L_1D58:
     stallTo(J, cyc, umax(umax(umax(J.vfr[7][0], J.vfr[7][1]), umax(J.vfr[7][2], J.vfr[7][3])), J.vir[4]));
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,7));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,7));
     }
     ++cyc;
 L_1D60:
@@ -20819,7 +20819,7 @@ L_1E88:
     ++cyc;
 L_1E90:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,5));
     }
     ++cyc;
 L_1E98:
@@ -20857,7 +20857,7 @@ L_1EC0:
         const bool taken_ = (int16_t)rb(J,5) != (int16_t)rb(J,4);
         ++cyc; J.bkReg = -1;
         {
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x1D78; { J.cyc = cyc; return kBudget; } } goto L_1D78; }
@@ -20866,7 +20866,7 @@ L_1EC0:
 L_1EC8:
     stallTo(J, cyc, umax(J.vir[1], J.vir[4]));
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_1ED0:
@@ -20878,13 +20878,13 @@ L_1ED0:
 L_1ED8:
     stallTo(J, cyc, umax(umax(J.vfr[5][1], J.vfr[5][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,5));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,5));
     }
     ++cyc;
 L_1EE0:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -20921,7 +20921,7 @@ L_1F08:
     ++cyc;
 L_1F10:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,11));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,11));
     }
     ++cyc;
 L_1F18:
@@ -21286,7 +21286,7 @@ L_20B8:
     stallTo(J, cyc, umax(J.vfr[8][1], J.vfr[8][2]));
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,8));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,8));
         storeVF<12>(J, 6, u_);
         J.vfr[6][0] = cyc + 4; J.vfr[6][1] = cyc + 4;
     }
@@ -21294,7 +21294,7 @@ L_20B8:
 L_20C0:
     {
         const __m128 u_ = clampF(_mm_sub_ps(V(J,0), bc<3>(V(J,0))));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
         storeVF<2>(J, 7, u_);
         J.vfr[7][2] = cyc + 4;
     }
@@ -21605,7 +21605,7 @@ L_21F0:
     ++cyc;
 L_21F8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,9));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,9));
     }
     ++cyc;
 L_2200:
@@ -21643,7 +21643,7 @@ L_2228:
         const bool taken_ = (int16_t)rb(J,5) != (int16_t)rb(J,4);
         ++cyc; J.bkReg = -1;
         {
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x20E0; { J.cyc = cyc; return kBudget; } } goto L_20E0; }
@@ -21652,7 +21652,7 @@ L_2228:
 L_2230:
     stallTo(J, cyc, umax(J.vir[1], J.vir[4]));
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_2238:
@@ -21664,13 +21664,13 @@ L_2238:
 L_2240:
     stallTo(J, cyc, umax(umax(J.vfr[9][1], J.vfr[9][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,9));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,9));
     }
     ++cyc;
 L_2248:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -21707,7 +21707,7 @@ L_2270:
     ++cyc;
 L_2278:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,8));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,8));
     }
     ++cyc;
 L_2280:
@@ -21887,7 +21887,7 @@ L_2328:
     stallTo(J, cyc, umax(umax(J.vfr[9][1], J.vfr[9][2]), J.vir[1]));
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,9));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,9));
         storeVF<14>(J, 10, u_);
         J.vfr[10][0] = cyc + 4; J.vfr[10][1] = cyc + 4; J.vfr[10][2] = cyc + 4;
     }
@@ -21895,7 +21895,7 @@ L_2328:
 L_2330:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
         storeVF<14>(J, 11, u_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4; J.vfr[11][2] = cyc + 4;
     }
@@ -22344,7 +22344,7 @@ L_2508:
     ++cyc;
 L_2510:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,5));
     }
     ++cyc;
 L_2518:
@@ -22352,7 +22352,7 @@ L_2518:
         const bool taken_ = (int16_t)rb(J,5) != (int16_t)rb(J,4);
         ++cyc; J.bkReg = -1;
         {
-            storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,7));
+            storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,7));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x23C8; { J.cyc = cyc; return kBudget; } } goto L_23C8; }
@@ -22361,7 +22361,7 @@ L_2518:
 L_2520:
     stallTo(J, cyc, umax(umax(umax(J.vfr[7][0], J.vfr[7][1]), umax(J.vfr[7][2], J.vfr[7][3])), J.vir[4]));
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,7));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,7));
     }
     ++cyc;
 L_2528:
@@ -22637,7 +22637,7 @@ L_2638:
 L_2640:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,3), bc<2>(V(J,14)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,16));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -22720,7 +22720,7 @@ L_2680:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,14), bc<0>(V(J,8))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,14), bc<0>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,16));
         storeVF<12>(J, 11, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
@@ -22756,7 +22756,7 @@ L_2698:
 L_26A0:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,7), bc<2>(V(J,15)))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -22876,7 +22876,7 @@ L_2710:
 L_2718:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q)));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,16));
         storeVF<14>(J, 16, u_);
         J.vfr[16][0] = cyc + 4; J.vfr[16][1] = cyc + 4; J.vfr[16][2] = cyc + 4;
     }
@@ -22921,7 +22921,7 @@ L_2740:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,12), bc<0>(V(J,8))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,12), bc<0>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 12, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[12][0] = cyc + 4; J.vfr[12][1] = cyc + 4;
@@ -22977,7 +22977,7 @@ L_2780:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,13), V(J,11)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,13), V(J,11), ACC(J));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -22989,7 +22989,7 @@ L_2788:
     ++cyc;
 L_2790:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,16));
     }
     ++cyc;
 L_2798:
@@ -23022,7 +23022,7 @@ L_27B8:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,13), bc<0>(V(J,8))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
             storeVF<12>(J, 11, u_);
             J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
         }
@@ -23034,7 +23034,7 @@ L_27C0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[13][0], J.vfr[13][1]), umax(J.vfr[8][0], J.vir[2])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,13), bc<0>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 11, u_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
     }
@@ -23063,7 +23063,7 @@ L_27D8:
 L_27E0:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q)));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,16));
         storeVF<14>(J, 16, u_);
         J.vfr[16][0] = cyc + 4; J.vfr[16][1] = cyc + 4; J.vfr[16][2] = cyc + 4;
     }
@@ -23156,7 +23156,7 @@ L_2840:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,13), V(J,11)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,13), V(J,11), ACC(J));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -23168,7 +23168,7 @@ L_2848:
     ++cyc;
 L_2850:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,16));
     }
     ++cyc;
 L_2858:
@@ -23201,7 +23201,7 @@ L_2878:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,13), bc<0>(V(J,8))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
             storeVF<12>(J, 11, u_);
             J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
         }
@@ -23213,7 +23213,7 @@ L_2880:
     stallTo(J, cyc, umax(umax(umax(J.vfr[13][0], J.vfr[13][1]), umax(J.vfr[8][0], J.vir[2])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,13), bc<0>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 11, u_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
     }
@@ -23265,7 +23265,7 @@ L_28B0:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<2>(V(J,8))));
         const uint32_t xm_ = exactMac<8, EX_MUL>(V(J,8), bc<2>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<8>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,1));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,1));
         storeVF<8>(J, 8, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[8][0] = cyc + 4;
@@ -23326,7 +23326,7 @@ L_28F0:
 L_28F8:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,1), bc<0>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 11, u_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
     }
@@ -23340,13 +23340,13 @@ L_2900:
 L_2908:
     stallTo(J, cyc, umax(umax(J.vfr[1][1], J.vfr[1][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,1));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,1));
     }
     ++cyc;
 L_2910:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -23383,7 +23383,7 @@ L_2938:
     ++cyc;
 L_2940:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,9));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,9));
     }
     ++cyc;
 L_2948:
@@ -23741,7 +23741,7 @@ L_2AE0:
     stallTo(J, cyc, umax(J.vfr[9][1], J.vfr[9][2]));
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,9));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,9));
         storeVF<14>(J, 6, u_);
         J.vfr[6][0] = cyc + 4; J.vfr[6][1] = cyc + 4; J.vfr[6][2] = cyc + 4;
     }
@@ -23749,7 +23749,7 @@ L_2AE0:
 L_2AE8:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
         storeVF<14>(J, 7, u_);
         J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4; J.vfr[7][2] = cyc + 4;
     }
@@ -24078,7 +24078,7 @@ L_2C18:
     stallTo(J, cyc, umax(umax(umax(J.vfr[17][0], J.vfr[17][1]), umax(J.vfr[17][2], J.vfr[14][0])), umax(umax(J.vfr[14][1], J.vfr[14][2]), J.vir[4])));
     {
         const __m128 u_ = itof(V(J,17), 1.0f);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-9)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-9)), V(J,14));
         storeVF<14>(J, 17, u_);
         J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4; J.vfr[17][2] = cyc + 4;
     }
@@ -24217,7 +24217,7 @@ L_2C88:
 L_2C90:
     {
         const __m128 u_ = itof(V(J,18), 1.0f);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-9)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-9)), V(J,14));
         storeVF<14>(J, 18, u_);
         J.vfr[18][0] = cyc + 4; J.vfr[18][1] = cyc + 4; J.vfr[18][2] = cyc + 4;
     }
@@ -24266,7 +24266,7 @@ L_2CB8:
 L_2CC0:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,12), bc<2>(V(J,18)))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-17)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-17)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -24345,7 +24345,7 @@ L_2D00:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,5), bc<2>(V(J,8))));
         const uint32_t xm_ = exactMac<8, EX_MUL>(V(J,5), bc<2>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<8>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-9)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-9)), V(J,14));
         storeVF<8>(J, 10, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[10][0] = cyc + 4;
@@ -24418,7 +24418,7 @@ L_2D40:
 L_2D48:
     {
         const __m128 u_ = ftoi(V(J,19), 16.0f);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-13)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-13)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4;
     }
@@ -24449,7 +24449,7 @@ L_2D60:
     ++cyc;
 L_2D68:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,14));
     }
     ++cyc;
 L_2D70:
@@ -24490,7 +24490,7 @@ L_2D90:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,8))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,19), bc<0>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 19, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[19][0] = cyc + 4; J.vfr[19][1] = cyc + 4;
@@ -24540,7 +24540,7 @@ L_2DC0:
     ++cyc;
 L_2DC8:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_2DD0:
@@ -24555,7 +24555,7 @@ L_2DD8:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,16), V(J,7)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,16), V(J,7), ACC(J));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,10));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -24595,7 +24595,7 @@ L_2E08:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<0>(V(J,14))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
             storeVF<12>(J, 7, u_);
             J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
         }
@@ -24607,7 +24607,7 @@ L_2E10:
     stallTo(J, cyc, umax(umax(umax(J.vfr[8][0], J.vfr[8][1]), umax(J.vfr[14][0], J.vir[2])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<0>(V(J,14))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 7, u_);
         J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
     }
@@ -24679,7 +24679,7 @@ L_2E50:
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q)));
         const uint32_t xm_ = exactMac<14, EX_MUL>(V(J,16), _mm_set1_ps(J.st.q), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-9)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-9)), V(J,14));
         storeVF<14>(J, 12, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[12][0] = cyc + 4; J.vfr[12][1] = cyc + 4; J.vfr[12][2] = cyc + 4;
@@ -24710,7 +24710,7 @@ L_2E68:
 L_2E70:
     {
         const __m128 u_ = clampF(_mm_sub_ps(V(J,6), V(J,12)));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,19));
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4;
     }
@@ -24733,7 +24733,7 @@ L_2E88:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,16), V(J,7)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,16), V(J,7), ACC(J));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -24792,7 +24792,7 @@ L_2EC0:
     ++cyc;
 L_2EC8:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_2ED0:
@@ -24807,7 +24807,7 @@ L_2ED8:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,16), V(J,7)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,16), V(J,7), ACC(J));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,19));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -24847,7 +24847,7 @@ L_2F08:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,8))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
             storeVF<12>(J, 7, u_);
             J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
         }
@@ -24859,7 +24859,7 @@ L_2F10:
     stallTo(J, cyc, umax(umax(umax(J.vfr[19][0], J.vfr[19][1]), umax(J.vfr[8][0], J.vir[2])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 7, u_);
         J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
     }
@@ -24929,7 +24929,7 @@ L_2F58:
     stallTo(J, cyc, umax(umax(J.vfr[19][0], J.vfr[19][1]), J.vfr[19][2]));
     {
         const __m128 u_ = ftoi(V(J,11), 16.0f);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,19));
         storeVF<14>(J, 19, u_);
         J.vfr[19][0] = cyc + 4; J.vfr[19][1] = cyc + 4; J.vfr[19][2] = cyc + 4;
     }
@@ -24994,7 +24994,7 @@ L_2F98:
 L_2FA0:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<2>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<8>(J, 5, u_);
         J.vfr[5][0] = cyc + 4;
     }
@@ -25012,7 +25012,7 @@ L_2FB0:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,16), V(J,7)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,16), V(J,7), ACC(J));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,19));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -25052,7 +25052,7 @@ L_2FE0:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,10))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
             storeVF<12>(J, 7, u_);
             J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
         }
@@ -25064,7 +25064,7 @@ L_2FE8:
     stallTo(J, cyc, umax(umax(umax(J.vfr[19][0], J.vfr[19][1]), umax(J.vfr[10][0], J.vir[2])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,10))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 7, u_);
         J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
     }
@@ -25131,7 +25131,7 @@ L_3028:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,16), V(J,7)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,16), V(J,7), ACC(J));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,10));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -25168,7 +25168,7 @@ L_3050:
 L_3058:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<0>(V(J,10))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 7, u_);
         J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
     }
@@ -25182,13 +25182,13 @@ L_3060:
 L_3068:
     stallTo(J, cyc, umax(umax(J.vfr[5][1], J.vfr[5][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,5));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,5));
     }
     ++cyc;
 L_3070:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -25225,7 +25225,7 @@ L_3098:
     ++cyc;
 L_30A0:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,9));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,9));
     }
     ++cyc;
 L_30A8:
@@ -25314,7 +25314,7 @@ L_3108:
     ++cyc;
 L_3110:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[1]);
     }
     ++cyc;
     {
@@ -25485,7 +25485,7 @@ L_31A0:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-            storeMem<15>(J, qw(J, J.st.vi[3] + (0)), V(J,18));
+            storeMem<15>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,18));
             storeVF<15>(J, 24, u_);
             J.vfr[24][0] = cyc + 4; J.vfr[24][1] = cyc + 4; J.vfr[24][2] = cyc + 4; J.vfr[24][3] = cyc + 4;
         }
@@ -25497,7 +25497,7 @@ L_31A8:
     stallTo(J, cyc, umax(umax(umax(umax(J.vfr[4][0], J.vfr[4][1]), umax(J.vfr[4][2], J.vfr[4][3])), umax(umax(J.vfr[18][0], J.vfr[18][1]), umax(J.vfr[18][2], J.vfr[18][3]))), J.vir[3]));
     {
         const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-        storeMem<15>(J, qw(J, J.st.vi[3] + (0)), V(J,18));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,18));
         storeVF<15>(J, 24, u_);
         J.vfr[24][0] = cyc + 4; J.vfr[24][1] = cyc + 4; J.vfr[24][2] = cyc + 4; J.vfr[24][3] = cyc + 4;
     }
@@ -25686,7 +25686,7 @@ L_3258:
 L_3260:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,1), bc<0>(V(J,27)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,26));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -25833,7 +25833,7 @@ L_32D8:
 L_32E0:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,21), bc<2>(V(J,28)))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -25841,7 +25841,7 @@ L_32E0:
 L_32E8:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,1), bc<0>(V(J,27)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,26));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -25938,7 +25938,7 @@ L_3338:
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q)));
         const uint32_t xm_ = exactMac<14, EX_MUL>(V(J,24), _mm_set1_ps(J.st.q), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,26));
         storeVF<14>(J, 26, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[26][0] = cyc + 4; J.vfr[26][1] = cyc + 4; J.vfr[26][2] = cyc + 4;
@@ -26003,7 +26003,7 @@ L_3370:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,24), bc<0>(V(J,17)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         storeVF<12>(J, 24, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[24][0] = cyc + 4; J.vfr[24][1] = cyc + 4;
@@ -26030,7 +26030,7 @@ L_3388:
 L_3390:
     {
         const __m128 a_ = clampF(zeroW(opProduct(V(J,23), V(J,24))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -26070,7 +26070,7 @@ L_33B8:
     ++cyc;
 L_33C0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,26));
     }
     ++cyc;
 L_33C8:
@@ -26085,7 +26085,7 @@ L_33D0:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
             storeVF<12>(J, 23, u_);
             J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
         }
@@ -26097,7 +26097,7 @@ L_33D8:
     stallTo(J, cyc, umax(umax(umax(J.vfr[24][0], J.vfr[24][1]), umax(J.vfr[17][0], J.vir[1])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -26121,7 +26121,7 @@ L_33F0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[24][0], J.vfr[24][1]), umax(J.vfr[24][2], J.vfr[26][0])), umax(umax(J.vfr[26][1], J.vfr[26][2]), J.vir[4])));
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q)));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,26));
         storeVF<14>(J, 26, u_);
         J.vfr[26][0] = cyc + 4; J.vfr[26][1] = cyc + 4; J.vfr[26][2] = cyc + 4;
     }
@@ -26205,7 +26205,7 @@ L_3440:
 L_3448:
     {
         const __m128 a_ = clampF(zeroW(opProduct(V(J,23), V(J,24))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -26245,7 +26245,7 @@ L_3470:
     ++cyc;
 L_3478:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,26));
     }
     ++cyc;
 L_3480:
@@ -26260,7 +26260,7 @@ L_3488:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
             storeVF<12>(J, 23, u_);
             J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
         }
@@ -26272,7 +26272,7 @@ L_3490:
     stallTo(J, cyc, umax(umax(umax(J.vfr[24][0], J.vfr[24][1]), umax(J.vfr[17][0], J.vir[1])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -26356,7 +26356,7 @@ L_34E0:
     ++cyc;
 L_34E8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,25));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,25));
     }
     ++cyc;
 L_34F0:
@@ -26374,7 +26374,7 @@ L_34F8:
 L_3500:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -26382,7 +26382,7 @@ L_3500:
 L_3508:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -26486,7 +26486,7 @@ L_3580:
     ++cyc;
 L_3588:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
     {
@@ -26556,7 +26556,7 @@ L_35C8:
 L_35D0:
     stallTo(J, cyc, umax(umax(J.vfr[18][0], J.vfr[18][1]), umax(J.vfr[18][2], J.vfr[18][3])));
     {
-        storeMem<15>(J, qw(J, J.st.vi[5] + (0)), V(J,18));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[5] + (0)), V(J,18));
     }
     ++cyc;
 L_35D8:
@@ -26903,7 +26903,7 @@ L_37A8:
 L_37B0:
     {
         const __m128 u_ = ftoi(V(J,24), 16.0f);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
         storeVF<14>(J, 24, u_);
         J.vfr[24][0] = cyc + 4; J.vfr[24][1] = cyc + 4; J.vfr[24][2] = cyc + 4;
     }
@@ -26922,7 +26922,7 @@ L_37C8:
     ++cyc;
 L_37D0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,24));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,24));
     }
     ++cyc;
 L_37D8:
@@ -26950,7 +26950,7 @@ L_37F0:
 L_37F8:
     stallTo(J, cyc, J.vir[5]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[5]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[5]);
     }
     ++cyc;
     {
@@ -27168,7 +27168,7 @@ L_38D0:
     ++cyc;
 L_38D8:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (0)), V(J,18));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (0)), V(J,18));
     }
     ++cyc;
 L_38E0:
@@ -27380,7 +27380,7 @@ L_39A8:
 L_39B0:
     {
         const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,27));
         storeVF<15>(J, 25, u_);
         J.vfr[25][0] = cyc + 4; J.vfr[25][1] = cyc + 4; J.vfr[25][2] = cyc + 4; J.vfr[25][3] = cyc + 4;
     }
@@ -27492,7 +27492,7 @@ L_3A00:
 L_3A08:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,21), bc<2>(V(J,28)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,27));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -27508,7 +27508,7 @@ L_3A10:
 L_3A18:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,2), bc<1>(V(J,26)))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -27657,7 +27657,7 @@ L_3A98:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,25), V(J,23)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,25), V(J,23), ACC(J));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -27710,7 +27710,7 @@ L_3AD0:
     stallTo(J, cyc, umax(J.vfr[23][0], J.vfr[23][1]));
     {
         const __m128 a_ = clampF(zeroW(opProduct(V(J,23), V(J,24))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,27));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -27735,7 +27735,7 @@ L_3AE0:
     ++cyc;
 L_3AE8:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_3AF0:
@@ -27754,7 +27754,7 @@ L_3AF8:
     ++cyc;
 L_3B00:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,27));
     }
     ++cyc;
 L_3B08:
@@ -27772,7 +27772,7 @@ L_3B10:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,25), bc<0>(V(J,17))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
             storeVF<12>(J, 23, u_);
             J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
         }
@@ -27784,7 +27784,7 @@ L_3B18:
     stallTo(J, cyc, umax(umax(umax(J.vfr[25][0], J.vfr[25][1]), umax(J.vfr[17][0], J.vir[4])), J.vir[5]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,25), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -27898,7 +27898,7 @@ L_3B88:
     stallTo(J, cyc, umax(J.vfr[23][0], J.vfr[23][1]));
     {
         const __m128 a_ = clampF(zeroW(opProduct(V(J,23), V(J,24))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,27));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -27923,7 +27923,7 @@ L_3B98:
     ++cyc;
 L_3BA0:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
     }
     ++cyc;
 L_3BA8:
@@ -27942,7 +27942,7 @@ L_3BB0:
     ++cyc;
 L_3BB8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,27));
     }
     ++cyc;
 L_3BC0:
@@ -27960,7 +27960,7 @@ L_3BC8:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,25), bc<0>(V(J,17))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
             storeVF<12>(J, 23, u_);
             J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
         }
@@ -27972,7 +27972,7 @@ L_3BD0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[25][0], J.vfr[25][1]), umax(J.vfr[17][0], J.vir[1])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,25), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -28013,7 +28013,7 @@ L_3BF0:
 L_3BF8:
     stallTo(J, cyc, umax(umax(J.vfr[24][0], J.vfr[24][1]), J.vfr[24][2]));
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,24));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,24));
     }
     ++cyc;
 L_3C00:
@@ -28084,7 +28084,7 @@ L_3C40:
 L_3C48:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -28097,13 +28097,13 @@ L_3C50:
     ++cyc;
 L_3C58:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[1]);
     }
     ++cyc;
 L_3C60:
     stallTo(J, cyc, J.vir[2]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
     {
@@ -28435,7 +28435,7 @@ L_3DB8:
 L_3DC0:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,27), _mm_set1_ps(J.st.q)));
-        storeMem<15>(J, qw(J, J.st.vi[3] + (0)), V(J,18));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,18));
         storeVF<14>(J, 27, u_);
         J.vfr[27][0] = cyc + 4; J.vfr[27][1] = cyc + 4; J.vfr[27][2] = cyc + 4;
     }
@@ -28654,7 +28654,7 @@ L_3E80:
 L_3E88:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,28), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (204)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (204)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -28683,7 +28683,7 @@ L_3EA0:
         const __m128 a_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,29))));
         const uint32_t xm_ = exactMac<15, EX_MUL>(V(J,19), bc<0>(V(J,29)), ACC(J));
         const __m128 ax_ = fixExact<15>(a_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (204)), V(J,30));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (204)), V(J,30));
         storeACC<15>(J, ax_);
         pushMac(J, cyc, xm_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
@@ -28840,13 +28840,13 @@ L_3F28:
     ++cyc;
 L_3F30:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
 L_3F38:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -29112,7 +29112,7 @@ L_0010:
 L_0018:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[1]);
         storeVF<14>(J, 17, u_);
         J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4; J.vfr[17][2] = cyc + 4;
     }
@@ -29152,7 +29152,7 @@ L_0040:
 L_0048:
     stallTo(J, cyc, J.vir[4]);
     {
-        storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<8>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0050:
@@ -29262,7 +29262,7 @@ L_00B8:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = itof(V(J,5), (1.0f/4096.0f));
-            storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,6));
+            storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,6));
             storeVF<12>(J, 5, u_);
             J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4;
         }
@@ -29274,7 +29274,7 @@ L_00C0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[5][0], J.vfr[5][1]), umax(J.vfr[6][1], J.vfr[6][2])), J.vir[1]));
     {
         const __m128 u_ = itof(V(J,5), (1.0f/4096.0f));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,6));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,6));
         storeVF<12>(J, 5, u_);
         J.vfr[5][0] = cyc + 4; J.vfr[5][1] = cyc + 4;
     }
@@ -29359,7 +29359,7 @@ L_0110:
 L_0118:
     {
         const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,12));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,12));
         storeVF<15>(J, 10, u_);
         J.vfr[10][0] = cyc + 4; J.vfr[10][1] = cyc + 4; J.vfr[10][2] = cyc + 4; J.vfr[10][3] = cyc + 4;
     }
@@ -29414,7 +29414,7 @@ L_0148:
         ++cyc; J.bkReg = -1;
         {
             const __m128 a_ = clampF(zeroW(opProduct(V(J,17), V(J,8))));
-            storeMem<14>(J, qw(J, J.st.vi[2] + (194)), V(J,11));
+            storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (194)), V(J,11));
             storeACC<14>(J, a_);
             J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
         }
@@ -29426,7 +29426,7 @@ L_0150:
     stallTo(J, cyc, umax(umax(umax(umax(J.vfr[17][0], J.vfr[17][1]), umax(J.vfr[17][2], J.vfr[8][0])), umax(umax(J.vfr[8][1], J.vfr[8][2]), umax(J.vfr[11][0], J.vfr[11][1]))), umax(J.vfr[11][2], J.vir[2])));
     {
         const __m128 a_ = clampF(zeroW(opProduct(V(J,17), V(J,8))));
-        storeMem<14>(J, qw(J, J.st.vi[2] + (194)), V(J,11));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (194)), V(J,11));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -29456,7 +29456,7 @@ L_0168:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<0>(V(J,6))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,8), bc<0>(V(J,6)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[2] + (196)), V(J,9));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (196)), V(J,9));
         storeVF<12>(J, 17, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
@@ -29508,7 +29508,7 @@ L_0190:
 L_0198:
     {
         const __m128 a_ = clampF(_mm_mul_ps(V(J,1), bc<0>(V(J,10))));
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,12));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,12));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -29540,7 +29540,7 @@ L_01B0:
 L_01B8:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,7), V(J,5)));
-        storeMem<1>(J, qw(J, J.st.vi[2] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         storeVF<1>(J, 7, u_);
         J.vfr[7][3] = cyc + 4;
     }
@@ -29548,7 +29548,7 @@ L_01B8:
 L_01C0:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<0>(V(J,6))));
-        storeMem<14>(J, qw(J, J.st.vi[2] + (198)), V(J,11));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (198)), V(J,11));
         storeVF<12>(J, 8, u_);
         J.vfr[8][0] = cyc + 4; J.vfr[8][1] = cyc + 4;
     }
@@ -29624,7 +29624,7 @@ L_0200:
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,10), _mm_set1_ps(J.st.q)));
         const uint32_t xm_ = exactMac<14, EX_MUL>(V(J,10), _mm_set1_ps(J.st.q), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,7));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,7));
         storeVF<14>(J, 10, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[10][0] = cyc + 4; J.vfr[10][1] = cyc + 4; J.vfr[10][2] = cyc + 4;
@@ -29643,7 +29643,7 @@ L_0210:
 L_0218:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,5), _mm_set1_ps(J.st.q)));
-        storeMem<14>(J, qw(J, J.st.vi[2] + (196)), V(J,9));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (196)), V(J,9));
         storeVF<14>(J, 9, u_);
         J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vfr[9][2] = cyc + 4;
     }
@@ -29683,7 +29683,7 @@ L_0240:
     stallTo(J, cyc, umax(umax(J.vfr[17][0], J.vfr[17][1]), umax(J.vfr[5][0], J.vfr[5][1])));
     {
         const __m128 a_ = clampF(zeroW(opProduct(V(J,17), V(J,5))));
-        storeMem<1>(J, qw(J, J.st.vi[2] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -29701,7 +29701,7 @@ L_0248:
 L_0250:
     {
         const __m128 u_ = ftoi(V(J,10), 16.0f);
-        storeMem<14>(J, qw(J, J.st.vi[2] + (198)), V(J,9));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (198)), V(J,9));
         storeVF<14>(J, 10, u_);
         J.vfr[10][0] = cyc + 4; J.vfr[10][1] = cyc + 4; J.vfr[10][2] = cyc + 4;
     }
@@ -29728,7 +29728,7 @@ L_0268:
     ++cyc;
 L_0270:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (200)), V(J,10));
     }
     ++cyc;
 L_0278:
@@ -29745,7 +29745,7 @@ L_0280:
             const __m128 u_ = clampF(_mm_mul_ps(V(J,5), bc<0>(V(J,6))));
             const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,5), bc<0>(V(J,6)), ACC(J));
             const __m128 ux_ = fixExact<12>(u_, xm_);
-            storeMem<1>(J, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
             storeVF<12>(J, 17, ux_);
             pushMac(J, cyc, xm_);
             J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
@@ -29760,7 +29760,7 @@ L_0288:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,5), bc<0>(V(J,6))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,5), bc<0>(V(J,6)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<1>(J, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
         storeVF<12>(J, 17, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
@@ -29834,7 +29834,7 @@ L_02D0:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,5), V(J,17)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,5), V(J,17), ACC(J));
-        storeMem<15>(J, qw(J, J.st.vi[2] + (199)), V(J,8));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (199)), V(J,8));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -29849,7 +29849,7 @@ L_02E0:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,6), bc<3>(V(J,6))));
         const uint32_t xm_ = exactMac<8, EX_MUL>(V(J,6), bc<3>(V(J,6)), ACC(J));
         const __m128 ux_ = fixExact<8>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[2] + (198)), V(J,7));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (198)), V(J,7));
         storeVF<8>(J, 6, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[6][0] = cyc + 4;
@@ -29857,7 +29857,7 @@ L_02E0:
     ++cyc;
 L_02E8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (200)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (200)), V(J,10));
     }
     ++cyc;
 L_02F0:
@@ -29877,7 +29877,7 @@ L_0300:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,5), bc<0>(V(J,6))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,5), bc<0>(V(J,6)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<1>(J, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
         storeVF<12>(J, 17, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
@@ -29886,7 +29886,7 @@ L_0300:
 L_0308:
     stallTo(J, cyc, J.vir[1]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[1]);
     }
     ++cyc;
     {
@@ -29926,7 +29926,7 @@ L_0338:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+            storeMem<8>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x50; { J.cyc = cyc; return kBudget; } } goto L_0050; }
@@ -29935,7 +29935,7 @@ L_0338:
 L_0340:
     stallTo(J, cyc, umax(J.vir[1], J.vir[4]));
     {
-        storeMem<8>(J, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<8>(J, cyc, qw(J, J.st.vi[1] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0348:
@@ -29944,7 +29944,7 @@ L_0348:
         const __m128 a_ = clampF(_mm_sub_ps(V(J,5), V(J,14)));
         const uint32_t xm_ = exactMac<13, EX_SUB>(V(J,5), V(J,14), ACC(J));
         const __m128 ax_ = fixExact<13>(a_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-4)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-4)), V(J,20));
         storeACC<13>(J, ax_);
         pushMac(J, cyc, xm_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[3] = cyc + 1;
@@ -30044,7 +30044,7 @@ L_0398:
 L_03A0:
     {
         const __m128 u_ = vmax(V(J,19), V(J,19));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,7));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,7));
         storeVF<12>(J, 16, u_);
         J.vfr[16][0] = cyc + 4; J.vfr[16][1] = cyc + 4;
     }
@@ -30101,7 +30101,7 @@ L_03D0:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,6), bc<0>(V(J,8))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,6), bc<0>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,11));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,11));
         storeVF<12>(J, 17, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
@@ -30163,7 +30163,7 @@ L_0400:
         const __m128 u_ = clampF(_mm_sub_ps(V(J,16), V(J,5)));
         const uint32_t xm_ = exactMac<14, EX_SUB>(V(J,16), V(J,5), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-4)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-4)), V(J,20));
         storeVF<14>(J, 6, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[6][0] = cyc + 4; J.vfr[6][1] = cyc + 4; J.vfr[6][2] = cyc + 4;
@@ -30185,7 +30185,7 @@ L_0410:
         const __m128 a_ = clampF(_mm_mul_ps(V(J,1), bc<0>(V(J,21))));
         const uint32_t xm_ = exactMac<15, EX_MUL>(V(J,1), bc<0>(V(J,21)), ACC(J));
         const __m128 ax_ = fixExact<15>(a_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,18));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,18));
         storeACC<15>(J, ax_);
         pushMac(J, cyc, xm_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
@@ -30238,7 +30238,7 @@ L_0438:
 L_0440:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,9), bc<1>(V(J,20)))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
         storeACC<4>(J, a_);
         J.accr[1] = cyc + 1;
     }
@@ -30279,7 +30279,7 @@ L_0460:
 L_0468:
     {
         const __m128 u_ = vmax(V(J,19), V(J,19));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,7));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,7));
         storeVF<12>(J, 16, u_);
         J.vfr[16][0] = cyc + 4; J.vfr[16][1] = cyc + 4;
     }
@@ -30325,7 +30325,7 @@ L_0490:
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,18), _mm_set1_ps(J.st.q)));
         const uint32_t xm_ = exactMac<14, EX_MUL>(V(J,18), _mm_set1_ps(J.st.q), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,11));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,11));
         storeVF<14>(J, 18, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[18][0] = cyc + 4; J.vfr[18][1] = cyc + 4; J.vfr[18][2] = cyc + 4;
@@ -30385,7 +30385,7 @@ L_04C0:
         const __m128 u_ = clampF(_mm_sub_ps(V(J,16), V(J,5)));
         const uint32_t xm_ = exactMac<14, EX_SUB>(V(J,16), V(J,5), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-4)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-4)), V(J,20));
         storeVF<14>(J, 20, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[20][0] = cyc + 4; J.vfr[20][1] = cyc + 4; J.vfr[20][2] = cyc + 4;
@@ -30394,7 +30394,7 @@ L_04C0:
 L_04C8:
     {
         const __m128 u_ = ftoi(V(J,5), 16.0f);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
         storeVF<14>(J, 1, u_);
         J.vfr[1][0] = cyc + 4; J.vfr[1][1] = cyc + 4; J.vfr[1][2] = cyc + 4;
     }
@@ -30416,7 +30416,7 @@ L_04D8:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,20), bc<0>(V(J,8))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,20), bc<0>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,18));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,18));
         storeVF<12>(J, 20, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[20][0] = cyc + 4; J.vfr[20][1] = cyc + 4;
@@ -30425,7 +30425,7 @@ L_04D8:
 L_04E0:
     stallTo(J, cyc, umax(umax(J.vfr[1][0], J.vfr[1][1]), J.vfr[1][2]));
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,1));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,1));
     }
     ++cyc;
 L_04E8:
@@ -30503,7 +30503,7 @@ L_0530:
             const __m128 u_ = clampF(_mm_mul_ps(V(J,20), bc<0>(V(J,8))));
             const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,20), bc<0>(V(J,8)), ACC(J));
             const __m128 ux_ = fixExact<12>(u_, xm_);
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
             storeVF<12>(J, 17, ux_);
             pushMac(J, cyc, xm_);
             J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
@@ -30518,7 +30518,7 @@ L_0538:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,20), bc<0>(V(J,8))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,20), bc<0>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 17, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
@@ -30538,7 +30538,7 @@ L_0550:
         const __m128 u_ = clampF(_mm_sub_ps(V(J,16), V(J,5)));
         const uint32_t xm_ = exactMac<14, EX_SUB>(V(J,16), V(J,5), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-4)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-4)), V(J,20));
         storeVF<14>(J, 20, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[20][0] = cyc + 4; J.vfr[20][1] = cyc + 4; J.vfr[20][2] = cyc + 4;
@@ -30547,7 +30547,7 @@ L_0550:
 L_0558:
     {
         const __m128 u_ = ftoi(V(J,5), 16.0f);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,18));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,18));
         storeVF<14>(J, 1, u_);
         J.vfr[1][0] = cyc + 4; J.vfr[1][1] = cyc + 4; J.vfr[1][2] = cyc + 4;
     }
@@ -30578,7 +30578,7 @@ L_0568:
 L_0570:
     stallTo(J, cyc, umax(umax(J.vfr[1][0], J.vfr[1][1]), J.vfr[1][2]));
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,1));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,1));
     }
     ++cyc;
 L_0578:
@@ -30647,7 +30647,7 @@ L_05B0:
 L_05B8:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,20), bc<0>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 17, u_);
         J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
     }
@@ -30672,27 +30672,27 @@ L_05D0:
     ++cyc;
 L_05D8:
     {
-        storeMem<2>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<2>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
     }
     ++cyc;
 L_05E0:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
 L_05E8:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
 L_05F0:
     {
-        storeMem<2>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<2>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_05F8:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -30735,12 +30735,12 @@ L_0628:
     ++cyc;
 L_0630:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[5]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[5]);
     }
     ++cyc;
 L_0638:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,15));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,15));
     }
     ++cyc;
 L_0640:
@@ -30809,7 +30809,7 @@ L_0680:
     ++cyc;
 L_0688:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-8)), V(J,3));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-8)), V(J,3));
     }
     ++cyc;
 L_0690:
@@ -30820,7 +30820,7 @@ L_0690:
     ++cyc;
 L_0698:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-7)), V(J,2));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-7)), V(J,2));
     }
     ++cyc;
 L_06A0:
@@ -30831,7 +30831,7 @@ L_06A0:
     ++cyc;
 L_06A8:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (-6)), V(J,5));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (-6)), V(J,5));
     }
     ++cyc;
 L_06B0:
@@ -30842,7 +30842,7 @@ L_06B0:
     ++cyc;
 L_06B8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-5)), V(J,4));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-5)), V(J,4));
     }
     ++cyc;
 L_06C0:
@@ -30853,12 +30853,12 @@ L_06C0:
     ++cyc;
 L_06C8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-4)), V(J,1));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-4)), V(J,1));
     }
     ++cyc;
 L_06D0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-3)), V(J,3));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-3)), V(J,3));
     }
     ++cyc;
 L_06D8:
@@ -30869,17 +30869,17 @@ L_06D8:
     ++cyc;
 L_06E0:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (-2)), V(J,2));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (-2)), V(J,2));
     }
     ++cyc;
 L_06E8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-1)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-1)), V(J,5));
     }
     ++cyc;
 L_06F0:
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_06F8:
@@ -30890,12 +30890,12 @@ L_06F8:
     ++cyc;
 L_0700:
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0708:
     {
-        storeMem<8>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
+        storeMem<8>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
     }
     ++cyc;
 L_0710:
@@ -30903,7 +30903,7 @@ L_0710:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,15));
+            storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,15));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0xC0; { J.cyc = cyc; return kBudget; } } goto L_00C0; }
@@ -30912,7 +30912,7 @@ L_0710:
 L_0718:
     stallTo(J, cyc, umax(umax(J.vfr[15][1], J.vfr[15][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,15));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,15));
     }
     ++cyc;
 L_0720:
@@ -31277,7 +31277,7 @@ L_08B8:
     stallTo(J, cyc, umax(umax(J.vfr[7][2], J.vfr[5][1]), J.vfr[5][2]));
     {
         const __m128 u_ = clampF(_mm_add_ps(V(J,0), bc<2>(V(J,7))));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,5));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,5));
         storeVF<4>(J, 18, u_);
         J.vfr[18][1] = cyc + 4;
     }
@@ -31286,7 +31286,7 @@ L_08C0:
     stallTo(J, cyc, J.vfr[7][0]);
     {
         const __m128 u_ = clampF(_mm_add_ps(V(J,0), bc<0>(V(J,7))));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
         storeVF<4>(J, 15, u_);
         J.vfr[15][1] = cyc + 4;
     }
@@ -31404,7 +31404,7 @@ L_0930:
 L_0938:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,7), bc<1>(V(J,19)))));
-        storeMem<15>(J, qw(J, J.st.vi[4] + (2)), V(J,11));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (2)), V(J,11));
         storeACC<4>(J, a_);
         J.accr[1] = cyc + 1;
     }
@@ -31556,7 +31556,7 @@ L_09B0:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,19), V(J,17)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,19), V(J,17), ACC(J));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,23));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,23));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -31616,7 +31616,7 @@ L_09D8:
 L_09E0:
     {
         const __m128 u_ = itof(V(J,6), (1.0f/4096.0f));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
         storeVF<12>(J, 6, u_);
         J.vfr[6][0] = cyc + 4; J.vfr[6][1] = cyc + 4;
     }
@@ -31624,7 +31624,7 @@ L_09E0:
 L_09E8:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,8))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,21));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,21));
         storeVF<12>(J, 17, u_);
         J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4;
     }
@@ -31632,7 +31632,7 @@ L_09E8:
 L_09F0:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,20), _mm_set1_ps(J.st.q)));
-        storeMem<15>(J, qw(J, J.st.vi[4] + (2)), V(J,11));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (2)), V(J,11));
         storeVF<14>(J, 20, u_);
         J.vfr[20][0] = cyc + 4; J.vfr[20][1] = cyc + 4; J.vfr[20][2] = cyc + 4;
     }
@@ -31640,7 +31640,7 @@ L_09F0:
 L_09F8:
     {
         const __m128 a_ = clampF(_mm_mul_ps(V(J,15), bc<0>(V(J,23))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-4)), V(J,22));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-4)), V(J,22));
         storeACC<4>(J, a_);
         J.accr[1] = cyc + 1;
     }
@@ -31774,7 +31774,7 @@ L_0A60:
         const __m128 u_ = clampF(_mm_add_ps(V(J,6), bc<3>(V(J,6))));
         const uint32_t xm_ = exactMac<4, EX_ADD>(V(J,6), bc<3>(V(J,6)), ACC(J));
         const __m128 ux_ = fixExact<4>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,21));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,21));
         storeVF<4>(J, 6, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[6][1] = cyc + 4;
@@ -31811,17 +31811,17 @@ L_0A80:
     ++cyc;
 L_0A88:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
     }
     ++cyc;
 L_0A90:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,20));
     }
     ++cyc;
 L_0A98:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-4)), V(J,6));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-4)), V(J,6));
     }
     ++cyc;
 L_0AA0:
@@ -31838,27 +31838,27 @@ L_0AA8:
     ++cyc;
 L_0AB0:
     {
-        storeMem<2>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<2>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
     }
     ++cyc;
 L_0AB8:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
 L_0AC0:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
 L_0AC8:
     {
-        storeMem<2>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<2>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_0AD0:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -31901,12 +31901,12 @@ L_0B00:
     ++cyc;
 L_0B08:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[5]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[5]);
     }
     ++cyc;
 L_0B10:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,5));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,5));
     }
     ++cyc;
 L_0B18:
@@ -31975,7 +31975,7 @@ L_0B58:
     ++cyc;
 L_0B60:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-8)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-8)), V(J,20));
     }
     ++cyc;
 L_0B68:
@@ -31986,7 +31986,7 @@ L_0B68:
     ++cyc;
 L_0B70:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-7)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-7)), V(J,19));
     }
     ++cyc;
 L_0B78:
@@ -31997,7 +31997,7 @@ L_0B78:
     ++cyc;
 L_0B80:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (-6)), V(J,22));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (-6)), V(J,22));
     }
     ++cyc;
 L_0B88:
@@ -32008,7 +32008,7 @@ L_0B88:
     ++cyc;
 L_0B90:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-5)), V(J,21));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-5)), V(J,21));
     }
     ++cyc;
 L_0B98:
@@ -32019,12 +32019,12 @@ L_0B98:
     ++cyc;
 L_0BA0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-4)), V(J,6));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-4)), V(J,6));
     }
     ++cyc;
 L_0BA8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-3)), V(J,20));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-3)), V(J,20));
     }
     ++cyc;
 L_0BB0:
@@ -32035,17 +32035,17 @@ L_0BB0:
     ++cyc;
 L_0BB8:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (-2)), V(J,19));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (-2)), V(J,19));
     }
     ++cyc;
 L_0BC0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[2] + (-1)), V(J,22));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[2] + (-1)), V(J,22));
     }
     ++cyc;
 L_0BC8:
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0BD0:
@@ -32056,12 +32056,12 @@ L_0BD0:
     ++cyc;
 L_0BD8:
     {
-        storeMem<1>(J, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[2] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[4])));
     }
     ++cyc;
 L_0BE0:
     {
-        storeMem<8>(J, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
+        storeMem<8>(J, cyc, qw(J, J.st.vi[3] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
     }
     ++cyc;
 L_0BE8:
@@ -32069,7 +32069,7 @@ L_0BE8:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,5));
+            storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,5));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x8C8; { J.cyc = cyc; return kBudget; } } goto L_08C8; }
@@ -32078,7 +32078,7 @@ L_0BE8:
 L_0BF0:
     stallTo(J, cyc, umax(umax(J.vfr[5][1], J.vfr[5][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,5));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,5));
     }
     ++cyc;
 L_0BF8:
@@ -32159,7 +32159,7 @@ L_0C40:
 L_0C48:
     {
         const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,12), bc<3>(V(J,0)))));
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-6)), V(J,23));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-6)), V(J,23));
         storeVF<14>(J, 15, u_);
         J.vfr[15][0] = cyc + 4; J.vfr[15][1] = cyc + 4; J.vfr[15][2] = cyc + 4;
     }
@@ -32207,7 +32207,7 @@ L_0C70:
     ++cyc;
 L_0C78:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
     }
     ++cyc;
 L_0C80:
@@ -32215,7 +32215,7 @@ L_0C80:
         const bool taken_ = true;
         ++cyc; J.bkReg = -1;
         {
-            storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,19));
+            storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,19));
         }
         ++cyc;
         if (taken_) { goto L_0D20; }
@@ -32224,7 +32224,7 @@ L_0C80:
 L_0C88:
     stallTo(J, cyc, umax(umax(umax(J.vfr[19][0], J.vfr[19][1]), umax(J.vfr[19][2], J.vfr[19][3])), J.vir[4]));
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,19));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,19));
     }
     ++cyc;
 L_0C90:
@@ -32245,7 +32245,7 @@ L_0C98:
         const __m128 a_ = clampF(_mm_sub_ps(V(J,20), V(J,14)));
         const uint32_t xm_ = exactMac<13, EX_SUB>(V(J,20), V(J,14), ACC(J));
         const __m128 ax_ = fixExact<13>(a_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,25));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,25));
         storeACC<13>(J, ax_);
         pushMac(J, cyc, xm_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[3] = cyc + 1;
@@ -32255,7 +32255,7 @@ L_0CA0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[22][0], J.vfr[22][1]), umax(J.vfr[22][2], J.vfr[21][0])), umax(umax(J.vfr[21][1], J.vfr[21][2]), J.vir[4])));
     {
         const __m128 u_ = vmax(V(J,22), _mm_set1_ps(vfLane(J,0,0)));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,21));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,21));
         storeVF<14>(J, 15, u_);
         J.vfr[15][0] = cyc + 4; J.vfr[15][1] = cyc + 4; J.vfr[15][2] = cyc + 4;
     }
@@ -32374,18 +32374,18 @@ L_0D08:
     ++cyc;
 L_0D10:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
     }
     ++cyc;
 L_0D18:
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,19));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,19));
     }
     ++cyc;
 L_0D20:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -32422,7 +32422,7 @@ L_0D48:
     ++cyc;
 L_0D50:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,18));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,18));
     }
     ++cyc;
 L_0D58:
@@ -32545,7 +32545,7 @@ L_0DC8:
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,11), bc<2>(V(J,8)))));
         const uint32_t xm_ = exactMac<14, EX_MADD>(V(J,11), bc<2>(V(J,8)), ACC(J));
         const __m128 ax_ = fixExact<14>(a_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-3)), V(J,17));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-3)), V(J,17));
         storeACC<14>(J, ax_);
         pushMac(J, cyc, xm_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
@@ -32597,7 +32597,7 @@ L_0E00:
     stallTo(J, cyc, umax(umax(umax(J.vfr[16][0], J.vfr[16][1]), umax(J.vfr[16][2], J.vfr[16][3])), umax(umax(J.vfr[17][0], J.vfr[17][1]), J.vfr[17][2])));
     {
         const __m128 u_ = ftoi(V(J,16), 1.0f);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,17));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,17));
         storeVF<15>(J, 16, u_);
         J.vfr[16][0] = cyc + 4; J.vfr[16][1] = cyc + 4; J.vfr[16][2] = cyc + 4; J.vfr[16][3] = cyc + 4;
     }
@@ -32617,17 +32617,17 @@ L_0E10:
     ++cyc;
 L_0E18:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
     }
     ++cyc;
 L_0E20:
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,16));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,16));
     }
     ++cyc;
 L_0E28:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -32664,7 +32664,7 @@ L_0E50:
     ++cyc;
 L_0E58:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,15));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,15));
     }
     ++cyc;
 L_0E60:
@@ -34356,7 +34356,7 @@ L_19D0:
 L_19D8:
     {
         const __m128 u_ = ftoi(V(J,13), 16.0f);
-        storeMem<12>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<12>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4; J.vir[4] = cyc + 1;
     }
@@ -34395,7 +34395,7 @@ L_19F8:
         ++cyc; J.bkReg = -1;
         {
             resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,12), _mm_set1_ps(J.st.q)));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
             storeVF<14>(J, 13, u_);
             J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
         }
@@ -34407,7 +34407,7 @@ L_1A00:
     stallTo(J, cyc, umax(umax(J.vfr[12][0], J.vfr[12][1]), umax(J.vfr[12][2], J.vir[4])));
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,12), _mm_set1_ps(J.st.q)));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
         storeVF<14>(J, 13, u_);
         J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
     }
@@ -34423,7 +34423,7 @@ L_1A08:
         stallTo(J, cyc, umax(umax(umax(J.vfr[9][0], J.vfr[9][1]), umax(J.vfr[14][0], J.vfr[14][1])), umax(J.vfr[14][2], J.vir[4])));
         {
             const __m128 u_ = itof(V(J,9), (1.0f/4096.0f));
-            storeMem<14>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+            storeMem<14>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
             storeVF<12>(J, 9, u_);
             J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vir[4] = cyc + 1;
         }
@@ -34435,7 +34435,7 @@ L_1A10:
     stallTo(J, cyc, umax(umax(umax(J.vfr[9][0], J.vfr[9][1]), umax(J.vfr[14][0], J.vfr[14][1])), umax(J.vfr[14][2], J.vir[4])));
     {
         const __m128 u_ = itof(V(J,9), (1.0f/4096.0f));
-        storeMem<14>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<14>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         storeVF<12>(J, 9, u_);
         J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vir[4] = cyc + 1;
     }
@@ -34470,7 +34470,7 @@ L_1A28:
 L_1A30:
     {
         const __m128 u_ = ftoi(V(J,13), 16.0f);
-        storeMem<12>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<12>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4; J.vir[4] = cyc + 1;
     }
@@ -34499,7 +34499,7 @@ L_1A50:
         ++cyc; J.bkReg = -1;
         {
             resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,12), _mm_set1_ps(J.st.q)));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
             storeVF<14>(J, 13, u_);
             J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
         }
@@ -34511,7 +34511,7 @@ L_1A58:
     stallTo(J, cyc, umax(umax(J.vfr[12][0], J.vfr[12][1]), umax(J.vfr[12][2], J.vir[4])));
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,12), _mm_set1_ps(J.st.q)));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
         storeVF<14>(J, 13, u_);
         J.vfr[13][0] = cyc + 4; J.vfr[13][1] = cyc + 4; J.vfr[13][2] = cyc + 4;
     }
@@ -34520,7 +34520,7 @@ L_1A60:
     stallTo(J, cyc, umax(umax(umax(J.vfr[9][0], J.vfr[9][1]), umax(J.vfr[14][0], J.vfr[14][1])), umax(J.vfr[14][2], J.vir[4])));
     {
         const __m128 u_ = itof(V(J,9), (1.0f/4096.0f));
-        storeMem<14>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<14>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         storeVF<12>(J, 9, u_);
         J.vfr[9][0] = cyc + 4; J.vfr[9][1] = cyc + 4; J.vir[4] = cyc + 1;
     }
@@ -34545,7 +34545,7 @@ L_1A78:
     stallTo(J, cyc, umax(J.vfr[9][0], J.vfr[9][1]));
     {
         const __m128 u_ = ftoi(V(J,13), 16.0f);
-        storeMem<12>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<12>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,9)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4; J.vir[4] = cyc + 1;
     }
@@ -34571,7 +34571,7 @@ L_1A98:
         const bool taken_ = (int16_t)rb(J,13) != (int16_t)rb(J,1);
         ++cyc; J.bkReg = -1;
         {
-            storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
         }
         ++cyc;
         if (taken_) { goto L_1AD0; }
@@ -34580,7 +34580,7 @@ L_1A98:
 L_1AA0:
     stallTo(J, cyc, J.vir[4]);
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (0)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[0])));
     }
     ++cyc;
 L_1AA8:
@@ -34590,19 +34590,19 @@ L_1AA8:
 L_1AB0:
     stallTo(J, cyc, umax(umax(J.vfr[14][0], J.vfr[14][1]), umax(J.vfr[14][2], J.vir[4])));
     {
-        storeMem<14>(J, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
+        storeMem<14>(J, cyc, qw(J, (uint16_t)J.st.vi[4]), V(J,14)); J.st.vi[4] = (int16_t)(J.st.vi[4] + 1);
         J.vir[4] = cyc + 1;
     }
     ++cyc;
 L_1AB8:
     stallTo(J, cyc, J.vfr[22][3]);
     {
-        storeMem<1>(J, qw(J, J.st.vi[0] + (18)), V(J,22));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[0] + (18)), V(J,22));
     }
     ++cyc;
 L_1AC0:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
 L_1AC8:
@@ -34732,7 +34732,7 @@ L_1B58:
 L_1B60:
     {
         const __m128 u_ = clampF(_mm_sub_ps(V(J,0), bc<3>(V(J,0))));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,11));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,11));
         storeVF<2>(J, 8, u_);
         J.vfr[8][2] = cyc + 4;
     }
@@ -34740,7 +34740,7 @@ L_1B60:
 L_1B68:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
         storeVF<1>(J, 5, u_);
         J.vfr[5][3] = cyc + 4;
     }
@@ -35189,7 +35189,7 @@ L_1D40:
     ++cyc;
 L_1D48:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,5));
     }
     ++cyc;
 L_1D50:
@@ -35197,7 +35197,7 @@ L_1D50:
         const bool taken_ = (int16_t)rb(J,5) != (int16_t)rb(J,4);
         ++cyc; J.bkReg = -1;
         {
-            storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,7));
+            storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,7));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x1C00; { J.cyc = cyc; return kBudget; } } goto L_1C00; }
@@ -35206,7 +35206,7 @@ L_1D50:
 L_1D58:
     stallTo(J, cyc, umax(umax(umax(J.vfr[7][0], J.vfr[7][1]), umax(J.vfr[7][2], J.vfr[7][3])), J.vir[4]));
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,7));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,7));
     }
     ++cyc;
 L_1D60:
@@ -35512,7 +35512,7 @@ L_1E88:
     ++cyc;
 L_1E90:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,5));
     }
     ++cyc;
 L_1E98:
@@ -35550,7 +35550,7 @@ L_1EC0:
         const bool taken_ = (int16_t)rb(J,5) != (int16_t)rb(J,4);
         ++cyc; J.bkReg = -1;
         {
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x1D78; { J.cyc = cyc; return kBudget; } } goto L_1D78; }
@@ -35559,7 +35559,7 @@ L_1EC0:
 L_1EC8:
     stallTo(J, cyc, umax(J.vir[1], J.vir[4]));
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_1ED0:
@@ -35571,13 +35571,13 @@ L_1ED0:
 L_1ED8:
     stallTo(J, cyc, umax(umax(J.vfr[5][1], J.vfr[5][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,5));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,5));
     }
     ++cyc;
 L_1EE0:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -35614,7 +35614,7 @@ L_1F08:
     ++cyc;
 L_1F10:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,11));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,11));
     }
     ++cyc;
 L_1F18:
@@ -35979,7 +35979,7 @@ L_20B8:
     stallTo(J, cyc, umax(J.vfr[8][1], J.vfr[8][2]));
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,8));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,8));
         storeVF<12>(J, 6, u_);
         J.vfr[6][0] = cyc + 4; J.vfr[6][1] = cyc + 4;
     }
@@ -35987,7 +35987,7 @@ L_20B8:
 L_20C0:
     {
         const __m128 u_ = clampF(_mm_sub_ps(V(J,0), bc<3>(V(J,0))));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
         storeVF<2>(J, 7, u_);
         J.vfr[7][2] = cyc + 4;
     }
@@ -36298,7 +36298,7 @@ L_21F0:
     ++cyc;
 L_21F8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,9));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,9));
     }
     ++cyc;
 L_2200:
@@ -36336,7 +36336,7 @@ L_2228:
         const bool taken_ = (int16_t)rb(J,5) != (int16_t)rb(J,4);
         ++cyc; J.bkReg = -1;
         {
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x20E0; { J.cyc = cyc; return kBudget; } } goto L_20E0; }
@@ -36345,7 +36345,7 @@ L_2228:
 L_2230:
     stallTo(J, cyc, umax(J.vir[1], J.vir[4]));
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_2238:
@@ -36357,13 +36357,13 @@ L_2238:
 L_2240:
     stallTo(J, cyc, umax(umax(J.vfr[9][1], J.vfr[9][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,9));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,9));
     }
     ++cyc;
 L_2248:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -36400,7 +36400,7 @@ L_2270:
     ++cyc;
 L_2278:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,8));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,8));
     }
     ++cyc;
 L_2280:
@@ -36580,7 +36580,7 @@ L_2328:
     stallTo(J, cyc, umax(umax(J.vfr[9][1], J.vfr[9][2]), J.vir[1]));
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,9));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,9));
         storeVF<14>(J, 10, u_);
         J.vfr[10][0] = cyc + 4; J.vfr[10][1] = cyc + 4; J.vfr[10][2] = cyc + 4;
     }
@@ -36588,7 +36588,7 @@ L_2328:
 L_2330:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
         storeVF<14>(J, 11, u_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4; J.vfr[11][2] = cyc + 4;
     }
@@ -37037,7 +37037,7 @@ L_2508:
     ++cyc;
 L_2510:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,5));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,5));
     }
     ++cyc;
 L_2518:
@@ -37045,7 +37045,7 @@ L_2518:
         const bool taken_ = (int16_t)rb(J,5) != (int16_t)rb(J,4);
         ++cyc; J.bkReg = -1;
         {
-            storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,7));
+            storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,7));
         }
         ++cyc;
         if (taken_) { if (cyc >= J.budget) { syncAll(J); J.st.pc = 0x23C8; { J.cyc = cyc; return kBudget; } } goto L_23C8; }
@@ -37054,7 +37054,7 @@ L_2518:
 L_2520:
     stallTo(J, cyc, umax(umax(umax(J.vfr[7][0], J.vfr[7][1]), umax(J.vfr[7][2], J.vfr[7][3])), J.vir[4]));
     {
-        storeMem<15>(J, qw(J, J.st.vi[4] + (-2)), V(J,7));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[4] + (-2)), V(J,7));
     }
     ++cyc;
 L_2528:
@@ -37330,7 +37330,7 @@ L_2638:
 L_2640:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,3), bc<2>(V(J,14)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,16));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -37413,7 +37413,7 @@ L_2680:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,14), bc<0>(V(J,8))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,14), bc<0>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,16));
         storeVF<12>(J, 11, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
@@ -37449,7 +37449,7 @@ L_2698:
 L_26A0:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,7), bc<2>(V(J,15)))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -37569,7 +37569,7 @@ L_2710:
 L_2718:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q)));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,16));
         storeVF<14>(J, 16, u_);
         J.vfr[16][0] = cyc + 4; J.vfr[16][1] = cyc + 4; J.vfr[16][2] = cyc + 4;
     }
@@ -37614,7 +37614,7 @@ L_2740:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,12), bc<0>(V(J,8))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,12), bc<0>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 12, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[12][0] = cyc + 4; J.vfr[12][1] = cyc + 4;
@@ -37670,7 +37670,7 @@ L_2780:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,13), V(J,11)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,13), V(J,11), ACC(J));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -37682,7 +37682,7 @@ L_2788:
     ++cyc;
 L_2790:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,16));
     }
     ++cyc;
 L_2798:
@@ -37715,7 +37715,7 @@ L_27B8:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,13), bc<0>(V(J,8))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
             storeVF<12>(J, 11, u_);
             J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
         }
@@ -37727,7 +37727,7 @@ L_27C0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[13][0], J.vfr[13][1]), umax(J.vfr[8][0], J.vir[2])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,13), bc<0>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 11, u_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
     }
@@ -37756,7 +37756,7 @@ L_27D8:
 L_27E0:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,13), _mm_set1_ps(J.st.q)));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,16));
         storeVF<14>(J, 16, u_);
         J.vfr[16][0] = cyc + 4; J.vfr[16][1] = cyc + 4; J.vfr[16][2] = cyc + 4;
     }
@@ -37849,7 +37849,7 @@ L_2840:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,13), V(J,11)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,13), V(J,11), ACC(J));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -37861,7 +37861,7 @@ L_2848:
     ++cyc;
 L_2850:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,16));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,16));
     }
     ++cyc;
 L_2858:
@@ -37894,7 +37894,7 @@ L_2878:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,13), bc<0>(V(J,8))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
             storeVF<12>(J, 11, u_);
             J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
         }
@@ -37906,7 +37906,7 @@ L_2880:
     stallTo(J, cyc, umax(umax(umax(J.vfr[13][0], J.vfr[13][1]), umax(J.vfr[8][0], J.vir[2])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,13), bc<0>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 11, u_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
     }
@@ -37958,7 +37958,7 @@ L_28B0:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<2>(V(J,8))));
         const uint32_t xm_ = exactMac<8, EX_MUL>(V(J,8), bc<2>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<8>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,1));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,1));
         storeVF<8>(J, 8, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[8][0] = cyc + 4;
@@ -38019,7 +38019,7 @@ L_28F0:
 L_28F8:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,1), bc<0>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 11, u_);
         J.vfr[11][0] = cyc + 4; J.vfr[11][1] = cyc + 4;
     }
@@ -38033,13 +38033,13 @@ L_2900:
 L_2908:
     stallTo(J, cyc, umax(umax(J.vfr[1][1], J.vfr[1][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,1));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,1));
     }
     ++cyc;
 L_2910:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -38076,7 +38076,7 @@ L_2938:
     ++cyc;
 L_2940:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,9));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,9));
     }
     ++cyc;
 L_2948:
@@ -38434,7 +38434,7 @@ L_2AE0:
     stallTo(J, cyc, umax(J.vfr[9][1], J.vfr[9][2]));
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        storeMem<6>(J, qw(J, J.st.vi[1] + (0)), V(J,9));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[1] + (0)), V(J,9));
         storeVF<14>(J, 6, u_);
         J.vfr[6][0] = cyc + 4; J.vfr[6][1] = cyc + 4; J.vfr[6][2] = cyc + 4;
     }
@@ -38442,7 +38442,7 @@ L_2AE0:
 L_2AE8:
     {
         const __m128 u_ = vmax(V(J,0), V(J,0));
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
         storeVF<14>(J, 7, u_);
         J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4; J.vfr[7][2] = cyc + 4;
     }
@@ -38771,7 +38771,7 @@ L_2C18:
     stallTo(J, cyc, umax(umax(umax(J.vfr[17][0], J.vfr[17][1]), umax(J.vfr[17][2], J.vfr[14][0])), umax(umax(J.vfr[14][1], J.vfr[14][2]), J.vir[4])));
     {
         const __m128 u_ = itof(V(J,17), 1.0f);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-9)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-9)), V(J,14));
         storeVF<14>(J, 17, u_);
         J.vfr[17][0] = cyc + 4; J.vfr[17][1] = cyc + 4; J.vfr[17][2] = cyc + 4;
     }
@@ -38910,7 +38910,7 @@ L_2C88:
 L_2C90:
     {
         const __m128 u_ = itof(V(J,18), 1.0f);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-9)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-9)), V(J,14));
         storeVF<14>(J, 18, u_);
         J.vfr[18][0] = cyc + 4; J.vfr[18][1] = cyc + 4; J.vfr[18][2] = cyc + 4;
     }
@@ -38959,7 +38959,7 @@ L_2CB8:
 L_2CC0:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,12), bc<2>(V(J,18)))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-17)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-17)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -39038,7 +39038,7 @@ L_2D00:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,5), bc<2>(V(J,8))));
         const uint32_t xm_ = exactMac<8, EX_MUL>(V(J,5), bc<2>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<8>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-9)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-9)), V(J,14));
         storeVF<8>(J, 10, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[10][0] = cyc + 4;
@@ -39111,7 +39111,7 @@ L_2D40:
 L_2D48:
     {
         const __m128 u_ = ftoi(V(J,19), 16.0f);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-13)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-13)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4;
     }
@@ -39142,7 +39142,7 @@ L_2D60:
     ++cyc;
 L_2D68:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,14));
     }
     ++cyc;
 L_2D70:
@@ -39183,7 +39183,7 @@ L_2D90:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,8))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,19), bc<0>(V(J,8)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 19, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[19][0] = cyc + 4; J.vfr[19][1] = cyc + 4;
@@ -39233,7 +39233,7 @@ L_2DC0:
     ++cyc;
 L_2DC8:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_2DD0:
@@ -39248,7 +39248,7 @@ L_2DD8:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,16), V(J,7)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,16), V(J,7), ACC(J));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,10));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -39288,7 +39288,7 @@ L_2E08:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<0>(V(J,14))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
             storeVF<12>(J, 7, u_);
             J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
         }
@@ -39300,7 +39300,7 @@ L_2E10:
     stallTo(J, cyc, umax(umax(umax(J.vfr[8][0], J.vfr[8][1]), umax(J.vfr[14][0], J.vir[2])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<0>(V(J,14))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 7, u_);
         J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
     }
@@ -39372,7 +39372,7 @@ L_2E50:
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,16), _mm_set1_ps(J.st.q)));
         const uint32_t xm_ = exactMac<14, EX_MUL>(V(J,16), _mm_set1_ps(J.st.q), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-9)), V(J,14));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-9)), V(J,14));
         storeVF<14>(J, 12, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[12][0] = cyc + 4; J.vfr[12][1] = cyc + 4; J.vfr[12][2] = cyc + 4;
@@ -39403,7 +39403,7 @@ L_2E68:
 L_2E70:
     {
         const __m128 u_ = clampF(_mm_sub_ps(V(J,6), V(J,12)));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,19));
         storeVF<14>(J, 14, u_);
         J.vfr[14][0] = cyc + 4; J.vfr[14][1] = cyc + 4; J.vfr[14][2] = cyc + 4;
     }
@@ -39426,7 +39426,7 @@ L_2E88:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,16), V(J,7)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,16), V(J,7), ACC(J));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-9)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -39485,7 +39485,7 @@ L_2EC0:
     ++cyc;
 L_2EC8:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_2ED0:
@@ -39500,7 +39500,7 @@ L_2ED8:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,16), V(J,7)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,16), V(J,7), ACC(J));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,19));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -39540,7 +39540,7 @@ L_2F08:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,8))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
             storeVF<12>(J, 7, u_);
             J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
         }
@@ -39552,7 +39552,7 @@ L_2F10:
     stallTo(J, cyc, umax(umax(umax(J.vfr[19][0], J.vfr[19][1]), umax(J.vfr[8][0], J.vir[2])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 7, u_);
         J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
     }
@@ -39622,7 +39622,7 @@ L_2F58:
     stallTo(J, cyc, umax(umax(J.vfr[19][0], J.vfr[19][1]), J.vfr[19][2]));
     {
         const __m128 u_ = ftoi(V(J,11), 16.0f);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-5)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-5)), V(J,19));
         storeVF<14>(J, 19, u_);
         J.vfr[19][0] = cyc + 4; J.vfr[19][1] = cyc + 4; J.vfr[19][2] = cyc + 4;
     }
@@ -39687,7 +39687,7 @@ L_2F98:
 L_2FA0:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<2>(V(J,8))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-5)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<8>(J, 5, u_);
         J.vfr[5][0] = cyc + 4;
     }
@@ -39705,7 +39705,7 @@ L_2FB0:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,16), V(J,7)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,16), V(J,7), ACC(J));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,19));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,19));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -39745,7 +39745,7 @@ L_2FE0:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,10))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
             storeVF<12>(J, 7, u_);
             J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
         }
@@ -39757,7 +39757,7 @@ L_2FE8:
     stallTo(J, cyc, umax(umax(umax(J.vfr[19][0], J.vfr[19][1]), umax(J.vfr[10][0], J.vir[2])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,10))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 7, u_);
         J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
     }
@@ -39824,7 +39824,7 @@ L_3028:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,16), V(J,7)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,16), V(J,7), ACC(J));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (-1)), V(J,10));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (-1)), V(J,10));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -39861,7 +39861,7 @@ L_3050:
 L_3058:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,8), bc<0>(V(J,10))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (-1)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[2])));
         storeVF<12>(J, 7, u_);
         J.vfr[7][0] = cyc + 4; J.vfr[7][1] = cyc + 4;
     }
@@ -39875,13 +39875,13 @@ L_3060:
 L_3068:
     stallTo(J, cyc, umax(umax(J.vfr[5][1], J.vfr[5][2]), J.vir[3]));
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,5));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,5));
     }
     ++cyc;
 L_3070:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -39918,7 +39918,7 @@ L_3098:
     ++cyc;
 L_30A0:
     {
-        storeMem<6>(J, qw(J, J.st.vi[3] + (0)), V(J,9));
+        storeMem<6>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,9));
     }
     ++cyc;
 L_30A8:
@@ -40032,7 +40032,7 @@ L_3108:
     ++cyc;
 L_3110:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[1]);
     }
     ++cyc;
     {
@@ -40179,7 +40179,7 @@ L_31A0:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-            storeMem<15>(J, qw(J, J.st.vi[3] + (0)), V(J,18));
+            storeMem<15>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,18));
             storeVF<15>(J, 24, u_);
             J.vfr[24][0] = cyc + 4; J.vfr[24][1] = cyc + 4; J.vfr[24][2] = cyc + 4; J.vfr[24][3] = cyc + 4;
         }
@@ -40191,7 +40191,7 @@ L_31A8:
     stallTo(J, cyc, umax(umax(umax(umax(J.vfr[4][0], J.vfr[4][1]), umax(J.vfr[4][2], J.vfr[4][3])), umax(umax(J.vfr[18][0], J.vfr[18][1]), umax(J.vfr[18][2], J.vfr[18][3]))), J.vir[3]));
     {
         const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-        storeMem<15>(J, qw(J, J.st.vi[3] + (0)), V(J,18));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,18));
         storeVF<15>(J, 24, u_);
         J.vfr[24][0] = cyc + 4; J.vfr[24][1] = cyc + 4; J.vfr[24][2] = cyc + 4; J.vfr[24][3] = cyc + 4;
     }
@@ -40380,7 +40380,7 @@ L_3258:
 L_3260:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,1), bc<0>(V(J,27)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,26));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -40527,7 +40527,7 @@ L_32D8:
 L_32E0:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,21), bc<2>(V(J,28)))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[7])));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -40535,7 +40535,7 @@ L_32E0:
 L_32E8:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,1), bc<0>(V(J,27)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,26));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -40632,7 +40632,7 @@ L_3338:
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q)));
         const uint32_t xm_ = exactMac<14, EX_MUL>(V(J,24), _mm_set1_ps(J.st.q), ACC(J));
         const __m128 ux_ = fixExact<14>(u_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,26));
         storeVF<14>(J, 26, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[26][0] = cyc + 4; J.vfr[26][1] = cyc + 4; J.vfr[26][2] = cyc + 4;
@@ -40697,7 +40697,7 @@ L_3370:
         const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
         const uint32_t xm_ = exactMac<12, EX_MUL>(V(J,24), bc<0>(V(J,17)), ACC(J));
         const __m128 ux_ = fixExact<12>(u_, xm_);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         storeVF<12>(J, 24, ux_);
         pushMac(J, cyc, xm_);
         J.vfr[24][0] = cyc + 4; J.vfr[24][1] = cyc + 4;
@@ -40724,7 +40724,7 @@ L_3388:
 L_3390:
     {
         const __m128 a_ = clampF(zeroW(opProduct(V(J,23), V(J,24))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[6])));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -40764,7 +40764,7 @@ L_33B8:
     ++cyc;
 L_33C0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,26));
     }
     ++cyc;
 L_33C8:
@@ -40779,7 +40779,7 @@ L_33D0:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
             storeVF<12>(J, 23, u_);
             J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
         }
@@ -40791,7 +40791,7 @@ L_33D8:
     stallTo(J, cyc, umax(umax(umax(J.vfr[24][0], J.vfr[24][1]), umax(J.vfr[17][0], J.vir[1])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -40815,7 +40815,7 @@ L_33F0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[24][0], J.vfr[24][1]), umax(J.vfr[24][2], J.vfr[26][0])), umax(umax(J.vfr[26][1], J.vfr[26][2]), J.vir[4])));
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,24), _mm_set1_ps(J.st.q)));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,26));
         storeVF<14>(J, 26, u_);
         J.vfr[26][0] = cyc + 4; J.vfr[26][1] = cyc + 4; J.vfr[26][2] = cyc + 4;
     }
@@ -40899,7 +40899,7 @@ L_3440:
 L_3448:
     {
         const __m128 a_ = clampF(zeroW(opProduct(V(J,23), V(J,24))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -40939,7 +40939,7 @@ L_3470:
     ++cyc;
 L_3478:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,26));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,26));
     }
     ++cyc;
 L_3480:
@@ -40954,7 +40954,7 @@ L_3488:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
             storeVF<12>(J, 23, u_);
             J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
         }
@@ -40966,7 +40966,7 @@ L_3490:
     stallTo(J, cyc, umax(umax(umax(J.vfr[24][0], J.vfr[24][1]), umax(J.vfr[17][0], J.vir[1])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -41050,7 +41050,7 @@ L_34E0:
     ++cyc;
 L_34E8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,25));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,25));
     }
     ++cyc;
 L_34F0:
@@ -41068,7 +41068,7 @@ L_34F8:
 L_3500:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -41076,7 +41076,7 @@ L_3500:
 L_3508:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {
@@ -41180,7 +41180,7 @@ L_3580:
     ++cyc;
 L_3588:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
     {
@@ -41250,7 +41250,7 @@ L_35C8:
 L_35D0:
     stallTo(J, cyc, umax(umax(J.vfr[18][0], J.vfr[18][1]), umax(J.vfr[18][2], J.vfr[18][3])));
     {
-        storeMem<15>(J, qw(J, J.st.vi[5] + (0)), V(J,18));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[5] + (0)), V(J,18));
     }
     ++cyc;
 L_35D8:
@@ -41597,7 +41597,7 @@ L_37A8:
 L_37B0:
     {
         const __m128 u_ = ftoi(V(J,24), 16.0f);
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[9])));
         storeVF<14>(J, 24, u_);
         J.vfr[24][0] = cyc + 4; J.vfr[24][1] = cyc + 4; J.vfr[24][2] = cyc + 4;
     }
@@ -41616,7 +41616,7 @@ L_37C8:
     ++cyc;
 L_37D0:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,24));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,24));
     }
     ++cyc;
 L_37D8:
@@ -41644,7 +41644,7 @@ L_37F0:
 L_37F8:
     stallTo(J, cyc, J.vir[5]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[5]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[5]);
     }
     ++cyc;
     {
@@ -41862,7 +41862,7 @@ L_38D0:
     ++cyc;
 L_38D8:
     {
-        storeMem<15>(J, qw(J, J.st.vi[2] + (0)), V(J,18));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[2] + (0)), V(J,18));
     }
     ++cyc;
 L_38E0:
@@ -42074,7 +42074,7 @@ L_39A8:
 L_39B0:
     {
         const __m128 u_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,4), bc<3>(V(J,0)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,27));
         storeVF<15>(J, 25, u_);
         J.vfr[25][0] = cyc + 4; J.vfr[25][1] = cyc + 4; J.vfr[25][2] = cyc + 4; J.vfr[25][3] = cyc + 4;
     }
@@ -42186,7 +42186,7 @@ L_3A00:
 L_3A08:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,21), bc<2>(V(J,28)))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,27));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -42202,7 +42202,7 @@ L_3A10:
 L_3A18:
     {
         const __m128 a_ = clampF(_mm_add_ps(ACC(J), _mm_mul_ps(V(J,2), bc<1>(V(J,26)))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         storeACC<15>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
     }
@@ -42351,7 +42351,7 @@ L_3A98:
     {
         const __m128 u_ = clampF(zeroW(_mm_sub_ps(ACC(J), opProduct(V(J,25), V(J,23)))));
         const uint32_t xm_ = exactOpMsub<14>(V(J,25), V(J,23), ACC(J));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (192)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         pushMac(J, cyc, xm_);
     }
     ++cyc;
@@ -42404,7 +42404,7 @@ L_3AD0:
     stallTo(J, cyc, umax(J.vfr[23][0], J.vfr[23][1]));
     {
         const __m128 a_ = clampF(zeroW(opProduct(V(J,23), V(J,24))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,27));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -42429,7 +42429,7 @@ L_3AE0:
     ++cyc;
 L_3AE8:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
     }
     ++cyc;
 L_3AF0:
@@ -42448,7 +42448,7 @@ L_3AF8:
     ++cyc;
 L_3B00:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,27));
     }
     ++cyc;
 L_3B08:
@@ -42466,7 +42466,7 @@ L_3B10:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,25), bc<0>(V(J,17))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
             storeVF<12>(J, 23, u_);
             J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
         }
@@ -42478,7 +42478,7 @@ L_3B18:
     stallTo(J, cyc, umax(umax(umax(J.vfr[25][0], J.vfr[25][1]), umax(J.vfr[17][0], J.vir[4])), J.vir[5]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,25), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[5])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -42592,7 +42592,7 @@ L_3B88:
     stallTo(J, cyc, umax(J.vfr[23][0], J.vfr[23][1]));
     {
         const __m128 a_ = clampF(zeroW(opProduct(V(J,23), V(J,24))));
-        storeMem<14>(J, qw(J, J.st.vi[4] + (196)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (196)), V(J,27));
         storeACC<14>(J, a_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1;
     }
@@ -42617,7 +42617,7 @@ L_3B98:
     ++cyc;
 L_3BA0:
     {
-        storeMem<1>(J, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (196)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[3])));
     }
     ++cyc;
 L_3BA8:
@@ -42636,7 +42636,7 @@ L_3BB0:
     ++cyc;
 L_3BB8:
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,27));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,27));
     }
     ++cyc;
 L_3BC0:
@@ -42654,7 +42654,7 @@ L_3BC8:
         ++cyc; J.bkReg = -1;
         {
             const __m128 u_ = clampF(_mm_mul_ps(V(J,25), bc<0>(V(J,17))));
-            storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+            storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
             storeVF<12>(J, 23, u_);
             J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
         }
@@ -42666,7 +42666,7 @@ L_3BD0:
     stallTo(J, cyc, umax(umax(umax(J.vfr[25][0], J.vfr[25][1]), umax(J.vfr[17][0], J.vir[1])), J.vir[4]));
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,25), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -42707,7 +42707,7 @@ L_3BF0:
 L_3BF8:
     stallTo(J, cyc, umax(umax(J.vfr[24][0], J.vfr[24][1]), J.vfr[24][2]));
     {
-        storeMem<14>(J, qw(J, J.st.vi[4] + (200)), V(J,24));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (200)), V(J,24));
     }
     ++cyc;
 L_3C00:
@@ -42778,7 +42778,7 @@ L_3C40:
 L_3C48:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,24), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (200)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[1])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -42791,13 +42791,13 @@ L_3C50:
     ++cyc;
 L_3C58:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[1]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[1]);
     }
     ++cyc;
 L_3C60:
     stallTo(J, cyc, J.vir[2]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
     {
@@ -43129,7 +43129,7 @@ L_3DB8:
 L_3DC0:
     {
         resolveQ(J, cyc); const __m128 u_ = clampF(_mm_mul_ps(V(J,27), _mm_set1_ps(J.st.q)));
-        storeMem<15>(J, qw(J, J.st.vi[3] + (0)), V(J,18));
+        storeMem<15>(J, cyc, qw(J, J.st.vi[3] + (0)), V(J,18));
         storeVF<14>(J, 27, u_);
         J.vfr[27][0] = cyc + 4; J.vfr[27][1] = cyc + 4; J.vfr[27][2] = cyc + 4;
     }
@@ -43348,7 +43348,7 @@ L_3E80:
 L_3E88:
     {
         const __m128 u_ = clampF(_mm_mul_ps(V(J,28), bc<0>(V(J,17))));
-        storeMem<1>(J, qw(J, J.st.vi[4] + (204)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
+        storeMem<1>(J, cyc, qw(J, J.st.vi[4] + (204)), _mm_castsi128_ps(_mm_set1_epi32((int)(uint16_t)J.st.vi[10])));
         storeVF<12>(J, 23, u_);
         J.vfr[23][0] = cyc + 4; J.vfr[23][1] = cyc + 4;
     }
@@ -43377,7 +43377,7 @@ L_3EA0:
         const __m128 a_ = clampF(_mm_mul_ps(V(J,19), bc<0>(V(J,29))));
         const uint32_t xm_ = exactMac<15, EX_MUL>(V(J,19), bc<0>(V(J,29)), ACC(J));
         const __m128 ax_ = fixExact<15>(a_, xm_);
-        storeMem<14>(J, qw(J, J.st.vi[4] + (204)), V(J,30));
+        storeMem<14>(J, cyc, qw(J, J.st.vi[4] + (204)), V(J,30));
         storeACC<15>(J, ax_);
         pushMac(J, cyc, xm_);
         J.accr[0] = cyc + 1; J.accr[1] = cyc + 1; J.accr[2] = cyc + 1; J.accr[3] = cyc + 1;
@@ -43534,13 +43534,13 @@ L_3F28:
     ++cyc;
 L_3F30:
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[2]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[2]);
     }
     ++cyc;
 L_3F38:
     stallTo(J, cyc, J.vir[3]);
     {
-        J.vu.jitXgkick((uint32_t)(uint16_t)J.st.vi[3]);
+        xgkick(J, cyc, (uint32_t)(uint16_t)J.st.vi[3]);
     }
     ++cyc;
     {

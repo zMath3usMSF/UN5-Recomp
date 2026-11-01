@@ -66,7 +66,13 @@ struct VU1JitCtx
     uint64_t vfr[32][4];
     uint64_t vir[16];
     uint64_t accr[4];
+    // XGKICK em curso: o PATH1 ainda esta lendo o pacote, cada escrita na memoria acompanha (xgCatchUp)
+    bool xgPend = false;
 };
+
+// ps2_vu1_jit.cpp: ciclo do codigo gerado passado ao jitXgkick e se o XGKICK continua em curso depois dele
+extern thread_local uint64_t g_vu1JitXgCyc;
+extern thread_local bool g_vu1JitXgActive;
 
 namespace vu1jit
 {
@@ -336,9 +342,31 @@ namespace vu1jit
         return J.data + ((static_cast<uint32_t>(index) * 16u) & J.dataMask);
     }
 
-    template <int D>
-    static VJ_FI void storeMem(VU1JitCtx &J, uint8_t *p, __m128 val)
+    // jitXgkick com estes enderecos: copia o que o PATH1 ja leu ate g_vu1JitXgCyc / termina o pacote em curso
+    constexpr uint32_t kXgkickCatchUp = 0xFFFFFFFFu;
+    constexpr uint32_t kXgkickFinish = 0xFFFFFFFEu;
+
+    // O PATH1 le o pacote enquanto o programa segue (~1 qword a cada 2 ciclos): antes de uma escrita, o que ele ja
+    // teria lido sai com o valor antigo; o resto vai com o que o programa gravar (ver jitXgkick).
+    static VJ_NOINLINE void xgCatchUp(VU1JitCtx &J, uint64_t cyc)
     {
+        g_vu1JitXgCyc = cyc;
+        J.vu.jitXgkick(kXgkickCatchUp);
+        J.xgPend = g_vu1JitXgActive;
+    }
+
+    static VJ_FI void xgkick(VU1JitCtx &J, uint64_t cyc, uint32_t qwordAddress)
+    {
+        g_vu1JitXgCyc = cyc;
+        J.vu.jitXgkick(qwordAddress);
+        J.xgPend = g_vu1JitXgActive;
+    }
+
+    template <int D>
+    static VJ_FI void storeMem(VU1JitCtx &J, uint64_t cyc, uint8_t *p, __m128 val)
+    {
+        if (J.xgPend)
+            xgCatchUp(J, cyc);
         if constexpr (D == 0xF)
             _mm_storeu_ps(reinterpret_cast<float *>(p), val);
         else
