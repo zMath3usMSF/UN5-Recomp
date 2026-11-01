@@ -2147,6 +2147,15 @@ struct GSGLBackend::Impl
             return;
         }
         const GlDrawState &s = cur;
+        // PS2_GL_STATECACHE=0: manda tudo a cada lote, como antes (para comparar se aparecer erro de imagem)
+        static const bool s_cache = [] { const char *e = std::getenv("PS2_GL_STATECACHE"); return !(e && e[0] == '0'); }();
+        if (!s_cache)
+        {
+            glDirty = true;
+            uValid = false;
+            uAfail = -1;
+            vboOffset = vboBytes; // VBO orfao em todo lote
+        }
         if (glDirty)
         {
             std::memset(&gc, 0xFF, sizeof(gc)); // nada bate: tudo vai de novo
