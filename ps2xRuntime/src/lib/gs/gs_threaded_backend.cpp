@@ -5,6 +5,9 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <cstdio>
+#include <mutex>
+#include <vector>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -73,6 +76,106 @@ namespace
         }
 #endif
     }
+}
+
+// [diag] PS2_UN5_UJ=1: o EeScheduler anota em cada vsync o quadro do Ultimate Jutsu do UN5 (-1 fora dele). Cada imagem
+// nova que a tela mostra durante o UJ vai para un5_uj/uj_c<contador desde o inicio>_v<vsyncs desde o inicio>.bmp (metade
+// do tamanho) e uma linha em un5_uj/indice.txt, para achar o quadro com defeito sem depender de quem esta jogando.
+namespace
+{
+    struct UjNote
+    {
+        uint64_t tick = ~0ull;
+        int32_t rel = -1, vs = -1, abs = -1, run = 0;
+    };
+    std::mutex g_ujMutex;
+    UjNote g_ujRing[256];
+
+    bool ujLookup(uint64_t tick, UjNote &out)
+    {
+        std::lock_guard<std::mutex> lock(g_ujMutex);
+        const UjNote &n = g_ujRing[tick % 256u];
+        if (n.tick != tick)
+            return false;
+        out = n;
+        return true;
+    }
+
+    bool ujDumpOn()
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_UJ"); return e && e[0] == '1'; }();
+        return s_on;
+    }
+
+    void ujDump(uint64_t tick, const PresentationFrame &f)
+    {
+        UjNote n;
+        if (!f || !ujLookup(tick, n) || n.rel < 0)
+            return;
+        static uint64_t s_lastHash = 0;
+        static int32_t s_lastRun = -1;
+        uint64_t h = 0xcbf29ce484222325ull;
+        for (size_t i = 0; i + 8u <= f.pixels.size(); i += 8u)
+        {
+            uint64_t v;
+            std::memcpy(&v, f.pixels.data() + i, 8u);
+            h = (h ^ v) * 0x100000001b3ull;
+        }
+        if (h == s_lastHash && n.run == s_lastRun)
+            return; // a mesma imagem
+        s_lastHash = h;
+        s_lastRun = n.run;
+        CreateDirectoryA("un5_uj", nullptr);
+        char name[128];
+        std::snprintf(name, sizeof(name), "un5_uj/uj%d_c%04d_v%04d.bmp", n.run, n.rel, n.vs);
+        const uint32_t w = f.width / 2u, h2 = f.height / 2u, rowBytes = (w * 3u + 3u) & ~3u;
+        std::vector<uint8_t> bmp(54u + static_cast<size_t>(rowBytes) * h2, 0u);
+        auto put32 = [&](size_t at, uint32_t v) { std::memcpy(bmp.data() + at, &v, 4u); };
+        bmp[0] = 'B';
+        bmp[1] = 'M';
+        put32(2, static_cast<uint32_t>(bmp.size()));
+        put32(10, 54u);
+        put32(14, 40u);
+        put32(18, w);
+        put32(22, h2);
+        bmp[26] = 1;
+        bmp[28] = 24;
+        put32(34, static_cast<uint32_t>(bmp.size() - 54u));
+        // linhas de 640 pixels (kHostFrameWidth do GSCpuBackend) mesmo com a imagem mais estreita
+        size_t stride = f.width;
+        if (f.height && f.pixels.size() % (static_cast<size_t>(4u) * 512u) == 0u && f.pixels.size() / (4u * 512u) >= f.width)
+            stride = f.pixels.size() / (4u * 512u);
+        for (uint32_t y = 0; y < h2; ++y)
+        {
+            const uint8_t *src = f.pixels.data() + static_cast<size_t>(y * 2u) * stride * 4u;
+            uint8_t *dst = bmp.data() + 54u + static_cast<size_t>(h2 - 1u - y) * rowBytes;
+            for (uint32_t x = 0; x < w; ++x)
+            {
+                const uint8_t *px = src + static_cast<size_t>(x * 2u) * 4u;
+                dst[x * 3u + 0u] = px[2];
+                dst[x * 3u + 1u] = px[1];
+                dst[x * 3u + 2u] = px[0];
+            }
+        }
+        if (std::FILE *fp = std::fopen(name, "wb"))
+        {
+            std::fwrite(bmp.data(), 1u, bmp.size(), fp);
+            std::fclose(fp);
+        }
+        if (std::FILE *ix = std::fopen("un5_uj/indice.txt", "a"))
+        {
+            std::fprintf(ix, "uj=%d contador=%d (+%d) vsync=%llu (+%d) %ux%u disp=%u fonte=%u hash=%016llx\n", n.run, n.abs, n.rel,
+                         static_cast<unsigned long long>(tick), n.vs, f.width, f.height, f.displayFbp, f.sourceFbp,
+                         static_cast<unsigned long long>(h));
+            std::fclose(ix);
+        }
+    }
+}
+
+void ps2Un5UjNote(uint64_t tick, int32_t rel, int32_t vs, int32_t abs, int32_t run)
+{
+    std::lock_guard<std::mutex> lock(g_ujMutex);
+    g_ujRing[tick % 256u] = UjNote{tick, rel, vs, abs, run};
 }
 
 // [diag] tempo (ns) que quem desenha (o EE) esperou a fila da GS ter espaco e as chamadas sincronas (call) terminarem.
@@ -412,6 +515,8 @@ PresentationFrame GSThreadedBackend::presentOnWorker(const GSPresentationRequest
     if (!s_fieldBob && !m_dirty && m_hasLastFrame && samePresentation(request, m_lastRequest))
         return m_lastFrame;
     PresentationFrame frame = m_inner->Present(request);
+    if (ujDumpOn())
+        ujDump(request.vsyncTick, frame);
     m_dirty = false;
     m_lastRequest = request;
     m_lastFrame = frame;

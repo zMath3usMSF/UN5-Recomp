@@ -549,6 +549,21 @@ namespace GsTrace
         }
     }
 
+    // Captura no proximo quadro, como o F11 (sem o trace ligado nao faz nada). Declarada por quem usa
+    // (EeScheduler.cpp, PS2_UN5_UJ_TRACE), para nao mexer no gs_trace.h.
+    void armCapture()
+    {
+        if (!on())
+            return;
+        State &s = S();
+        std::lock_guard<std::mutex> lock(s.mutex);
+        if (!s.capture)
+        {
+            s.captureArmed = true;
+            std::fprintf(stderr, "[GS trace] captura pedida pelo diagnostico do UJ\n");
+        }
+    }
+
     void packetBegin(int path, const uint8_t *data, uint32_t sizeBytes, const GSRegisters *priv)
     {
         State &s = S();

@@ -30,6 +30,96 @@ void ps2FlowRecord(char kind, uint32_t target, uint32_t source, const R5900Conte
 #ifdef _WIN32
 extern "C" __declspec(dllimport) int __stdcall IsDebuggerPresent(void);
 #endif
+void ps2Un5UjNote(uint64_t tick, int32_t rel, int32_t vs, int32_t abs, int32_t run); // gs_threaded_backend.cpp
+namespace GsTrace
+{
+    void armCapture(); // gs_trace.cpp
+}
+
+// [diag] PS2_UN5_UJ=1: acompanha o Ultimate Jutsu do UN5 em cada vsync (enderecos da batalha do jogo PAL):
+//   modo "BTL" em 0x6C6D20 (cabecalho do overlay), gerenciador do UJ *(0x617E2C) != 0, contador de quadros da batalha
+//   *(*(*(0x617D00) + 4) + 4). Anota o quadro (contador e vsyncs desde o inicio do UJ) para a thread do GS gravar as
+//   imagens (gs_threaded_backend.cpp) e avisa no stderr quando o UJ comeca e termina.
+//   PS2_UN5_UJ_TRACE=N (ou vN): com PS2_GS_TRACE=1, captura da GS no quadro N do contador (ou no vsync N) do UJ.
+namespace
+{
+    bool un5UjOn()
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_UJ"); return e && e[0] == '1'; }();
+        return s_on;
+    }
+
+    bool un5Rd32(const uint8_t *ram, uint32_t addr, uint32_t &v)
+    {
+        const uint32_t p = addr & 0x1FFFFFFFu;
+        if (!ram || p < 0x1000u || p > PS2_RAM_SIZE - 4u)
+            return false;
+        std::memcpy(&v, ram + p, 4u);
+        return true;
+    }
+
+    struct Un5UjState
+    {
+        bool active = false;
+        int32_t startCounter = 0, lastRel = -1, lastVs = -1, run = 0;
+        uint64_t startTick = 0;
+        bool traced = false;
+    };
+    Un5UjState g_un5Uj;
+
+    void un5UjTick(const uint8_t *ram, uint64_t tick)
+    {
+        bool uj = false;
+        int32_t counter = -1;
+        uint32_t mode = 0, mgr = 0, bd = 0, mcd = 0, cnt = 0;
+        if (un5Rd32(ram, 0x6C6D20u, mode) && (mode & 0xFFFFFFu) == ('B' | ('T' << 8) | ('L' << 16)) && un5Rd32(ram, 0x617E2Cu, mgr) &&
+            mgr != 0u)
+        {
+            uj = true;
+            if (un5Rd32(ram, 0x617D00u, bd) && bd != 0u && un5Rd32(ram, bd + 4u, mcd) && mcd != 0u && un5Rd32(ram, mcd + 4u, cnt))
+                counter = static_cast<int32_t>(cnt);
+        }
+        Un5UjState &u = g_un5Uj;
+        if (uj && !u.active)
+        {
+            const int32_t run = u.run + 1;
+            u = Un5UjState{};
+            u.active = true;
+            u.run = run;
+            u.startCounter = counter;
+            u.startTick = tick;
+            std::fprintf(stderr, "[UN5 UJ] %d comecou: vsync=%llu contador=%d gerenciador=0x%x\n", run, static_cast<unsigned long long>(tick),
+                         counter, mgr);
+        }
+        else if (!uj && u.active)
+        {
+            u.active = false;
+            std::fprintf(stderr, "[UN5 UJ] %d terminou: contador +%d, %llu vsyncs\n", u.run, u.lastRel,
+                         static_cast<unsigned long long>(tick - u.startTick));
+        }
+        int32_t rel = -1, vs = -1;
+        if (u.active)
+        {
+            rel = counter >= 0 && u.startCounter >= 0 ? counter - u.startCounter : 0;
+            vs = static_cast<int32_t>(tick - u.startTick);
+            static const char *s_at = std::getenv("PS2_UN5_UJ_TRACE");
+            if (s_at && s_at[0] && !u.traced)
+            {
+                const bool byVsync = s_at[0] == 'v';
+                const int32_t at = std::atoi(byVsync ? s_at + 1 : s_at);
+                if ((byVsync ? vs : rel) >= at)
+                {
+                    u.traced = true;
+                    std::fprintf(stderr, "[UN5 UJ] captura da GS no quadro +%d (vsync +%d)\n", rel, vs);
+                    GsTrace::armCapture();
+                }
+            }
+            u.lastRel = rel;
+            u.lastVs = vs;
+        }
+        ps2Un5UjNote(tick, rel, vs, counter, u.run);
+    }
+}
 
 
 // [diag] PS2_EE_TROCAS=1: trocas de thread do EE (cada uma lanca EeDispatcherTransfer e desenrola a pilha do host
@@ -2149,6 +2239,8 @@ void EeScheduler::processEvent(const EeEvent &event)
         }
         m_vsyncFlagAddress = 0u;
         m_vsyncTickAddress = 0u;
+        if (un5UjOn())
+            un5UjTick(m_rdram, m_vsyncTick); // antes do present: a thread do GS acha o quadro do UJ por este vsync
         ps2GsQueueVsyncPresent(m_runtime.gs()); // a tela do vsync, na ordem dos comandos do GS
         completeVSync(m_vsyncTick);
         if (m_gsVSyncCallback != 0u && m_runtime.hasFunction(m_gsVSyncCallback))
