@@ -143,7 +143,7 @@ namespace ps2_stubs
         void applyAutoPad(PadInputState &state)
         {
             // PS2_AUTOPAD="12:S,20:X,25.5:D": aperta o botao por 0,2 s nesse segundo desde o inicio
-            // (S=Start X C V Z U D L R). Para testes sem ninguem no controle.
+            // (S=Start X C V Z U D L R, 1=L1 2=R1 3=L2 4=R2). Para testes sem ninguem no controle.
             static const std::vector<std::pair<double, char>> s_auto = []
             {
                 std::vector<std::pair<double, char>> v;
@@ -184,7 +184,8 @@ namespace ps2_stubs
                     }
                     const uint16_t bit = k == 'S' ? kPadBtnStart : k == 'X' ? kPadBtnCross : k == 'C' ? kPadBtnCircle
                                        : k == 'V' ? kPadBtnTriangle : k == 'Z' ? kPadBtnSquare : k == 'U' ? kPadBtnUp
-                                       : k == 'D' ? kPadBtnDown : k == 'L' ? kPadBtnLeft : k == 'R' ? kPadBtnRight : 0;
+                                       : k == 'D' ? kPadBtnDown : k == 'L' ? kPadBtnLeft : k == 'R' ? kPadBtnRight
+                                       : k == '1' ? kPadBtnL1 : k == '2' ? kPadBtnR1 : k == '3' ? kPadBtnL2 : k == '4' ? kPadBtnR2 : 0;
                     setButton(state, bit, true);
                 }
             }

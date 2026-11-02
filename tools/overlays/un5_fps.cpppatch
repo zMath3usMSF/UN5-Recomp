@@ -11,6 +11,8 @@
 
 %prelude
 extern int g_un5FpsShift;                                                // src/runner/un5_fps.cpp
+extern int g_un5FpsActorDt;                                              // src/runner/un5_fps.cpp
+uint32_t un5FpsActorDtBits(uint32_t bits);                               // src/runner/un5_fps.cpp
 uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested);       // src/runner/un5_fps.cpp
 %end
 
@@ -66,10 +68,65 @@ uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested);       // src/r
     SET_GPR_S32(ctx, 6, (int32_t)(GPR_U32(ctx, 6) << g_un5FpsShift));
 
 # ---- overlay da luta (BTL) ----
-# Item: a velocidade gravada em 0x1E0 dividida pelo fator (o codigo do usuario carregava 2.0 em $f1 e depois o
-# sobrescrevia com lwc1 0x28($v0)).
+# Atores da luta (clones, suportes, itens, projeteis; lista em *(gp+0x50), tick em 0x74b410): o dt de cada um e
+# ator+0x278, copiado na criacao (0x742764) da escala do lado no gerenciador (+0xC8/+0xCC). Ele entra no movimento
+# (0x7493f0, corrida do clone 0x775fb0), rotacao, gravidade, tempo de vida e no relogio do ator (0x765280:
+# 0x438 += 256 * dt, que comanda a IA e os eventos por quadro). O 0x74bed0 poe 1.0 nas escalas dos lados fora dos
+# estados especiais (nesses copia o 0x1AC dos jogadores, que ja vem 1/k do 0x3117c4), entao em 60/120 os atores
+# andavam k vezes mais rapido. Aqui o 1.0 vira 1/k. g_un5FpsActorDt = 0 (PS2_UN5_FPS_ACTOR=0) volta ao anterior.
+@replace BTL:0x74bf80
+    SET_GPR_S32(ctx, 3, (int32_t)(!g_un5FpsActorDt || g_un5FpsShift == 0 ? 0x3F800000u : g_un5FpsShift == 1 ? 0x3F000000u : 0x3E800000u));
+
+# E a cada quadro 0x7454a0 (atores com +0x27C) regrava o dt: 0.25 perto do jogador do lado com o estado 0x4A, senao
+# 1.0. Os dois viram valor/k.
+@replace BTL:0x745530
+    SET_GPR_S32(ctx, 3, (int32_t)(!g_un5FpsActorDt || g_un5FpsShift == 0 ? 0x3E800000u : g_un5FpsShift == 1 ? 0x3E000000u : 0x3D800000u));
+@replace BTL:0x745540
+    SET_GPR_S32(ctx, 3, (int32_t)(!g_un5FpsActorDt || g_un5FpsShift == 0 ? 0x3F800000u : g_un5FpsShift == 1 ? 0x3F000000u : 0x3E800000u));
+
+# Suportes (gerenciador *(gp+0xC0), objetos em +4/+8; classes sobre 0x8a4b30): o dt e sup+0xE0 (movimento 0x8a7cf0:
+# pos + vel * dt, vel + acel * dt), regravado a cada quadro em 0x8a5830: (A) com 0x78a7e0 = 1, a velocidade da
+# animacao do dono / 256 (ja 1/k, e a animacao do suporte copia a dele: volta a x k por causa do avanco central);
+# (B) 0.25 perto do adversario com o estado 0x4A; (C) senao 1.0 (animacao 0x100). Os dt de (B) e (C) viram dt/k. O
+# relogio sup+0x108 soma a velocidade da animacao (0x10C) por quadro: soma ela / k.
+@replace BTL:0x8a58d8
+    WRITE16(ADD32(GPR_U32(ctx, 2), 148), (uint16_t)(GPR_U32(ctx, 4) << (g_un5FpsActorDt ? g_un5FpsShift : 0)));
+@replace BTL:0x8a5960
+    WRITE32(ADD32(GPR_U32(ctx, 18), 224), un5FpsActorDtBits(GPR_U32(ctx, 2)));
+@replace BTL:0x8a59c4
+    WRITE32(ADD32(GPR_U32(ctx, 18), 224), un5FpsActorDtBits(GPR_U32(ctx, 2)));
+@replace BTL:0x8a5a34
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 3), GPR_U32(ctx, 2) >> (g_un5FpsActorDt ? g_un5FpsShift : 0)));
+
+# A velocidade da animacao desses atores e 256 * dt (sh 0x94 do motion) e o avanco central (0x1bf9dc) ja divide
+# por k: o dt aqui volta a 1 para a animacao nao ficar k vezes mais lenta (como 0x255b40 nos jogadores).
+@after BTL:0x769884
+    if (g_un5FpsActorDt) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x76a758
+    if (g_un5FpsActorDt) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x76b64c
+    if (g_un5FpsActorDt) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x76cb4c
+    if (g_un5FpsActorDt) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x76d194
+    if (g_un5FpsActorDt) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x76e42c
+    if (g_un5FpsActorDt) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x778d3c
+    if (g_un5FpsActorDt) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x779cdc
+    if (g_un5FpsActorDt) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x77a7f0
+    if (g_un5FpsActorDt) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+# 0x765310: velocidade da tabela da animacao * dt ($f20)
+@after BTL:0x765478
+    if (g_un5FpsActorDt) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+
+# Item: a velocidade gravada em 0x1E0 (da tabela do tipo) dividida pelo fator, como o codigo do usuario (que carregava
+# 2.0 em $f1 e depois o sobrescrevia com lwc1 0x28($v0)). Com o dt dos atores em 1/k isso ja vem do dt (a posicao e
+# pos + vel * dt), entao so vale com g_un5FpsActorDt = 0.
 @replace BTL:0x742748
-    { float f = ctx->f[0] / static_cast<float>(1 << g_un5FpsShift); uint32_t bits; std::memcpy(&bits, &f, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 16), 480), bits); }
+    { float f = ctx->f[0] / static_cast<float>(1 << (g_un5FpsActorDt ? 0 : g_un5FpsShift)); uint32_t bits; std::memcpy(&bits, &f, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 16), 480), bits); }
 
 # 0x7ada90: em 60/120 a escala lida de 0x1AC($v0) vira 1.0 (como o usuario).
 @after BTL:0x7adc30

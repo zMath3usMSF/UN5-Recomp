@@ -14,6 +14,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <chrono>
 #include <cstring>
 #include <utility>
 
@@ -22,6 +23,20 @@ void ps2SetVBlankOverrideUs(uint32_t us); // EeScheduler.cpp: periodo do vsync p
 
 // Lido pelas funcoes com o patch de fps (gerado em src/overlays/PNACH_NTSC).
 int g_un5FpsShift = 0;
+// 1: os atores da luta (clones, suportes, itens) usam o dt 1/k nas escalas dos lados; PS2_UN5_FPS_ACTOR=0 desliga.
+int g_un5FpsActorDt = 1;
+
+// dt de ator (bits de float) dividido pelo fator, se a correcao dos atores estiver ligada (patches dos suportes)
+uint32_t un5FpsActorDtBits(uint32_t bits)
+{
+    if (!g_un5FpsActorDt || !g_un5FpsShift)
+        return bits;
+    float f;
+    std::memcpy(&f, &bits, sizeof(f));
+    f /= static_cast<float>(1 << g_un5FpsShift);
+    std::memcpy(&bits, &f, sizeof(bits));
+    return bits;
+}
 
 namespace
 {
@@ -76,6 +91,15 @@ namespace
             const char *e = std::getenv("PS2_UN5_FPS");
             return e ? std::atoi(e) : 0;
         }();
+        // PS2_UN5_FPS_AT=segundos: ate esse tempo desde o boot fica em 30 (o tutorial do autoteste dessincroniza a 60)
+        static const double s_at = []
+        {
+            const char *e = std::getenv("PS2_UN5_FPS_AT");
+            return e ? std::atof(e) : 0.0;
+        }();
+        static const auto s_t0 = std::chrono::steady_clock::now();
+        if (s_at > 0.0 && std::chrono::duration<double>(std::chrono::steady_clock::now() - s_t0).count() < s_at)
+            return 30;
         const int f = s_env > 0 ? s_env : ps2VideoSettings().fps.load(std::memory_order_relaxed);
         return f >= 120 ? 120 : (f >= 60 ? 60 : 30);
     }
@@ -160,6 +184,8 @@ namespace
         if (ps2ForcedVideoMode() != 2u)
             return;
         g_rdram = runtime.memory().getRDRAM();
+        if (const char *e = std::getenv("PS2_UN5_FPS_ACTOR"); e && e[0] == '0')
+            g_un5FpsActorDt = 0;
         ps2_game_overrides::addVsyncHook(&onVsync);
         std::fprintf(stderr, "[UN5 fps] ritmo de quadros pela janela do F1 (agora %d fps)\n", wantedFps());
     }
@@ -424,3 +450,144 @@ uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested)
 }
 
 PS2_REGISTER_GAME_OVERRIDE("UN5 fps", "SLES_556.05", 0x00100008u, 0u, applyUn5Fps);
+
+// ---------------------------------------------------------------- [diag] atores da luta (clone do taunt, suportes)
+// PS2_UN5_ACTORLOG=1: depois de cada chamada do taunt do Naruto (0x2A27B0) e por 400 vsyncs, a cada vsync, as escalas
+// dos lados no gerenciador (*(gp+0x50) +0xC8/+0xCC) e cada ator da lista (+0x14, proximo em +0x60): tipo (pela tabela
+// 0x8B7C30), dt (+0x278), posicao (+0x30), relogio (+0x438), estado (+0x7E) e velocidade da animacao (motion +0x94).
+namespace
+{
+    PS2Runtime::RecompiledFunction g_actPlayerOrig = nullptr, g_actTauntOrig = nullptr;
+    uint32_t g_actGp = 0;
+    uint64_t g_actTick = 0, g_actUntil = 0;
+    uint32_t g_actLines = 0;
+    std::FILE *g_actF = nullptr;
+
+    uint32_t actRd(const uint8_t *ram, uint32_t a)
+    {
+        a &= 0x01FFFFFFu;
+        return a + 4u <= PS2_RAM_SIZE ? *reinterpret_cast<const uint32_t *>(ram + a) : 0u;
+    }
+    float actRf(const uint8_t *ram, uint32_t a)
+    {
+        const uint32_t v = actRd(ram, a);
+        float f;
+        std::memcpy(&f, &v, sizeof(f));
+        return f;
+    }
+
+    // objetos que passaram pelo update de personagem (0x254c70) e o vsync da ultima vez (jogadores e suportes)
+    uint32_t g_actObj[12] = {};
+    uint64_t g_actObjTick[12] = {};
+
+    void actPlayerHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (!g_actGp)
+            g_actGp = getRegU32(ctx, 28);
+        const uint32_t o = getRegU32(ctx, 4) & 0x01FFFFFFu;
+        int slot = -1;
+        for (int i = 0; i < 12; ++i)
+            if (g_actObj[i] == o || (slot < 0 && (!g_actObj[i] || g_actObjTick[i] + 600u < g_actTick)))
+                slot = i;
+        for (int i = 0; i < 12; ++i)
+            if (g_actObj[i] == o)
+                slot = i;
+        if (slot >= 0)
+        {
+            g_actObj[slot] = o;
+            g_actObjTick[slot] = g_actTick;
+        }
+        g_actPlayerOrig(rdram, ctx, runtime);
+    }
+
+    void actTauntHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (!g_actGp)
+            g_actGp = getRegU32(ctx, 28);
+        if (g_actF && g_actUntil < g_actTick + 400u && g_actLines < 40000u)
+            std::fprintf(g_actF, "[UN5 ator] vs %llu taunt obj=0x%x 0x6C=%.3f\n", static_cast<unsigned long long>(g_actTick),
+                         getRegU32(ctx, 4), actRf(rdram, getRegU32(ctx, 4) + 0x6Cu));
+        g_actUntil = g_actTick + 400u;
+        g_actTauntOrig(rdram, ctx, runtime);
+    }
+
+    void actVsync(PS2Runtime &, uint8_t *rdram, uint64_t tick)
+    {
+        g_actTick = tick;
+        static const bool s_always = [] { const char *e = std::getenv("PS2_UN5_ACTORLOG"); return e && e[0] == 's'; }();
+        if (!g_actGp || (!s_always && tick > g_actUntil) || g_actLines >= 40000u)
+            return;
+        if ((actRd(rdram, 0x6C6D20u) & 0xFFFFFFu) != 0x4C5442u) // "BTL"
+            return;
+        const uint32_t mgr = actRd(rdram, g_actGp + 0x50u) & 0x01FFFFFFu;
+        if (!mgr)
+            return;
+        const uint32_t btl = actRd(rdram, g_actGp - 0x1F0u) & 0x01FFFFFFu;
+        const uint32_t p0 = btl ? actRd(rdram, btl + 0xDE4u) & 0x01FFFFFFu : 0u, p1 = btl ? actRd(rdram, btl + 0xDE8u) & 0x01FFFFFFu : 0u;
+        // no modo "sempre" so escreve com algum ator na lista ou outro personagem (alem de P0/P1) atualizado agora
+        bool other = false;
+        for (int i = 0; i < 12; ++i)
+            if (g_actObj[i] && g_actObj[i] != p0 && g_actObj[i] != p1 && g_actObjTick[i] + 2u >= tick)
+                other = true;
+        const uint32_t supm = actRd(rdram, g_actGp + 0xC0u) & 0x01FFFFFFu;
+        const bool hasSup = supm && (actRd(rdram, supm + 4u) || actRd(rdram, supm + 8u));
+        if (s_always && !other && !hasSup && !(actRd(rdram, mgr + 0x14u) & 0x01FFFFFFu) && tick % 120u)
+            return;
+        ++g_actLines;
+        std::fprintf(g_actF, "[UN5 ator] vs %llu shift %d lados %.3f %.3f", static_cast<unsigned long long>(tick), g_un5FpsShift,
+                     actRf(rdram, mgr + 0xC8u), actRf(rdram, mgr + 0xCCu));
+        uint32_t a = actRd(rdram, mgr + 0x14u) & 0x01FFFFFFu;
+        for (int n = 0; a && n < 12; ++n, a = actRd(rdram, a + 0x60u) & 0x01FFFFFFu)
+        {
+            const uint32_t ent = actRd(rdram, a + 0x74u);
+            const int type = ent >= 0x8B7C30u ? static_cast<int>((ent - 0x8B7C30u) / 0x68u) : -1;
+            const uint32_t mo = actRd(rdram, a + 0x64u) & 0x01FFFFFFu;
+            const int spd = mo ? static_cast<int>(*reinterpret_cast<const uint16_t *>(rdram + mo + 0x94u)) : -1;
+            std::fprintf(g_actF, " | 0x%x t%x dt %.3f x %.1f y %.1f z %.1f clk %d st %d a94 %d", a, type, actRf(rdram, a + 0x278u),
+                         actRf(rdram, a + 0x30u), actRf(rdram, a + 0x34u), actRf(rdram, a + 0x38u),
+                         static_cast<int>(actRd(rdram, a + 0x438u)), static_cast<int>(static_cast<int16_t>(actRd(rdram, a + 0x7Eu))), spd);
+        }
+        const uint32_t sup = actRd(rdram, g_actGp + 0xC0u) & 0x01FFFFFFu;
+        for (uint32_t i = 0; sup && i < 2u; ++i)
+        {
+            const uint32_t a = actRd(rdram, sup + 4u + 4u * i) & 0x01FFFFFFu;
+            if (!a)
+                continue;
+            const uint32_t ent = actRd(rdram, a + 0x74u);
+            const int type = ent >= 0x8B7C30u ? static_cast<int>((ent - 0x8B7C30u) / 0x68u) : -1;
+            const uint32_t mo = actRd(rdram, a + 0x64u) & 0x01FFFFFFu;
+            const int spd = mo ? static_cast<int>(*reinterpret_cast<const uint16_t *>(rdram + mo + 0x94u)) : -1;
+            std::fprintf(g_actF, " | SUP%u 0x%x t%x dt %.3f 27C %u x %.1f y %.1f z %.1f clk %d st %d a94 %d", i, a, type, actRf(rdram, a + 0x278u),
+                         rdram[(a + 0x27Cu) & 0x01FFFFFFu], actRf(rdram, a + 0x30u), actRf(rdram, a + 0x34u), actRf(rdram, a + 0x38u),
+                         static_cast<int>(actRd(rdram, a + 0x438u)), static_cast<int>(static_cast<int16_t>(actRd(rdram, a + 0x7Eu))), spd);
+        }
+        // personagens atualizados por 0x254c70 neste vsync (P0/P1 = objeto da luta *(gp-0x1F0) +0xDE4/+0xDE8)
+        for (int i = 0; i < 12; ++i)
+        {
+            const uint32_t c = g_actObj[i];
+            if (!c || g_actObjTick[i] + 2u < tick)
+                continue;
+            std::fprintf(g_actF, " | %s 0x%x 1AC %.3f 1B0 %.3f 1B4 %.3f x %.1f y %.1f z %.1f st %d", c == p0 ? "P0" : c == p1 ? "P1" : "PX", c,
+                         actRf(rdram, c + 0x1ACu), actRf(rdram, c + 0x1B0u), actRf(rdram, c + 0x1B4u), actRf(rdram, c + 0x30u),
+                         actRf(rdram, c + 0x34u), actRf(rdram, c + 0x38u), static_cast<int>(static_cast<int16_t>(actRd(rdram, c + 0x18Eu))));
+        }
+        std::fprintf(g_actF, "\n");
+        std::fflush(g_actF);
+    }
+
+    void applyUn5ActorLog(PS2Runtime &runtime)
+    {
+        if (!std::getenv("PS2_UN5_ACTORLOG"))
+            return;
+        g_actPlayerOrig = runtime.lookupFunction(0x00254C70u);
+        g_actTauntOrig = runtime.lookupFunction(0x002A27B0u);
+        if (g_actPlayerOrig)
+            runtime.replaceFunction(0x00254C70u, &actPlayerHook);
+        if (g_actTauntOrig)
+            runtime.replaceFunction(0x002A27B0u, &actTauntHook);
+        ps2_game_overrides::addVsyncHook(&actVsync);
+        std::fprintf(g_actF, "[UN5 ator] log dos atores da luta ligado\n");
+    }
+}
+
+PS2_REGISTER_GAME_OVERRIDE("UN5 actor log", "SLES_556.05", 0x00100008u, 0u, applyUn5ActorLog);
