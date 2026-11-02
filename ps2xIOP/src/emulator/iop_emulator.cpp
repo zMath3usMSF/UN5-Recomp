@@ -551,6 +551,15 @@ namespace ps2x::iop::detail
             if (cpu.pc != kCallReturnSentinel && IopTrace::get().on())
                 IopTrace::get().line("chamada 0x%x(%x,%x,%x,%x) NAO TERMINOU: pc=%x ra=%x %s instrucoes=%u", address, a0, a1, a2, a3, cpu.pc, cpu.gpr[31],
                                      cpu.yielded ? "bloqueou (espera de thread fora de thread)" : (used >= budget ? "estourou o orcamento" : "parou"), used);
+            if (cpu.pc != kCallReturnSentinel)
+            {
+                // [diag] um tratador (interrupcao, alarme, callback do libsd) cortado no meio deixa o driver num estado
+                // quebrado (audio ADX/AHX que para de vez): sempre avisa, ate 40 vezes.
+                static uint32_t s_cut = 0;
+                if (s_cut++ < 40u)
+                    std::fprintf(stderr, "[ps2xIOP] chamada 0x%x(%x,%x,%x,%x) nao terminou: pc=0x%x %s (%u instrucoes)\n", address, a0, a1, a2, a3,
+                                 cpu.pc, cpu.yielded ? "bloqueou" : (used >= budget ? "estourou o orcamento" : "parou"), used);
+            }
             return cpu.gpr[2];
         }
 

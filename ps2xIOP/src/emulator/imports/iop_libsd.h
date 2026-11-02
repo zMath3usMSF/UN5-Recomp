@@ -32,6 +32,7 @@ namespace ps2x::iop::detail
     //   IOP clock and goes to the host as its own stream.
     class IopLibSd
     {
+        uint32_t m_blockEvents = 0u; // [diag] eventos de BlockTrans registrados
     public:
         IopLibSd(IopHost &host, IopMemory &memory);
 

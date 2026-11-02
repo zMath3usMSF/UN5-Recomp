@@ -16,8 +16,22 @@ extern "C"
 }
 #endif
 
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdarg>
+
+// Filme (PSS) tocando: sceMpegCreate liga, sceMpegDelete desliga, cada sceMpegGetPicture marca a hora (ms do relogio
+// estavel). O backend OpenGL fica na resolucao nativa enquanto ha filme (gs_gl_backend.cpp).
+std::atomic<bool> g_ps2MovieActive{false};
+std::atomic<int64_t> g_ps2MovieLastPictureMs{0};
+namespace
+{
+    int64_t movieNowMs()
+    {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+}
 #include <deque>
 #include <memory>
 
@@ -2054,6 +2068,8 @@ namespace ps2_stubs
 
     void sceMpegCreate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
+        g_ps2MovieActive.store(true, std::memory_order_relaxed);
+        g_ps2MovieLastPictureMs.store(movieNowMs(), std::memory_order_relaxed);
         const uint32_t param_1 = getRegU32(ctx, 4); // a0
         const uint32_t param_2 = getRegU32(ctx, 5); // a1
         const uint32_t param_3 = getRegU32(ctx, 6); // a2
@@ -2134,6 +2150,7 @@ namespace ps2_stubs
     void sceMpegDelete(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         (void)rdram;
+        g_ps2MovieActive.store(false, std::memory_order_relaxed);
 
         const uint32_t mpegAddr = getRegU32(ctx, 4);
         {
@@ -2357,6 +2374,7 @@ namespace ps2_stubs
 
     void sceMpegGetPicture(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
+        g_ps2MovieLastPictureMs.store(movieNowMs(), std::memory_order_relaxed);
         const uint32_t mpegAddr = getRegU32(ctx, 4);
         const uint32_t imageAddr = getRegU32(ctx, 5);
         uint32_t width = kStubMovieWidth;

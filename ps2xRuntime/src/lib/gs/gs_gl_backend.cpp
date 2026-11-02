@@ -946,6 +946,10 @@ void main()
 std::atomic<bool> g_ps2GlWatchArmed{false};
 // Um diagnostico precisa da imagem montada na CPU (PS2_UN5_UJ gravando um UJ): o present nao usa o caminho direto.
 std::atomic<bool> g_ps2CpuFrameWanted{false};
+// Filme tocando (Stubs/MPEG.cpp): a resolucao interna fica na nativa (os quadros do PSS sobem da VRAM em blocos e
+// saiam com listras verticais na resolucao alta).
+extern std::atomic<bool> g_ps2MovieActive;
+extern std::atomic<int64_t> g_ps2MovieLastPictureMs;
 
 struct GSGLBackend::Impl
 {
@@ -1438,6 +1442,12 @@ struct GSGLBackend::Impl
             return v;
         }();
         int want = s_env > 0 ? s_env : ps2VideoSettings().renderScale.load(std::memory_order_relaxed);
+        if (g_ps2MovieActive.load(std::memory_order_relaxed))
+        {
+            const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            if (now - g_ps2MovieLastPictureMs.load(std::memory_order_relaxed) < 10000) // garantia se o jogo nao fechar o filme
+                return 1;
+        }
         if (!s_at.empty())
         {
             static const auto s_t0 = std::chrono::steady_clock::now();

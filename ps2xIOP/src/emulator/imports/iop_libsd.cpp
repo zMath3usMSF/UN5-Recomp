@@ -193,6 +193,14 @@ namespace ps2x::iop::detail
             const uint32_t mode = a1 & kTransModeMask;
             if (mode == kTransModeStop)
             {
+                // [diag] inicio/parada da transferencia por blocos (musica ADX e vozes AHX passam por ela)
+                if (m_blockEvents++ < 200u)
+                {
+                    char text[160];
+                    std::snprintf(text, sizeof(text), "[libsd] BlockTrans core=%u PARA (estava %s, pos=0x%x)", core, block.active ? "tocando" : "parada",
+                                  block.position);
+                    m_host.log(LogLevel::Info, text);
+                }
                 block.active = false;
                 setV0(0u);
                 return true;
@@ -209,12 +217,12 @@ namespace ps2x::iop::detail
                     block.position = (start - block.base) & ~(kBlockBytes - 1u);
             }
             block.nextCycle = currentCycle;
-            if (m_logCount++ < 16u)
+            if (m_logCount++ < 16u || m_blockEvents++ < 200u)
             {
                 char text[160];
                 std::snprintf(text, sizeof(text),
-                              "[libsd] BlockTrans core=%u mode=0x%x addr=0x%x size=0x%x",
-                              core, a1, a2, a3);
+                              "[libsd] BlockTrans core=%u mode=0x%x addr=0x%x size=0x%x pos=0x%x",
+                              core, a1, a2, a3, block.position);
                 m_host.log(LogLevel::Info, text);
             }
             setV0(0u);
