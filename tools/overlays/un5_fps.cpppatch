@@ -1,0 +1,77 @@
+# Ritmo de quadros do UN5 (30/60/120 fps) no modo NTSC: trocas de instrucao em C++ nas funcoes recompiladas.
+# Gerado junto com o NTSCMode.pnach:
+#   python tools/overlays/build_pnach.py <NTSCMode.pnach> --name NTSC --when ntsc --cpp-patches tools/overlays/un5_fps.cpppatch
+#
+# g_un5FpsShift (src/runner/un5_fps.cpp): 0 = 30 fps (como o jogo), 1 = 60, 2 = 120. Em 0 todo trecho abaixo faz o mesmo
+# que a instrucao original. O controle de ritmo (vsyncs por quadro, vsync de 120 Hz, Ultimate Jutsu a 25) tambem fica
+# em un5_fps.cpp. Base: os codigos ELF_60FPS/BTL_60FPS do usuario (UN6 Functions), generalizados pelo shift.
+#
+# Formato: "@replace [OVL:]0xEND" troca o codigo da instrucao; "@before" poe o trecho antes dela (num desvio, vale como o
+# delay slot dele); "@after" depois; "@cond" troca a condicao de um desvio. Linhas seguintes (indentadas) = C++.
+
+%prelude
+extern int g_un5FpsShift;                                                // src/runner/un5_fps.cpp
+uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested);       // src/runner/un5_fps.cpp
+%end
+
+# Disp_SetVsyncsPerFrame (sb $a0, 1($v1)): o jogo pede n vsyncs por quadro (1 nos menus/filmes, 2 no jogo); o controle
+# devolve o que vale agora (1 para 60/120 fps no jogo, 2 nos UJ).
+@replace 0x1076b8
+    WRITE8(ADD32(GPR_U32(ctx, 3), 1), (uint8_t)un5FpsVsyncsPerFrame(GPR_U32(ctx, 3), GPR_U32(ctx, 4) & 0xFFu));
+
+# Avanco das animacoes (0x1bf9a0, move $s2, $a1): o delta por quadro (8.8, 0x100 = 1 quadro) dividido pelo fator.
+@replace 0x1bf9dc
+    SET_GPR_S32(ctx, 18, (int32_t)(GPR_U32(ctx, 5) >> g_un5FpsShift));
+
+# 0x1bfd70 (move $s1, $a1): quantidade em quadros, multiplicada pelo fator.
+@replace 0x1bfd88
+    SET_GPR_S32(ctx, 17, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+
+# Chamadas do avanco que ja passam o delta inteiro (delay slot vazio do jal 0x1bf9a0): compensam a divisao.
+@before 0x255b40
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+# "Fix Loadings"
+@before 0x206f30
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+
+# Relogio da luta: 0x6C532C = desconto por quadro (0x44444: 1/60 s em unidades de 2^24 por segundo). Nas duas
+# inicializacoes (o codigo do usuario so tinha a de 0x1f3594 e usava 0x11111 = 1/4 em 60 fps).
+@after 0x1f3598
+    SET_GPR_S32(ctx, 4, (int32_t)(GPR_U32(ctx, 4) >> g_un5FpsShift));
+@after 0x5e4f58
+    SET_GPR_S32(ctx, 3, (int32_t)(GPR_U32(ctx, 3) >> g_un5FpsShift));
+
+# Kawarimi: em 60/120 sempre confere a janela de quadros, e a janela (5 em 30) vira 6 << shift (12 em 60, como o usuario).
+@cond 0x231af8
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 0) && g_un5FpsShift == 0
+@replace 0x231b0c
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 6) < (int64_t)(g_un5FpsShift ? (6 << g_un5FpsShift) : 5)) ? 1 : 0);
+
+# 0x311680 devolve uma escala de tempo (1.0): dividida pelo fator.
+@before 0x3117c4
+    if (g_un5FpsShift)
+        ctx->f[0] = 1.0f / static_cast<float>(1 << g_un5FpsShift);
+
+# Hit delay (lh 0x32/0x30 -> 0 = nada, 0x7FFF = sem fim, senao quadros de espera): so o caminho dos quadros multiplica.
+# O usuario dobrava 0x22bc18 antes do teste do 0x7FFF; aqui fica no caminho normal (o b), como em 0x22bf6c.
+@before 0x22bf6c
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x22bc28
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@replace 0x227510
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 2) < (int64_t)(0x100 >> g_un5FpsShift)) ? 1 : 0);
+
+# beqz $v1 com o delay slot vazio: o valor ($a2, lh 0x30($s3)) multiplicado.
+@before 0x23c81c
+    SET_GPR_S32(ctx, 6, (int32_t)(GPR_U32(ctx, 6) << g_un5FpsShift));
+
+# ---- overlay da luta (BTL) ----
+# Item: a velocidade gravada em 0x1E0 dividida pelo fator (o codigo do usuario carregava 2.0 em $f1 e depois o
+# sobrescrevia com lwc1 0x28($v0)).
+@replace BTL:0x742748
+    { float f = ctx->f[0] / static_cast<float>(1 << g_un5FpsShift); uint32_t bits; std::memcpy(&bits, &f, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 16), 480), bits); }
+
+# 0x7ada90: em 60/120 a escala lida de 0x1AC($v0) vira 1.0 (como o usuario).
+@after BTL:0x7adc30
+    if (g_un5FpsShift)
+        ctx->f[1] = 1.0f;

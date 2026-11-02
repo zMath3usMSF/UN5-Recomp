@@ -2940,7 +2940,7 @@ struct GSGLBackend::Impl
         glBindFramebuffer(GL_READ_FRAMEBUFFER, fboFor(tex, 0));
         glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
         char path[64];
-        std::snprintf(path, sizeof(path), "hidump_%.0f.ppm", at);
+        std::snprintf(path, sizeof(path), "hidump_%02zu_%.2f.ppm", s_next - 1, at);
         if (std::FILE *f = std::fopen(path, "wb"))
         {
             std::fprintf(f, "P6\n%d %d\n255\n", W, H);

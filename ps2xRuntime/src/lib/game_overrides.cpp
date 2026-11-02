@@ -259,3 +259,24 @@ void ps2_game_overrides::applyPnachWrites(uint8_t *rdram)
     for (const PnachSet &set : pnachSets())
         applyPnachSet(rdram, set, false);
 }
+
+namespace
+{
+    std::vector<ps2_game_overrides::VsyncHook> &vsyncHooks()
+    {
+        static std::vector<ps2_game_overrides::VsyncHook> hooks;
+        return hooks;
+    }
+}
+
+void ps2_game_overrides::addVsyncHook(VsyncHook hook)
+{
+    if (hook)
+        vsyncHooks().push_back(hook);
+}
+
+void ps2_game_overrides::runVsyncHooks(PS2Runtime &runtime, uint8_t *rdram, uint64_t vsyncTick)
+{
+    for (VsyncHook hook : vsyncHooks())
+        hook(runtime, rdram, vsyncTick);
+}

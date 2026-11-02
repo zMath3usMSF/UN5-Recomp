@@ -23,7 +23,14 @@ struct Ps2VideoSettings
     // escrito pelo backend OpenGL: a escala em uso e a maior que esta maquina aceita (1 sem contexto compartilhado)
     std::atomic<int> activeScale{1};
     std::atomic<int> maxScale{kPs2MaxRenderScale};
+    // ritmo de quadros no jogo (30, 60 ou 120), so no modo NTSC (src/runner/un5_fps.cpp); activeFps = o que vale agora
+    // (25 nos Ultimate Jutsu, 60 nos menus)
+    std::atomic<int> fps{30};
+    std::atomic<int> activeFps{0};
 };
+
+// EeScheduler.cpp: 2 = NTSC forcado (PS2_VIDEO_MODE=NTSC), 3 = PAL, 0 = o que o jogo pedir.
+uint32_t ps2ForcedVideoMode();
 
 // Carrega o arquivo na primeira chamada.
 Ps2VideoSettings &ps2VideoSettings();

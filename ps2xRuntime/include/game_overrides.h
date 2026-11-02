@@ -6,6 +6,7 @@
 #include <string_view>
 
 class PS2Runtime;
+struct R5900Context;
 
 namespace ps2_game_overrides
 {
@@ -47,6 +48,16 @@ namespace ps2_game_overrides
     void addPnachWrites(PS2Runtime &runtime, const PnachWrite *writes, size_t count, const char *name);
     // EeScheduler, a cada VBlankStart.
     void applyPnachWrites(uint8_t *rdram);
+
+    // Troca a funcao de um endereco na tabela de um overlay (nome como em PS2OverlayTable, ex. "BTL"); false se o
+    // overlay ou o endereco nao existem. Antes do jogo rodar (override do jogo).
+    using RecompiledFn = void (*)(uint8_t *, R5900Context *, PS2Runtime *);
+    bool replaceOverlayFunction(const char *overlayName, uint32_t address, RecompiledFn fn);
+
+    // Funcao chamada pelo EeScheduler em cada VBlankStart, na thread do jogo (modulos do jogo: ritmo, patches).
+    using VsyncHook = void (*)(PS2Runtime &runtime, uint8_t *rdram, uint64_t vsyncTick);
+    void addVsyncHook(VsyncHook hook);
+    void runVsyncHooks(PS2Runtime &runtime, uint8_t *rdram, uint64_t vsyncTick);
 }
 
 #define PS2_GAME_OVERRIDE_JOIN2(a, b) a##b

@@ -1465,6 +1465,11 @@ namespace
                 s.linearFilter = value != "nearest";
             else if (key == "render_scale")
                 s.renderScale = std::clamp(std::atoi(value.c_str()), 1, kPs2MaxRenderScale);
+            else if (key == "fps")
+            {
+                const int f = std::atoi(value.c_str());
+                s.fps = f >= 120 ? 120 : (f >= 60 ? 60 : 30);
+            }
         }
     }
 }
@@ -1490,6 +1495,7 @@ const char *ps2VideoSettingsSave()
     out << "aspect=" << (aspect == kPs2Aspect16x9 ? "16:9" : aspect == kPs2AspectStretch ? "stretch" : "4:3") << "\n";
     out << "filter=" << (s.linearFilter.load() ? "linear" : "nearest") << "\n";
     out << "render_scale=" << s.renderScale.load() << "\n";
+    out << "fps=" << s.fps.load() << "\n";
     return s_path.c_str();
 }
 
@@ -1577,6 +1583,23 @@ namespace
 void ps2RegisterOverlayTable(const PS2OverlayTable &table)
 {
     overlayTables().push_back(table);
+}
+
+bool ps2_game_overrides::replaceOverlayFunction(const char *overlayName, uint32_t address, RecompiledFn fn)
+{
+    for (PS2OverlayTable &overlay : overlayTables())
+    {
+        if (!overlay.name || !overlayName || std::strcmp(overlay.name, overlayName) != 0)
+            continue;
+        if (address < overlay.tableBase || address >= overlay.tableEnd || (address & 3u) != 0u)
+            return false;
+        const uint32_t slot = (address - overlay.tableBase) >> 2;
+        if (slot >= overlay.slotCount)
+            return false;
+        overlay.table[slot] = fn;
+        return true;
+    }
+    return false;
 }
 
 bool PS2Runtime::replaceFunction(uint32_t address, RecompiledFunction func)

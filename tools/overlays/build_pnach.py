@@ -6,6 +6,9 @@ Um .pnach escreve na RAM do EE. No recomp o codigo ja virou C++, entao:
   - escritas em CODIGO (dentro de uma funcao recompilada do ELF principal) recompilam essas funcoes a partir de
     uma copia do ELF com as instrucoes trocadas; o runtime troca as funcoes na tabela quando o modulo e ativado.
 
+--cpp-patches ARQ: trocas de instrucao em C++ nas funcoes recompiladas (do ELF ou de um overlay), para patches que
+dependem de um valor do runtime (ex. o ritmo de quadros do UN5, tools/overlays/un5_fps.cpppatch). Formato no arquivo.
+
 O modulo entra como override do jogo (PS2_REGISTER_GAME_OVERRIDE) e so liga na condicao dada (--when):
   ntsc   = com PS2_VIDEO_MODE=NTSC (o modo forcado);  pal = com PS2_VIDEO_MODE=PAL;  always = sempre.
 
@@ -53,6 +56,73 @@ def parse_pnach(path):
     return out, skipped
 
 
+def parse_cpp_patches(path):
+    """(prelude, [(tipo, overlay ou None, endereco, [linhas C++])])."""
+    prelude, entries, cur, in_prelude = [], [], None, False
+    for raw in open(path, encoding="utf-8"):
+        line = raw.rstrip("\n").rstrip("\r")
+        st = line.strip()
+        if in_prelude:
+            if st == "%end":
+                in_prelude = False
+            else:
+                prelude.append(line)
+            continue
+        if st == "%prelude":
+            in_prelude = True
+            continue
+        if st.startswith("#") and not line.startswith(" "):
+            continue
+        if st.startswith("@"):
+            m = re.match(r"@(replace|before|after|cond)\s+(?:(\w+):)?0x([0-9A-Fa-f]+)\s*$", st)
+            if not m:
+                sys.exit("cpp-patches: linha invalida: %s" % line)
+            cur = (m.group(1), m.group(2), int(m.group(3), 16), [])
+            entries.append(cur)
+            continue
+        if st and cur is not None:
+            cur[3].append(line)
+    return prelude, entries
+
+
+def apply_cpp_patch(lines, kind, addr, body, fname):
+    """Aplica uma troca no texto de uma funcao gerada (lista de linhas); erro se nao achar o lugar."""
+    hexa = "%x" % addr
+    if kind == "cond":
+        pat = "const bool branch_taken_0x%s = (" % hexa
+        idx = [i for i, l in enumerate(lines) if pat in l]
+        if len(idx) != 1:
+            sys.exit("cpp-patches: desvio 0x%s nao encontrado em %s" % (hexa, fname))
+        i = idx[0]
+        head = lines[i][:lines[i].index(pat) + len(pat)]
+        lines[i] = head + " ".join(b.strip() for b in body) + ");"
+        return
+    com = re.compile(r"^\s*// 0x%s: " % hexa)
+    idx = [i for i, l in enumerate(lines) if com.match(l)]
+    if len(idx) != 1:
+        sys.exit("cpp-patches: instrucao 0x%s nao encontrada em %s" % (hexa, fname))
+    i = idx[0]
+    j = i + 1
+    if j < len(lines) and lines[j].strip().lower() == ("ctx->pc = 0x%su;" % hexa):
+        j += 1
+    k = j
+    delim = re.compile(r"^\s*(// 0x[0-9a-f]+: |ctx->in_delay_slot = false;|ctx->pc = 0x)|^label_")
+    while k < len(lines) and not delim.match(lines[k]):
+        k += 1
+    stmt = lines[j:k]
+    body = ["    " + b.strip() if not b.startswith("    ") else b for b in body]
+    if kind == "before":
+        lines[j:j] = body
+    elif kind == "after":
+        if any("branch_taken_" in l or "dispatchGuestBranch" in l for l in stmt):
+            sys.exit("cpp-patches: @after num desvio (0x%s)" % hexa)
+        lines[k:k] = body
+    else:
+        if any("branch_taken_" in l or "dispatchGuestBranch" in l or "jumpTarget" in l for l in stmt):
+            sys.exit("cpp-patches: @replace num desvio (0x%s); use @cond/@before" % hexa)
+        lines[j:k] = body
+
+
 def function_ranges(src_dirs):
     """(inicio, fim, nome do arquivo sem .cpp) das funcoes recompiladas, pelo comentario 'Address:'."""
     ranges = []
@@ -71,6 +141,40 @@ def function_ranges(src_dirs):
     return ranges
 
 
+def install_functions(stage, dest, header, ns, prelude, patches, prefix=""):
+    """Copia as funcoes geradas para dest (no namespace), com o prelude e as trocas em C++ das que tem patch."""
+    done = set()
+    for fn in os.listdir(stage):
+        if not fn.endswith(".cpp") or fn == "register_functions.cpp":
+            continue
+        text = open(os.path.join(stage, fn)).read()
+        m = ADDR_RE.search(text)
+        start = int(m.group(1), 16) if m else None
+        out, opened = [], False
+        for line in text.split("\n"):
+            if line.strip() == "#include <ps2_recompiled_functions.h>":
+                out.append('#include "%s"' % header)
+                out.append("#include <cstring>")
+                if start in patches:
+                    out.extend(prelude)
+                continue
+            if not opened and (line.startswith("// Function:") or line.startswith("void ")):
+                out.append("namespace %s {" % ns)
+                opened = True
+            out.append(line)
+        if not opened:
+            continue
+        out.append("} // namespace " + ns)
+        for kind, a, body in patches.get(start, []):
+            apply_cpp_patch(out, kind, a, body, fn)
+            done.add((start, a))
+        with open(os.path.join(dest, prefix + fn), "w") as f:
+            f.write("\n".join(out) + "\n")
+    missing = [(s0, a) for s0, lst in patches.items() for _, a, _ in lst if (s0, a) not in done]
+    if missing:
+        sys.exit("cpp-patches: funcoes nao geradas: %s" % ", ".join("0x%x" % a for _, a in missing))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("pnach")
@@ -79,6 +183,7 @@ def main():
     ap.add_argument("--elf", default=os.path.join(bo.DEFAULT_GAME_DIR, "SLES_556.05"))
     ap.add_argument("--elf-name", default="SLES_556.05", help="nome do ELF para o override do jogo")
     ap.add_argument("--entry", default="0x00100008", help="entrada do ELF para o override do jogo")
+    ap.add_argument("--cpp-patches", help="trocas de instrucao em C++ (ver o comeco deste arquivo)")
     args = ap.parse_args()
 
     name = args.name.upper()
@@ -123,6 +228,28 @@ def main():
             affected[f[0]] = f
         writes.append((a, v, size, once, ovl_base_of(a) if not (vaddr <= a < vaddr + filesz) else 0))
     print("codigo: %d escritas em %d funcoes; dados: %d" % (len(code_patches), len(affected), len(writes) - len(code_patches)))
+    prelude, cpp = parse_cpp_patches(args.cpp_patches) if args.cpp_patches else ([], [])
+    cpp_main = {}  # inicio da funcao -> [(tipo, endereco, corpo)]
+    cpp_ovl = {}   # overlay -> {inicio -> (inicio, fim, nome)}, e os patches por funcao
+    cpp_ovl_patches = {}
+    ovl_ranges = {}
+    for kind, ovl, a, body in cpp:
+        if ovl is None:
+            f = func_of(a)
+            if not f:
+                sys.exit("cpp-patches: 0x%x fora das funcoes do ELF principal" % a)
+            affected[f[0]] = f
+            cpp_main.setdefault(f[0], []).append((kind, a, body))
+        else:
+            if ovl not in ovl_ranges:
+                ovl_ranges[ovl] = function_ranges([os.path.join(src, "overlays", ovl)])
+            f = next((r for r in ovl_ranges[ovl] if r[0] <= a < r[1]), None)
+            if not f:
+                sys.exit("cpp-patches: 0x%x fora das funcoes do overlay %s" % (a, ovl))
+            cpp_ovl.setdefault(ovl, {})[f[0]] = f
+            cpp_ovl_patches.setdefault((ovl, f[0]), []).append((kind, a, body))
+    if cpp:
+        print("patches em C++: %d (%d funcoes do ELF, %d de overlays)" % (len(cpp), len(cpp_main), sum(len(v) for v in cpp_ovl.values())))
 
     work = os.path.join(bo.REPO, "out", "overlays", "PNACH_" + name)
     stage = os.path.join(work, "recomp_stage")
@@ -159,27 +286,50 @@ def main():
         with open(os.path.join(dest, header), "w") as f:
             f.write("// Gerado por tools/overlays/build_pnach.py - %s\n#pragma once\n#include <cstdint>\n"
                     "struct R5900Context;\nclass PS2Runtime;\nnamespace %s {\n%s\n}\n" % (pnach_name, ns, "\n".join(decls)))
-        for fn in os.listdir(stage):
-            if not fn.endswith(".cpp") or fn == "register_functions.cpp":
-                continue
-            out, opened = [], False
-            for line in open(os.path.join(stage, fn)).read().split("\n"):
-                if line.strip() == "#include <ps2_recompiled_functions.h>":
-                    out.append('#include "%s"' % header)
-                    continue
-                if not opened and (line.startswith("// Function:") or line.startswith("void ")):
-                    out.append("namespace %s {" % ns)
-                    opened = True
-                out.append(line)
-            if opened:
-                out.append("} // namespace " + ns)
-                with open(os.path.join(dest, fn), "w") as f:
-                    f.write("\n".join(out) + "\n")
+        install_functions(stage, dest, header, ns, prelude, cpp_main)
+
+    # funcoes de overlays com patches em C++: recompiladas do .BIN do overlay, trocadas na tabela dele
+    ovl_entries = []
+    for ovl, funcs in sorted(cpp_ovl.items()):
+        data = open(os.path.join(bo.DEFAULT_GAME_DIR, "PRG", ovl + ".BIN"), "rb").read()
+        obase = struct.unpack_from("<I", data, 8)[0]
+        ostage = os.path.join(work, "recomp_stage_" + ovl)
+        shutil.rmtree(ostage, ignore_errors=True)
+        os.makedirs(ostage)
+        oelf = os.path.join(work, "PNACH_%s_%s.elf" % (name, ovl))
+        bo.build_elf(oelf, obase, data)
+        ocsv = os.path.join(work, "PNACH_%s_%s.csv" % (name, ovl))
+        with open(ocsv, "w", newline="") as f:
+            cw = csv.writer(f)
+            cw.writerow(["Name", "Start", "End", "Size"])
+            for s0, e0, fname in sorted(funcs.values()):
+                cw.writerow([fname.rsplit("_0x", 1)[0], "0x%08X" % s0, "0x%08X" % e0, e0 - s0])
+        otoml = os.path.join(work, "config_%s.toml" % ovl)
+        bo.write_toml(otoml, oelf, ostage, ocsv)
+        r = subprocess.run([bo.find_recomp_exe(), otoml], cwd=work)
+        if r.returncode != 0:
+            sys.exit("ps2_recomp falhou no overlay %s (%d)" % (ovl, r.returncode))
+        ons = "%s_%s" % (ns, ovl)
+        oheader = ons + "_functions.h"
+        with open(os.path.join(ostage, "ps2_recompiled_functions.h")) as f:
+            odecls = [l.rstrip() for l in f if l.startswith("void ") and l.rstrip().endswith(";")]
+        with open(os.path.join(dest, oheader), "w") as f:
+            f.write("// Gerado por tools/overlays/build_pnach.py - overlay %s\n#pragma once\n#include <cstdint>\n"
+                    "struct R5900Context;\nclass PS2Runtime;\nnamespace %s {\n%s\n}\n" % (ovl, ons, "\n".join(odecls)))
+        with open(os.path.join(ostage, "register_functions.cpp")) as f:
+            for line in f:
+                m = bo.TABLE_RE.search(line)
+                if m:
+                    ovl_entries.append((ovl, int(m.group(2), 16), "%s::%s" % (ons, m.group(1)), oheader))
+        install_functions(ostage, dest, oheader, ons, prelude, {k[1]: v for k, v in cpp_ovl_patches.items() if k[0] == ovl},
+                          prefix=ovl + "_")
 
     t = ["// Gerado por tools/overlays/build_pnach.py a partir de %s\n" % pnach_name,
          '#include "ps2_runtime.h"\n#include "game_overrides.h"\n#include <cstdio>\n']
     if entries:
         t.append('#include "%s"\n' % header)
+    for oh in sorted({e[3] for e in ovl_entries}):
+        t.append('#include "%s"\n' % oh)
     t.append("\nuint32_t ps2ForcedVideoMode(); // EeScheduler.cpp: 2 = NTSC, 3 = PAL, 0 = o que o jogo pedir\n\nnamespace\n{\n")
     t.append("    // endereco, valor, bytes, so na partida, base do overlay (0 = sempre)\n")
     t.append("    const ps2_game_overrides::PnachWrite kWrites[] = {\n")
@@ -193,9 +343,19 @@ def main():
         for addr, fn in sorted(entries):
             t.append("        {0x%08Xu, %s::%s},\n" % (addr, ns, fn))
         t.append("    };\n")
+    if ovl_entries:
+        t.append("    struct OvlFn\n    {\n        const char *overlay;\n        uint32_t addr;\n        ps2_game_overrides::RecompiledFn fn;\n    };\n")
+        t.append("    // funcoes de overlays com os patches em C++ (inicio e pontos de retomada)\n")
+        t.append("    const OvlFn kOvlFns[] = {\n")
+        for ovl, addr, fn, _ in sorted(ovl_entries):
+            t.append('        {"%s", 0x%08Xu, %s},\n' % (ovl, addr, fn))
+        t.append("    };\n")
     t.append("\n    void applyPnach(PS2Runtime &runtime)\n    {\n        if (!(%s))\n            return;\n" % WHEN[args.when])
     if entries:
         t.append("        for (const Fn &f : kFns)\n            runtime.replaceFunction(f.addr, f.fn);\n")
+    if ovl_entries:
+        t.append("        for (const OvlFn &f : kOvlFns)\n            if (!ps2_game_overrides::replaceOverlayFunction(f.overlay, f.addr, f.fn))\n"
+                 '                std::fprintf(stderr, "[pnach] overlay %s sem 0x%x\\n", f.overlay, f.addr);\n')
     t.append('        ps2_game_overrides::addPnachWrites(runtime, kWrites, sizeof(kWrites) / sizeof(kWrites[0]), "%s");\n' % pnach_name)
     t.append('        std::fprintf(stderr, "[pnach] %s ativo: %%zu escritas, %d funcoes recompiladas com o patch\\n",\n'
              '                     sizeof(kWrites) / sizeof(kWrites[0]));\n' % (pnach_name, len(affected)))
@@ -203,7 +363,7 @@ def main():
     t.append('PS2_REGISTER_GAME_OVERRIDE("pnach %s", "%s", %s, 0u, applyPnach);\n' % (pnach_name, args.elf_name, args.entry))
     with open(os.path.join(dest, ns + "_table.cpp"), "w") as f:
         f.write("".join(t))
-    print("instalado em %s: %d funcoes, %d entradas, %d escritas" % (dest, len(affected), len(entries), len(writes)))
+    print("instalado em %s: %d funcoes, %d entradas (+%d de overlays), %d escritas" % (dest, len(affected), len(entries), len(ovl_entries), len(writes)))
 
 
 if __name__ == "__main__":

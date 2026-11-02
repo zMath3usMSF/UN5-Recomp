@@ -2249,6 +2249,26 @@ void PS2DebugPanel::drawSettings()
                 else
                     ImGui::TextDisabled("muda na hora; 6x ou mais pede bastante memoria de video");
 
+                if (ps2ForcedVideoMode() == 2u)
+                {
+                    // so no NTSC (com o NTSCMode.pnach): o jogo em PAL fica nos 25 dele
+                    ImGui::SeparatorText("Quadros por segundo (NTSC)");
+                    int fps = s.fps.load();
+                    ImGui::RadioButton("30", &fps, 30);
+                    ImGui::SameLine();
+                    ImGui::RadioButton("60", &fps, 60);
+                    ImGui::SameLine();
+                    ImGui::RadioButton("120", &fps, 120);
+                    s.fps = fps;
+                    const int active = s.activeFps.load();
+                    if (active == 25)
+                        ImGui::TextDisabled("Ultimate Jutsu: 25 fps (PAL), como o audio dele");
+                    else if (active > 0 && active != fps)
+                        ImGui::TextDisabled("agora %d fps (menus e filmes ficam no ritmo deles)", active);
+                    else
+                        ImGui::TextDisabled("muda na hora; nos Ultimate Jutsu fica sempre 25 (PAL)");
+                }
+
                 ImGui::Separator();
                 if (ImGui::Button("Salvar"))
                     m_settingsSaved = ps2VideoSettingsSave();

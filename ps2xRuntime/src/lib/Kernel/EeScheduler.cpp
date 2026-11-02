@@ -264,6 +264,19 @@ std::atomic<uint32_t> g_ps2VBlankPeriodUs{[]
 
 uint32_t ps2Vif1AsyncApply(PS2Memory &mem); // ps2_memory.cpp
 
+// Periodo do vsync que um modulo do jogo impoe por cima do modo de video (0 = o do modo): o ritmo de quadros do UN5
+// (un5_fps.cpp) usa 120 Hz para 120 fps e 50 Hz nos Ultimate Jutsu.
+std::atomic<uint32_t> g_ps2VBlankOverrideUs{0u};
+void ps2SetVBlankOverrideUs(uint32_t us)
+{
+    g_ps2VBlankOverrideUs.store(us, std::memory_order_relaxed);
+}
+uint32_t ps2VBlankPeriodUs()
+{
+    const uint32_t o = g_ps2VBlankOverrideUs.load(std::memory_order_relaxed);
+    return o ? o : g_ps2VBlankPeriodUs.load(std::memory_order_relaxed);
+}
+
 void ps2SetVideoModePal(bool pal)
 {
     if (const uint32_t forced = ps2ForcedVideoMode())
@@ -319,11 +332,11 @@ namespace
 
     std::chrono::microseconds vblankPeriod()
     {
-        return std::chrono::microseconds(g_ps2VBlankPeriodUs.load(std::memory_order_relaxed));
+        return std::chrono::microseconds(ps2VBlankPeriodUs());
     }
     uint64_t vblankPeriodCycles()
     {
-        return microsecondsToEeCycles(g_ps2VBlankPeriodUs.load(std::memory_order_relaxed));
+        return microsecondsToEeCycles(ps2VBlankPeriodUs());
     }
     constexpr uint64_t kVBlankDurationCycles = microsecondsToEeCycles(500u);
     constexpr uint64_t kAlarmTickCycles = microsecondsToEeCycles(kAlarmTickMicroseconds);
@@ -2230,6 +2243,8 @@ void ps2GsQueueVsyncPresent(GS &gs); // gs_frontend.cpp
 namespace ps2_game_overrides
 {
     void applyPnachWrites(uint8_t *rdram); // game_overrides.cpp: .pnach com patch=1, a cada vsync
+    using VsyncHook = void (*)(PS2Runtime &runtime, uint8_t *rdram, uint64_t vsyncTick);
+    void runVsyncHooks(PS2Runtime &runtime, uint8_t *rdram, uint64_t vsyncTick);
 }
 
 
@@ -2243,6 +2258,7 @@ void EeScheduler::processEvent(const EeEvent &event)
     case EeEventType::VBlankStart:
         ++m_vsyncTick;
         ps2_game_overrides::applyPnachWrites(m_rdram);
+        ps2_game_overrides::runVsyncHooks(m_runtime, m_rdram, m_vsyncTick);
         m_runtime.memory().gs().vsyncTick.store(m_vsyncTick, std::memory_order_release);
         if ((m_vsyncTick & 1u) != 0u)
         {
