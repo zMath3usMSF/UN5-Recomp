@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 uint32_t ps2ForcedVideoMode();            // EeScheduler.cpp: 2 = NTSC forcado
 void ps2SetVBlankOverrideUs(uint32_t us); // EeScheduler.cpp: periodo do vsync por cima do modo (0 = o do modo)
@@ -163,6 +164,254 @@ namespace
         std::fprintf(stderr, "[UN5 fps] ritmo de quadros pela janela do F1 (agora %d fps)\n", wantedFps());
     }
 }
+
+// ---------------------------------------------------------------- [diag] ADX/AHX (audio que para de tocar)
+void ADXB_EndDecode_0x127108(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime); // recompilado
+// As chamadas do ADXT da CRI (inicio/parada de faixas e vozes) e, a cada vsync, as mudancas de estado de cada tocador
+// (ADXT+1: 0 parado, 1 lendo cabecalho, 2 preparando, 3 tocando, 4 fim da decodificacao, 5 fim, 6 erro), com o vsync.
+// Sempre ligado, ate 600 linhas; PS2_UN5_ADXLOG=0 desliga.
+namespace
+{
+    struct AdxHook
+    {
+        uint32_t addr;
+        const char *name;
+        PS2Runtime::RecompiledFunction orig;
+    };
+    AdxHook g_adxHooks[] = {
+        {0x001342A8u, "ADXT_Create", nullptr},     {0x00134708u, "ADXT_Destroy", nullptr},
+        {0x00137908u, "ADXT_StartAfs", nullptr},   {0x00137C20u, "ADXT_StartMem2", nullptr},
+        {0x00137D48u, "ADXT_StartMemIdx", nullptr}, {0x0012DD78u, "ADXT_StartSeamless", nullptr},
+        {0x00134BC0u, "ADXT_StartSj", nullptr},    {0x00134D48u, "ADXT_Stop", nullptr},
+        {0x00134C78u, "ADXT_StopWithoutLsc", nullptr},
+        {0x00130C98u, "ADXSJD_TermSupply", nullptr}, {0x00127078u, "ADXB_CopyExtraBufSte", nullptr},
+    };
+    uint32_t g_adxSjd = 0; // [diag] decodificador (ADXSJD) com 2 canais visto em adxsjd_get_wr (gravado pela correcao L/R)
+    uint32_t g_sjDumpA = 1, g_sjDumpB = 0;
+    uint32_t g_adxLines = 0;
+    uint64_t g_adxTick = 0;
+    uint32_t g_adxHandles[16] = {};
+    int8_t g_adxStat[16] = {};
+
+    bool adxLogOn()
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_ADXLOG"); return !(e && e[0] == '0'); }();
+        return s_on && g_adxLines < 600u;
+    }
+
+    void adxTrack(uint32_t h)
+    {
+        if (!h)
+            return;
+        for (uint32_t &x : g_adxHandles)
+            if (x == h)
+                return;
+        for (uint32_t i = 0; i < 16u; ++i)
+            if (!g_adxHandles[i])
+            {
+                g_adxHandles[i] = h;
+                g_adxStat[i] = -1;
+                return;
+            }
+    }
+
+    template <int I>
+    void adxHooked(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t a0 = getRegU32(ctx, 4), a1 = getRegU32(ctx, 5), a2 = getRegU32(ctx, 6), a3 = getRegU32(ctx, 7);
+        const uint32_t ra = getRegU32(ctx, 31);
+        g_adxHooks[I].orig(rdram, ctx, runtime);
+        if (!adxLogOn())
+            return;
+        ++g_adxLines;
+        const uint32_t ret = getRegU32(ctx, 2);
+        std::fprintf(stderr, "[UN5 adx] vsync %llu %s(0x%x, 0x%x, 0x%x, 0x%x) -> 0x%x (ra=0x%x)\n", static_cast<unsigned long long>(g_adxTick),
+                     g_adxHooks[I].name, a0, a1, a2, a3, ret, ra);
+        if (I == 0)
+            adxTrack(ret);
+        else if (I != 1)
+            adxTrack(a0);
+        if (I == 1)
+            for (uint32_t i = 0; i < 16u; ++i)
+                if (g_adxHandles[i] == a0)
+                    g_adxHandles[i] = 0u;
+    }
+
+    // [diag] PS2_UN5_ADX_SJCALLS=a-b: nos vsyncs a..b, GetChunk/UngetChunk/PutChunk nos 2 aneis de saida do decodificador
+    struct SjHook
+    {
+        uint32_t addr;
+        const char *name;
+        PS2Runtime::RecompiledFunction orig;
+    };
+    SjHook g_sjHooks[] = {{0x0014BDF8u, "Get", nullptr}, {0x0014C1C8u, "Unget", nullptr}, {0x0014BFF8u, "Put", nullptr}};
+    uint32_t g_sjCallsA = 1, g_sjCallsB = 0;
+
+    template <int I>
+    void sjHooked(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t sj = getRegU32(ctx, 4), id = getRegU32(ctx, 5), a2 = getRegU32(ctx, 6), a3 = getRegU32(ctx, 7);
+        const uint32_t ra = getRegU32(ctx, 31);
+        g_sjHooks[I].orig(rdram, ctx, runtime);
+        if (!g_adxSjd || g_adxTick < g_sjCallsA || g_adxTick > g_sjCallsB)
+            return;
+        const uint32_t sjL = *reinterpret_cast<uint32_t *>(rdram + g_adxSjd + 0xCu), sjR = *reinterpret_cast<uint32_t *>(rdram + g_adxSjd + 0x10u);
+        if (sj != sjL && sj != sjR)
+            return;
+        const uint32_t ck = (I == 0 ? a3 : a2) & 0x01FFFFFFu;
+        const uint32_t ckData = ck + 8u <= PS2_RAM_SIZE ? *reinterpret_cast<uint32_t *>(rdram + ck) : 0u;
+        const uint32_t ckLen = ck + 8u <= PS2_RAM_SIZE ? *reinterpret_cast<uint32_t *>(rdram + ck + 4u) : 0u;
+        std::fprintf(stderr, "[UN5 sjc] vs %llu %c %s id=%u %s chunk=0x%x len=0x%x ra=0x%x\n", static_cast<unsigned long long>(g_adxTick),
+                     sj == sjL ? 'L' : 'R', g_sjHooks[I].name, id, I == 0 ? "pedido" : "", ckData, ckLen, ra);
+        (void)a2;
+    }
+
+    template <size_t... Is>
+    void installSjHooks(PS2Runtime &runtime, std::index_sequence<Is...>)
+    {
+        ((g_sjHooks[Is].orig = runtime.lookupFunction(g_sjHooks[Is].addr),
+          g_sjHooks[Is].orig ? (void)runtime.replaceFunction(g_sjHooks[Is].addr, &sjHooked<Is>) : (void)0),
+         ...);
+    }
+
+    template <size_t... Is>
+    void installAdxHooks(PS2Runtime &runtime, std::index_sequence<Is...>)
+    {
+        ((g_adxHooks[Is].orig = runtime.lookupFunction(g_adxHooks[Is].addr),
+          g_adxHooks[Is].orig ? (void)runtime.replaceFunction(g_adxHooks[Is].addr, &adxHooked<Is>) : (void)0),
+         ...);
+    }
+
+    void adxVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
+    {
+        g_adxTick = tick;
+        // [teste] PS2_UN5_ADX_NOFIX=1: volta o ADXB_EndDecode original (sem o espelho da area extra do un5_overrides)
+        static bool s_nofixDone = false;
+        if (!s_nofixDone)
+        {
+            s_nofixDone = true;
+            if (const char *e = std::getenv("PS2_UN5_ADX_NOFIX"); e && e[0] == '1')
+            {
+                runtime.replaceFunction(0x00127108u, &ADXB_EndDecode_0x127108);
+                std::fprintf(stderr, "[UN5 adx] ADXB_EndDecode original (sem o espelho)\n");
+            }
+        }
+        // [diag] PS2_UN5_ADX_SJDUMP=a-b: nos vsyncs a..b, os 2 aneis de saida (L, R) do decodificador (16 palavras cada)
+        static const bool s_sjParsed = []
+        {
+            if (const char *e = std::getenv("PS2_UN5_ADX_SJDUMP"))
+                std::sscanf(e, "%u-%u", &g_sjDumpA, &g_sjDumpB);
+            return true;
+        }();
+        (void)s_sjParsed;
+        if (g_adxSjd && tick >= g_sjDumpA && tick <= g_sjDumpB)
+        {
+            std::fprintf(stderr, "[UN5 sj] vs %llu", static_cast<unsigned long long>(tick));
+            for (uint32_t c = 0; c < 2u; ++c)
+            {
+                const uint32_t sj = *reinterpret_cast<uint32_t *>(rdram + g_adxSjd + 0xCu + 4u * c) & 0x01FFFFFFu;
+                std::fprintf(stderr, " | %c:", c ? 'R' : 'L');
+                for (uint32_t w = 0; sj && w < 16u && sj + 4u * w + 4u <= PS2_RAM_SIZE; ++w)
+                    std::fprintf(stderr, " %x", *reinterpret_cast<uint32_t *>(rdram + sj + 4u * w));
+            }
+            std::fprintf(stderr, "\n");
+        }
+        if (!adxLogOn())
+            return;
+        for (uint32_t i = 0; i < 16u; ++i)
+        {
+            const uint32_t h = g_adxHandles[i] & 0x01FFFFFFu;
+            if (!h || h + 2u > PS2_RAM_SIZE)
+                continue;
+            const int8_t st = static_cast<int8_t>(rdram[h + 1u]);
+            if (st != g_adxStat[i])
+            {
+                if (g_adxStat[i] != -1 || st != 0)
+                {
+                    ++g_adxLines;
+                    std::fprintf(stderr, "[UN5 adx] vsync %llu tocador 0x%x estado %d -> %d\n", static_cast<unsigned long long>(tick),
+                                 g_adxHandles[i], g_adxStat[i], st);
+                }
+                g_adxStat[i] = st;
+            }
+        }
+    }
+
+    void applyUn5AdxLog(PS2Runtime &runtime)
+    {
+        if (!adxLogOn())
+            return;
+        installAdxHooks(runtime, std::make_index_sequence<sizeof(g_adxHooks) / sizeof(g_adxHooks[0])>{});
+        if (const char *e = std::getenv("PS2_UN5_ADX_SJCALLS"))
+        {
+            std::sscanf(e, "%u-%u", &g_sjCallsA, &g_sjCallsB);
+            installSjHooks(runtime, std::make_index_sequence<sizeof(g_sjHooks) / sizeof(g_sjHooks[0])>{});
+        }
+        ps2_game_overrides::addVsyncHook(&adxVsync);
+    }
+}
+
+PS2_REGISTER_GAME_OVERRIDE("UN5 adx log", "SLES_556.05", 0x00100008u, 0u, applyUn5AdxLog);
+
+// ---------------------------------------------------------------- ADX estereo: L e R no mesmo passo
+// adxsjd_get_wr (0x131030) pega o espaco livre de cada anel de saida (um por canal), mas calcula quantas amostras
+// decodificar so pelo espaco do L (chunk[0]). O decodificador escreve essa quantidade nos dois aneis, na posicao do L, e
+// entrega a cada anel min(espaco dele, decodificado). Quando o R tem menos espaco que o L, o R perde a diferenca e fica
+// atrasado no anel ate a faixa acabar: L/R desencontrados, som engasgado (no fim do ADX da tela de titulo).
+// Isso acontece porque o DTR de cada canal manda pro IOP o que cabe la, e no recomp o IOP libera L e R em momentos
+// diferentes. Aqui a contagem vira o menor espaco entre os canais. PS2_UN5_ADX_LRFIX=0 desliga.
+extern bool g_ps2GuestUnwinding; // ps2_runtime.cpp
+void adxsjd_get_wr_0x131030(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime); // recompilado
+namespace
+{
+    uint32_t g_adxLrFixes = 0;
+
+    void adxsjdGetWrLr(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        // chamada nova: a0 = decodificador, a2 = &amostras; retomada no meio (depois de preempcao): s2 e s7 (do prologo)
+        const bool fresh = ctx->pc == 0x00131030u;
+        const uint32_t sjd = getRegU32(ctx, fresh ? 4 : 18) & 0x01FFFFFFu;
+        const uint32_t out = getRegU32(ctx, fresh ? 6 : 23) & 0x01FFFFFFu;
+        adxsjd_get_wr_0x131030(rdram, ctx, runtime);
+        // parou antes de gravar *a2 (a retomada passa aqui de novo); em 0x126938 (j do fim) ja gravou
+        if (g_ps2GuestUnwinding && ctx->pc != 0x00126938u)
+            return;
+        if (!sjd || sjd + 0x40u > PS2_RAM_SIZE || !out || out + 4u > PS2_RAM_SIZE)
+            return;
+        g_adxSjd = sjd;
+        const uint32_t adxb = *reinterpret_cast<uint32_t *>(rdram + sjd + 4u) & 0x01FFFFFFu;
+        if (!adxb || adxb + 0xECu > PS2_RAM_SIZE)
+            return;
+        // canais como FUN_00126950: mono com expansao para estereo (+0xE8) conta 2
+        int32_t nch = static_cast<int8_t>(rdram[adxb + 0xEu]);
+        if (nch == 1 && *reinterpret_cast<uint32_t *>(rdram + adxb + 0xE8u))
+            nch = 2;
+        if (nch != 2)
+            return;
+        const int32_t lenL = *reinterpret_cast<int32_t *>(rdram + sjd + 0x20u);
+        const int32_t lenR = *reinterpret_cast<int32_t *>(rdram + sjd + 0x28u);
+        int32_t &n = *reinterpret_cast<int32_t *>(rdram + out);
+        const int32_t lim = (lenR < lenL ? lenR : lenL) / 2;
+        if (lim >= n)
+            return;
+        if (g_adxLrFixes++ < 8u)
+            std::fprintf(stderr, "[UN5 adx] L/R: espaco L 0x%x R 0x%x, decodifica %d em vez de %d amostras\n", lenL, lenR, lim, n);
+        n = lim < 0 ? 0 : lim;
+    }
+
+    void applyUn5AdxLr(PS2Runtime &runtime)
+    {
+        if (const char *e = std::getenv("PS2_UN5_ADX_LRFIX"); e && e[0] == '0')
+            return;
+        // todas as entradas da tabela da funcao: a retomada depois de preempcao entra pelo endereco do meio
+        uint32_t n = 0;
+        for (uint32_t a = 0x00131030u; a <= 0x0013114Cu; a += 4u)
+            n += runtime.replaceFunction(a, &adxsjdGetWrLr) ? 1u : 0u;
+        std::fprintf(stderr, "[UN5 adx] L/R no mesmo passo no decodificador estereo (%u entradas)\n", n);
+    }
+}
+
+PS2_REGISTER_GAME_OVERRIDE("UN5 adx L/R", "SLES_556.05", 0x00100008u, 0u, applyUn5AdxLr);
 
 // Disp_SetVsyncsPerFrame (0x1076a0) com o patch: guarda o pedido e devolve o que vale agora.
 uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested)
