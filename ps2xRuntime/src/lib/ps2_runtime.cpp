@@ -17,6 +17,8 @@
 #ifdef PS2X_GS_PARALLEL
 #include "gs/gs_parallel_backend.h"
 #endif
+#include "ps2_video_settings.h"
+#include <mutex>
 
 #include <iostream>
 #include <stdexcept>
@@ -1099,6 +1101,7 @@ bool PS2Runtime::initialize(const char *title)
 #else
         SetConfigFlags(FLAG_WINDOW_RESIZABLE);
         InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title);
+        ps2GpuPresentInitHost(); // resolucao interna: o contexto da GS divide as texturas com o da janela
         InitAudioDevice();
         m_audioBackend.setAudioReady(IsAudioDeviceReady());
 #endif
@@ -1427,6 +1430,67 @@ void PS2Runtime::setIoPaths(const IoPaths &paths)
     }
 
     runtimeIoPaths() = normalized;
+}
+
+// ---------------------------------------------------------------- configuracoes de video (janela do F1)
+namespace
+{
+    std::filesystem::path videoSettingsPath()
+    {
+        return runtimeIoPaths().elfDirectory / "ps2recomp_settings.ini";
+    }
+
+    void videoSettingsLoad(Ps2VideoSettings &s)
+    {
+        std::ifstream in(videoSettingsPath());
+        std::string line;
+        while (std::getline(in, line))
+        {
+            const size_t eq = line.find('=');
+            if (eq == std::string::npos || line.empty() || line[0] == '#' || line[0] == '[')
+                continue;
+            std::string key = line.substr(0, eq), value = line.substr(eq + 1);
+            auto trim = [](std::string &t)
+            {
+                while (!t.empty() && (t.back() == ' ' || t.back() == '\r' || t.back() == '\t'))
+                    t.pop_back();
+                while (!t.empty() && (t.front() == ' ' || t.front() == '\t'))
+                    t.erase(t.begin());
+            };
+            trim(key);
+            trim(value);
+            if (key == "aspect")
+                s.aspect = value == "16:9" ? kPs2Aspect16x9 : (value == "stretch" ? kPs2AspectStretch : kPs2Aspect4x3);
+            else if (key == "filter")
+                s.linearFilter = value != "nearest";
+            else if (key == "render_scale")
+                s.renderScale = std::clamp(std::atoi(value.c_str()), 1, kPs2MaxRenderScale);
+        }
+    }
+}
+
+Ps2VideoSettings &ps2VideoSettings()
+{
+    static Ps2VideoSettings s_settings;
+    static std::once_flag s_once;
+    std::call_once(s_once, [] { videoSettingsLoad(s_settings); });
+    return s_settings;
+}
+
+const char *ps2VideoSettingsSave()
+{
+    static std::string s_path;
+    const Ps2VideoSettings &s = ps2VideoSettings();
+    s_path = videoSettingsPath().string();
+    std::ofstream out(videoSettingsPath());
+    if (!out)
+        return "";
+    const int aspect = s.aspect.load();
+    out << "# PS2Recomp: configuracoes (janela do F1)\n[video]\n";
+    out << "aspect=" << (aspect == kPs2Aspect16x9 ? "16:9" : aspect == kPs2AspectStretch ? "stretch" : "4:3") << "\n";
+    out << "filter=" << (s.linearFilter.load() ? "linear" : "nearest") << "\n";
+    out << "render_scale=" << s.renderScale.load() << "\n";
+    return s_path.c_str();
 }
 
 void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
@@ -3048,6 +3112,20 @@ void PS2Runtime::run()
         else
 #endif
             UploadFrame(frameTex, this, presentWidth, presentHeight);
+        // Resolucao interna maior (F1): o quadro vem direto da GPU, numa textura do backend OpenGL. O UploadFrame acima
+        // continua (ele pede o present e mantem a imagem da CPU para quando a GPU nao tiver quadro).
+        bool gpuFrame = false;
+        {
+            unsigned gpuTex = 0u;
+            int gpuW = 0, gpuH = 0;
+            if (ps2GpuPresentAcquire(gpuTex, gpuW, gpuH))
+            {
+                gpuFrame = true;
+                presentationTexture = Texture2D{gpuTex, gpuW, gpuH, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+                presentWidth = static_cast<uint32_t>(gpuW);
+                presentHeight = static_cast<uint32_t>(gpuH);
+            }
+        }
         PollEeDumpKey(this);
 
         BeginDrawing();
@@ -3056,17 +3134,34 @@ void PS2Runtime::run()
         const float srcHeight = static_cast<float>(std::max<uint32_t>(1u, presentHeight));
         const float screenWidth = static_cast<float>(GetScreenWidth());
         const float screenHeight = static_cast<float>(GetScreenHeight());
-        // O parallel-gs entrega na resolucao interna; o aspecto vem do modo de video.
-        const float displayWidth = aspectRatio > 0.0f ? srcHeight * aspectRatio : srcWidth;
-        const float scale = std::min(screenWidth / displayWidth, screenHeight / srcHeight);
-        const float dstWidth = displayWidth * scale;
-        const float dstHeight = srcHeight * scale;
+        // Proporcao da janela de configuracoes (F1): a imagem do PS2 e 4:3 numa TV (o quadro tem pixels nao quadrados:
+        // 512x448/512 linhas), 16:9 estica na largura, "esticar" preenche a janela. O parallel-gs informa o aspecto.
+        Ps2VideoSettings &videoSettings = ps2VideoSettings();
+        const int aspectMode = videoSettings.aspect.load(std::memory_order_relaxed);
+        (void)aspectRatio;
+        Rectangle dstRect{0.0f, 0.0f, screenWidth, screenHeight};
+        if (aspectMode != kPs2AspectStretch)
+        {
+            const float want = aspectMode == kPs2Aspect16x9 ? 16.0f / 9.0f : 4.0f / 3.0f;
+            float dstWidth = screenWidth, dstHeight = screenWidth / want;
+            if (dstHeight > screenHeight)
+            {
+                dstHeight = screenHeight;
+                dstWidth = screenHeight * want;
+            }
+            dstRect = Rectangle{(screenWidth - dstWidth) * 0.5f, (screenHeight - dstHeight) * 0.5f, dstWidth, dstHeight};
+        }
         const Rectangle srcRect{0.0f, 0.0f, srcWidth, srcHeight};
-        const Rectangle dstRect{
-            (screenWidth - dstWidth) * 0.5f,
-            (screenHeight - dstHeight) * 0.5f,
-            dstWidth,
-            dstHeight};
+        // filtro ao ampliar (bilinear ou pixelado), aplicado quando muda ou a textura e recriada
+        static unsigned int s_filterTex = 0;
+        static int s_filterMode = -1;
+        const int filterMode = videoSettings.linearFilter.load(std::memory_order_relaxed) ? TEXTURE_FILTER_BILINEAR : TEXTURE_FILTER_POINT;
+        if (presentationTexture.id && (presentationTexture.id != s_filterTex || filterMode != s_filterMode))
+        {
+            SetTextureFilter(presentationTexture, filterMode);
+            s_filterTex = presentationTexture.id;
+            s_filterMode = filterMode;
+        }
         if (presentationTexture.id)
             DrawTexturePro(presentationTexture, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
         DrawPerfOverlay(this);
@@ -3075,6 +3170,8 @@ void PS2Runtime::run()
             m_debugUiDrawCallback(*this, m_debugUiUserData);
         }
         EndDrawing();
+        if (gpuFrame)
+            ps2GpuPresentRelease();
 
         if (WindowShouldClose())
         {

@@ -135,6 +135,33 @@ def write_toml(path, elf, out_dir, csv_path):
 
 
 TABLE_RE = re.compile(r"g_ps2RecompiledFunctionTable\[\d+\] = (\w+); // 0x([0-9a-fA-F]+)")
+CALL_RE = re.compile(r"dispatchGuestBranch\(rdram, ctx, [^,]+, 0x([0-9A-Fa-f]+)u, 0x([0-9A-Fa-f]+)u, "
+                     r"PS2Runtime::GuestBranchKind::(?:DirectCall|IndirectCall)")
+
+
+def orphan_returns(stage):
+    """Enderecos de volta de chamadas que nao tem entrada na tabela gerada.
+
+    O Ghidra as vezes corta a funcao entre o jal e o delay slot (BTL: jal em 0x6d9d1c, a funcao seguinte comeca no
+    nop 0x6d9d20): a volta (0x6d9d24) cai na outra funcao sem rotulo, e a thread que troca dentro da chamada nao tem
+    onde retomar (missing-target na entrada da luta). Esses enderecos viram inicio de funcao.
+    """
+    entries = set()
+    with open(os.path.join(stage, "register_functions.cpp")) as f:
+        for line in f:
+            m = TABLE_RE.search(line)
+            if m:
+                entries.add(int(m.group(2), 16))
+    orphans = set()
+    for fn in os.listdir(stage):
+        if not fn.endswith(".cpp") or fn == "register_functions.cpp":
+            continue
+        with open(os.path.join(stage, fn)) as f:
+            for m in CALL_RE.finditer(f.read()):
+                ret = int(m.group(2), 16)
+                if ret not in entries:
+                    orphans.add(ret)
+    return sorted(orphans)
 
 
 def has_rows_in_range(csv_path, lo, hi):
@@ -294,10 +321,20 @@ def main():
     write_toml(toml_path, elf, stage, csv_path)
 
     exe = find_recomp_exe()
-    print("rodando", exe)
-    r = subprocess.run([exe, toml_path], cwd=work)
-    if r.returncode != 0:
-        sys.exit("ps2_recomp falhou (%d)" % r.returncode)
+    for attempt in range(3):
+        print("rodando", exe)
+        r = subprocess.run([exe, toml_path], cwd=work)
+        if r.returncode != 0:
+            sys.exit("ps2_recomp falhou (%d)" % r.returncode)
+        orphans = [a for a in orphan_returns(stage) if base <= a < hi and a not in extra]
+        if not orphans:
+            break
+        print("voltas de chamada sem entrada: %s -> inicio de funcao" % ", ".join("0x%x" % a for a in orphans))
+        extra += orphans
+        shutil.rmtree(stage)
+        os.makedirs(stage)
+        n = write_csv(csv_path, src_csv, base, hi, extra)
+        print("CSV: %d funcoes" % n)
 
     dest = os.path.join(REPO, "ps2xRuntime", "src", "overlays", name)
     files, entries, tbase, tend = install(name, base, overlay_id, stage, dest)

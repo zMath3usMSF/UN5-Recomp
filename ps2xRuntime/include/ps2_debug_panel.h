@@ -15,8 +15,12 @@ public:
     void toggleVisible() { m_visible = !m_visible; }
 
 private:
+    void drawSettings();
+
     bool m_initialized = false;
-    bool m_visible = true;
+    bool m_visible = false;         // Runtime Debugger (F2)
+    bool m_settingsVisible = false; // Configuracoes (F1)
+    const char *m_settingsSaved = nullptr;
     bool m_showRegisters = true;
     unsigned int m_memoryAddress = 0x00100000u;
     unsigned int m_memoryBytes = 0x100u;

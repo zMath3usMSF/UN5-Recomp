@@ -1,4 +1,5 @@
 #include "ps2_debug_panel.h"
+#include "ps2_video_settings.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "ps2_log.h"
@@ -2198,6 +2199,76 @@ void PS2DebugPanel::shutdown()
 #endif
 }
 
+// Janela de configuracoes (F1), estilo BT3-Recomp: as opcoes de imagem valem na hora; "Salvar" grava em
+// <pasta do ELF>/ps2recomp_settings.ini (ps2_video_settings.h). Texto sem acento: a fonte padrao do ImGui e so ASCII.
+void PS2DebugPanel::drawSettings()
+{
+#if defined(PS2X_ENABLE_DEBUG_UI) && !defined(PLATFORM_VITA)
+    Ps2VideoSettings &s = ps2VideoSettings();
+    ImGui::SetNextWindowPos(ImVec2(40.0f, 60.0f), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Configuracoes (F1)", &m_settingsVisible, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        if (ImGui::BeginTabBar("config-tabs"))
+        {
+            if (ImGui::BeginTabItem("Video"))
+            {
+                ImGui::SeparatorText("Imagem na janela");
+                int aspect = s.aspect.load();
+                ImGui::RadioButton("4:3 (como numa TV)", &aspect, kPs2Aspect4x3);
+                ImGui::RadioButton("16:9", &aspect, kPs2Aspect16x9);
+                ImGui::RadioButton("Esticar para preencher a janela", &aspect, kPs2AspectStretch);
+                s.aspect = aspect;
+                bool linear = s.linearFilter.load();
+                if (ImGui::Checkbox("Suavizar ao ampliar (bilinear)", &linear))
+                    s.linearFilter = linear;
+
+                ImGui::SeparatorText("Resolucao interna");
+                // como no PCSX2: multiplos da nativa, com o tamanho de um quadro de 512x448 e a classe de tela
+                static char s_labels[kPs2MaxRenderScale][64];
+                static const char *s_ptrs[kPs2MaxRenderScale] = {};
+                if (!s_ptrs[0])
+                    for (int i = 0; i < kPs2MaxRenderScale; ++i)
+                    {
+                        const int n = i + 1, h = 448 * n;
+                        const char *cls = h >= 4320 ? "8K" : h >= 2880 ? "5K" : h >= 2160 ? "4K" : h >= 1440 ? "1440p QHD" : h >= 1080 ? "1080p Full HD" : "720p HD";
+                        if (n == 1)
+                            std::snprintf(s_labels[i], sizeof(s_labels[i]), "1x  nativa (512x448)");
+                        else
+                            std::snprintf(s_labels[i], sizeof(s_labels[i]), "%dx  %dx%d  (~%s)", n, 512 * n, h, cls);
+                        s_ptrs[i] = s_labels[i];
+                    }
+                int scale = std::clamp(s.renderScale.load(), 1, kPs2MaxRenderScale) - 1;
+                ImGui::SetNextItemWidth(260.0f);
+                if (ImGui::Combo("##escala", &scale, s_ptrs, kPs2MaxRenderScale))
+                    s.renderScale = scale + 1;
+                const int want = s.renderScale.load(), active = s.activeScale.load(), maxScale = s.maxScale.load();
+                if (want > maxScale)
+                    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "nesta maquina vai ate %dx (em uso: %dx)", maxScale, active);
+                else if (active != want)
+                    ImGui::TextDisabled("aplicando no proximo quadro... (em uso: %dx)", active);
+                else
+                    ImGui::TextDisabled("muda na hora; 6x ou mais pede bastante memoria de video");
+
+                ImGui::Separator();
+                if (ImGui::Button("Salvar"))
+                    m_settingsSaved = ps2VideoSettingsSave();
+                if (m_settingsSaved)
+                {
+                    ImGui::SameLine();
+                    if (*m_settingsSaved)
+                        ImGui::TextDisabled("salvo em %s", m_settingsSaved);
+                    else
+                        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "nao consegui gravar o arquivo");
+                }
+                ImGui::EndTabItem();
+            }
+            ImGui::EndTabBar();
+        }
+    }
+    ImGui::End();
+#endif
+}
+
 void PS2DebugPanel::draw(PS2Runtime &runtime)
 {
 #if defined(PS2X_ENABLE_DEBUG_UI) && !defined(PLATFORM_VITA)
@@ -2206,20 +2277,35 @@ void PS2DebugPanel::draw(PS2Runtime &runtime)
         return;
     }
 
+    // F1: configuracoes; F2: Runtime Debugger
     if (IsKeyPressed(KEY_F1))
+    {
+        m_settingsVisible = !m_settingsVisible;
+        m_settingsSaved = nullptr;
+    }
+    if (IsKeyPressed(KEY_F2))
     {
         toggleVisible();
     }
 
-    if (!m_visible)
+    if (!m_visible && !m_settingsVisible)
     {
         return;
     }
 
     rlImGuiBegin();
 
+    if (m_settingsVisible)
+        drawSettings();
+
+    if (!m_visible)
+    {
+        rlImGuiEnd();
+        return;
+    }
+
     ImGui::SetNextWindowSize(ImVec2(780.0f, 620.0f), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin("Runtime Debugger", &m_visible, ImGuiWindowFlags_MenuBar))
+    if (ImGui::Begin("Runtime Debugger (F2)", &m_visible, ImGuiWindowFlags_MenuBar))
     {
         if (ImGui::BeginMenuBar())
         {
