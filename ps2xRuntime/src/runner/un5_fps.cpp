@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <utility>
 
@@ -36,6 +37,27 @@ uint32_t un5FpsActorDtBits(uint32_t bits)
     f /= static_cast<float>(1 << g_un5FpsShift);
     std::memcpy(&bits, &f, sizeof(bits));
     return bits;
+}
+
+// Modo aventura (patches ADV do un5_fps.cpppatch): dt 1/k na fisica do personagem do RPG. PS2_UN5_FPS_ADV=0 desliga.
+int g_un5FpsAdvDt = 1;
+float un5FpsAdvScale()
+{
+    return g_un5FpsAdvDt && g_un5FpsShift ? 1.0f / static_cast<float>(1 << g_un5FpsShift) : 1.0f;
+}
+// fator de interpolacao por quadro (v += (alvo - v) * f) equivalente em k quadros
+float un5FpsLerpK(float f)
+{
+    if (!g_un5FpsAdvDt || !g_un5FpsShift || f <= 0.0f || f >= 1.0f)
+        return f;
+    return 1.0f - std::pow(1.0f - f, un5FpsAdvScale());
+}
+// fracao mantida por quadro (ex. 1 - atrito) equivalente em k quadros
+float un5FpsRetainK(float r)
+{
+    if (!g_un5FpsAdvDt || !g_un5FpsShift || r <= 0.0f)
+        return r;
+    return std::pow(r, un5FpsAdvScale());
 }
 
 namespace
@@ -186,6 +208,8 @@ namespace
         g_rdram = runtime.memory().getRDRAM();
         if (const char *e = std::getenv("PS2_UN5_FPS_ACTOR"); e && e[0] == '0')
             g_un5FpsActorDt = 0;
+        if (const char *e = std::getenv("PS2_UN5_FPS_ADV"); e && e[0] == '0')
+            g_un5FpsAdvDt = 0;
         ps2_game_overrides::addVsyncHook(&onVsync);
         std::fprintf(stderr, "[UN5 fps] ritmo de quadros pela janela do F1 (agora %d fps)\n", wantedFps());
     }
