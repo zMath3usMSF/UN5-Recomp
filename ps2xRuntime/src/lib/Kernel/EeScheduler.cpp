@@ -2227,6 +2227,10 @@ void EeScheduler::processDueDeadlines()
 
 class GS;
 void ps2GsQueueVsyncPresent(GS &gs); // gs_frontend.cpp
+namespace ps2_game_overrides
+{
+    void applyPnachWrites(uint8_t *rdram); // game_overrides.cpp: .pnach com patch=1, a cada vsync
+}
 
 
 void EeScheduler::processEvent(const EeEvent &event)
@@ -2238,6 +2242,7 @@ void EeScheduler::processEvent(const EeEvent &event)
         break;
     case EeEventType::VBlankStart:
         ++m_vsyncTick;
+        ps2_game_overrides::applyPnachWrites(m_rdram);
         m_runtime.memory().gs().vsyncTick.store(m_vsyncTick, std::memory_order_release);
         if ((m_vsyncTick & 1u) != 0u)
         {

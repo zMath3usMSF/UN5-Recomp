@@ -6,6 +6,7 @@
 #include "ps2_log.h"
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <filesystem>
 #include <iostream>
 #include <mutex>
@@ -14,6 +15,55 @@
 
 namespace
 {
+    struct PnachSet
+    {
+        const ps2_game_overrides::PnachWrite *writes;
+        size_t count;
+        const char *name;
+    };
+    std::vector<PnachSet> &pnachSets()
+    {
+        static std::vector<PnachSet> sets;
+        return sets;
+    }
+
+    // Overlay do CodeWarrior carregado em base: 'MWo3', id, base, texto, dados, bss. Devolve o fim (0 = nao esta la).
+    uint32_t loadedOverlayEnd(const uint8_t *rdram, uint32_t base)
+    {
+        if (base + 24u > PS2_RAM_SIZE)
+            return 0u;
+        uint32_t h[6];
+        std::memcpy(h, rdram + base, sizeof(h));
+        if (h[0] != 0x336F574Du || h[2] != base)
+            return 0u;
+        return base + h[3] + h[4] + h[5];
+    }
+
+    void applyPnachSet(uint8_t *rdram, const PnachSet &set, bool first)
+    {
+        uint32_t lastBase = ~0u, lastEnd = 0u;
+        for (size_t i = 0; i < set.count; ++i)
+        {
+            const ps2_game_overrides::PnachWrite &w = set.writes[i];
+            if (w.once && !first)
+                continue;
+            const uint32_t addr = w.addr & 0x01FFFFFFu;
+            if (addr + w.size > PS2_RAM_SIZE)
+                continue;
+            if (w.ovlBase != 0u)
+            {
+                if (w.ovlBase != lastBase)
+                {
+                    lastBase = w.ovlBase;
+                    lastEnd = loadedOverlayEnd(rdram, w.ovlBase);
+                }
+                if (w.addr >= lastEnd)
+                    continue;
+            }
+            std::memcpy(rdram + addr, &w.value, w.size); // little-endian, como o EE
+        }
+    }
+
     std::mutex &registryMutex()
     {
         static std::mutex mutex;
@@ -191,4 +241,21 @@ namespace ps2_game_overrides
             RUNTIME_LOG("[game_overrides] applied " << appliedCount << " matching override(s).");
         }
     }
+}
+
+void ps2_game_overrides::addPnachWrites(PS2Runtime &runtime, const PnachWrite *writes, size_t count, const char *name)
+{
+    if (!writes || count == 0u)
+        return;
+    const PnachSet set{writes, count, name ? name : "pnach"};
+    pnachSets().push_back(set);
+    applyPnachSet(runtime.memory().getRDRAM(), set, true);
+}
+
+void ps2_game_overrides::applyPnachWrites(uint8_t *rdram)
+{
+    if (!rdram)
+        return;
+    for (const PnachSet &set : pnachSets())
+        applyPnachSet(rdram, set, false);
 }

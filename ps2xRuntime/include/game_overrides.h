@@ -32,6 +32,21 @@ namespace ps2_game_overrides
     // Runtime helper for game-specific modules:
     // bind an address to an existing syscall/stub handler by name.
     bool bindAddressHandler(PS2Runtime &runtime, uint32_t address, std::string_view handlerName);
+
+    // Escritas de um .pnach (tools/overlays/build_pnach.py): 1, 2 ou 4 bytes na RAM do EE. Aplicadas na hora (antes
+    // do jogo comecar) e a cada vsync, como o patch=1 do PCSX2 (once: so na hora, como o patch=0). ovlBase != 0: o
+    // endereco e de um overlay (cabecalho 'MWo3' nessa base) e so vale com ele carregado e cobrindo o endereco.
+    struct PnachWrite
+    {
+        uint32_t addr;
+        uint32_t value;
+        uint8_t size;
+        bool once;
+        uint32_t ovlBase;
+    };
+    void addPnachWrites(PS2Runtime &runtime, const PnachWrite *writes, size_t count, const char *name);
+    // EeScheduler, a cada VBlankStart.
+    void applyPnachWrites(uint8_t *rdram);
 }
 
 #define PS2_GAME_OVERRIDE_JOIN2(a, b) a##b
