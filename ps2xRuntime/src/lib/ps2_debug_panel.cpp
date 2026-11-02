@@ -2264,7 +2264,7 @@ void PS2DebugPanel::drawSettings()
                     if (active == 25)
                         ImGui::TextDisabled("Ultimate Jutsu: 25 fps (PAL), como o audio dele");
                     else if (active > 0 && active != fps)
-                        ImGui::TextDisabled("agora %d fps (menus e filmes ficam no ritmo deles)", active);
+                        ImGui::TextDisabled("agora %d fps (filmes ficam no ritmo deles)", active);
                     else
                         ImGui::TextDisabled("muda na hora; nos Ultimate Jutsu fica sempre 25 (PAL)");
                 }

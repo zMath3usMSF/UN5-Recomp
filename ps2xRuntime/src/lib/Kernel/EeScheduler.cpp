@@ -33,6 +33,7 @@ extern "C" __declspec(dllimport) int __stdcall IsDebuggerPresent(void);
 void ps2Un5UjNote(uint64_t tick, int32_t rel, int32_t vs, int32_t abs, int32_t run); // gs_threaded_backend.cpp
 extern std::atomic<bool> g_vu1JitAbOff;                                                // ps2_vu1_jit.cpp
 extern std::atomic<bool> g_ps2GlWatchArmed;                                            // gs_gl_backend.cpp
+extern std::atomic<bool> g_ps2CpuFrameWanted;                                          // gs_gl_backend.cpp
 namespace GsTrace
 {
     void armCapture(); // gs_trace.cpp
@@ -136,6 +137,7 @@ namespace
         }
         else
             g_ps2GlWatchArmed.store(false, std::memory_order_relaxed);
+        g_ps2CpuFrameWanted.store(u.active, std::memory_order_relaxed); // as imagens do UJ saem da imagem da CPU
         ps2Un5UjNote(tick, rel, vs, counter, u.run);
     }
 }

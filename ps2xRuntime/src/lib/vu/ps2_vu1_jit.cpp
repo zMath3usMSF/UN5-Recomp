@@ -206,6 +206,36 @@ namespace
         return s_mode;
     }
 
+    // Programas com o XGKICK no ritmo do PATH1. Padrao: so o dos volumes de sombra (2bef6b122ab7aac0, grava os A+D do
+    // pacote depois do XGKICK: sem o ritmo, quadros so com o cenario no UJ da Kyuubi). Nos outros o pacote sai inteiro
+    // na hora: com o ritmo em todos, as particulas (chakra, poeira de corrida) ficavam erradas mesmo com os pacotes
+    // iguais aos da memoria do XGKICK (PS2X_XGKICK_CHECK=1). PS2X_XGKICK_PACED=all (todos) ou lista de hashes.
+    bool xgkickPaced(uint64_t hash)
+    {
+        static const std::vector<uint64_t> s_list = []
+        {
+            std::vector<uint64_t> v;
+            const char *e = std::getenv("PS2X_XGKICK_PACED");
+            if (!e)
+                return std::vector<uint64_t>{0x2bef6b122ab7aac0ull};
+            if (std::strcmp(e, "all") == 0)
+                return std::vector<uint64_t>{~0ull};
+            for (const char *p = e; *p;)
+            {
+                v.push_back(std::strtoull(p, nullptr, 16));
+                const char *c = std::strchr(p, ',');
+                if (!c)
+                    break;
+                p = c + 1;
+            }
+            return v;
+        }();
+        for (uint64_t h : s_list)
+            if (h == hash || h == ~0ull)
+                return true;
+        return false;
+    }
+
     // PS2X_XGKICK_CPQ=N: ciclos do PATH1 por qword (padrao 1).
     uint64_t xgkickCyclesPerQword()
     {
@@ -218,6 +248,21 @@ namespace
         }();
         return s_cpq;
     }
+
+    // [diag] PS2X_XGKICK_CHECK=1: guarda a memoria da VU no XGKICK e compara com o que o ritmo do PATH1 copia depois;
+    // na diferenca, programa, endereco do XGKICK, deslocamento e ciclos (o que mudou o pacote sem passar pelo storeMem).
+    bool xgCheckOn()
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2X_XGKICK_CHECK"); return e && e[0] == '1'; }();
+        return s_on;
+    }
+    std::vector<uint8_t> s_xgSnap;
+    uint32_t s_xgSnapSrc = 0;
+    bool s_xgSnapValid = false;
+    uint64_t s_xgSnapHash = 0;
+    uint32_t s_xgDiffs = 0;
+    std::unordered_map<uint64_t, uint32_t> s_xgDiffByProg;
+    std::chrono::steady_clock::time_point s_xgDiffT0 = std::chrono::steady_clock::now();
 
     // [diag] escritas do programa no que o PATH1 ainda nao leu do pacote em curso, por programa, a cada 5 s no stderr
     // (os programas que dependem do ritmo do XGKICK).
@@ -261,6 +306,33 @@ void VU1Interpreter::jitXgkick(uint32_t qwordAddress)
             uint32_t bytes = end > m_xgkick.copiedBytes ? end - m_xgkick.copiedBytes : 0u;
             uint32_t src = (m_xgkick.sourceAddress + m_xgkick.copiedBytes) % size;
             uint8_t *dst = m_xgkick.packet.data() + m_xgkick.copiedBytes;
+            if (xgCheckOn() && s_xgSnapValid && s_xgSnap.size() == size)
+            {
+                for (uint32_t i = 0; i < bytes; i += 16u)
+                {
+                    const uint32_t a = (src + i) % size;
+                    if (std::memcmp(s_xgSnap.data() + a, m_activeVuData + a, std::min<uint32_t>(16u, bytes - i)) != 0)
+                    {
+                        ++s_xgDiffByProg[s_xgSnapHash];
+                        if (s_xgDiffs++ < 40u)
+                            std::fprintf(stderr, "[vu1jit] XGKICK %016llx em 0x%x: qword +%u (0x%x) mudou depois do XGKICK, copia no ciclo %llu (XGKICK %llu)\n",
+                                         static_cast<unsigned long long>(s_xgSnapHash), s_xgSnapSrc / 16u,
+                                         (m_xgkick.copiedBytes + i) / 16u, a / 16u, static_cast<unsigned long long>(g_vu1JitXgCyc),
+                                         static_cast<unsigned long long>(s_vu1XgIssueCyc));
+                        break;
+                    }
+                }
+                const auto now = std::chrono::steady_clock::now();
+                if (std::chrono::duration<double>(now - s_xgDiffT0).count() >= 5.0 && !s_xgDiffByProg.empty())
+                {
+                    std::fprintf(stderr, "[vu1jit] pacotes do XGKICK diferentes da memoria do XGKICK (5 s):");
+                    for (const auto &kv : s_xgDiffByProg)
+                        std::fprintf(stderr, " %016llx=%u", static_cast<unsigned long long>(kv.first), kv.second);
+                    std::fprintf(stderr, "\n");
+                    s_xgDiffByProg.clear();
+                    s_xgDiffT0 = now;
+                }
+            }
             while (bytes)
             {
                 const uint32_t chunk = std::min(bytes, size - src);
@@ -361,8 +433,15 @@ void VU1Interpreter::jitXgkick(uint32_t qwordAddress)
     {
         startXgkick(qwordAddress);
         s_vu1XgIssueCyc = g_vu1JitXgCyc;
-        if (xgkickMode() == 0 || xgkickCyclesPerQword() == 0u)
-            copyUpTo(~0u); // modo antigo: o pacote inteiro agora
+        if (xgCheckOn() && size >= 16u)
+        {
+            s_xgSnap.assign(m_activeVuData, m_activeVuData + size);
+            s_xgSnapSrc = m_xgkick.sourceAddress;
+            s_xgSnapHash = m_jitHash;
+            s_xgSnapValid = true;
+        }
+        if (xgkickMode() == 0 || xgkickCyclesPerQword() == 0u || !xgkickPaced(m_jitHash))
+            copyUpTo(~0u); // o pacote inteiro agora (modo antigo, ou programa fora da lista do ritmo)
     }
     publish();
 }

@@ -944,6 +944,8 @@ void main()
 
 // [diag] PS2_GL_WATCH: armado pelo EeScheduler (PS2_UN5_UJ_WATCH=a-b) nos quadros do UJ escolhidos.
 std::atomic<bool> g_ps2GlWatchArmed{false};
+// Um diagnostico precisa da imagem montada na CPU (PS2_UN5_UJ gravando um UJ): o present nao usa o caminho direto.
+std::atomic<bool> g_ps2CpuFrameWanted{false};
 
 struct GSGLBackend::Impl
 {
@@ -2957,28 +2959,112 @@ struct GSGLBackend::Impl
         }
     }
 
-    // Na resolucao interna o quadro vai para uma das texturas divididas com a janela; senao (ou sem como achar o alvo)
-    // a janela usa a imagem da CPU.
+    // Imagem direto da GPU tambem na resolucao nativa (sem descer o buffer de exibicao para a VRAM e montar a imagem na
+    // CPU a cada quadro: o glReadPixels esperava a GPU acabar o quadro e travava a thread da GS). Desligada com
+    // PS2_GL_GPU_PRESENT=0, com o PS2_GS_TRACE e enquanto o PS2_UN5_UJ grava um Ultimate Jutsu (usam a imagem da CPU).
+    bool directPresentOn() const
+    {
+        static const bool s_on = []
+        {
+            const char *e = std::getenv("PS2_GL_GPU_PRESENT");
+            if (e && e[0] == '0')
+                return false;
+            const char *tr = std::getenv("PS2_GS_TRACE");
+            return !(tr && tr[0] == '1');
+        }();
+#if defined(_WIN32)
+        if (!s_on || g_ps2CpuFrameWanted.load(std::memory_order_relaxed))
+            return false;
+        GpuPresentShared &g = gpuShared();
+        std::lock_guard<std::mutex> lock(g.m);
+        return g.shared;
+#else
+        return false;
+#endif
+    }
+
+    // A fonte da imagem so pelos registradores (sem a imagem da CPU): um circuito (ou os dois iguais), o buffer de
+    // exibicao a partir de DBX/DBY, no tamanho do DISPLAY. Fonte preferida e buffer 0 (o present da CPU olha o conteudo)
+    // ficam com a CPU.
+    static bool requestSource(const GSPresentationRequest &r, uint32_t &page, uint32_t &fbw, uint32_t &psm, uint32_t &ox, uint32_t &oy,
+                              uint32_t &w, uint32_t &h)
+    {
+        auto setup = [](uint64_t display, uint64_t dispfb)
+        {
+            return ((dispfb >> 9) & 0x3Fu) != 0u || ((display >> 32) & 0xFFFu) != 0u || ((display >> 44) & 0x7FFu) != 0u ||
+                   ((display >> 23) & 0xFu) != 0u;
+        };
+        const bool v1 = (r.pmode & 1u) && setup(r.display1, r.dispfb1);
+        const bool v2 = (r.pmode & 2u) && setup(r.display2, r.dispfb2);
+        uint64_t dispfb = 0, display = 0;
+        if (v1 && v2)
+        {
+            if (((r.pmode >> 7) & 1u) || r.dispfb1 != r.dispfb2 || r.display1 != r.display2)
+                return false;
+            dispfb = r.dispfb1;
+            display = r.display1;
+        }
+        else if (v1 || v2)
+        {
+            dispfb = v1 ? r.dispfb1 : r.dispfb2;
+            display = v1 ? r.display1 : r.display2;
+        }
+        else
+            return false;
+        page = static_cast<uint32_t>(dispfb & 0x1FFu);
+        fbw = static_cast<uint32_t>((dispfb >> 9) & 0x3Fu);
+        psm = static_cast<uint32_t>((dispfb >> 15) & 0x1Fu);
+        ox = static_cast<uint32_t>((dispfb >> 32) & 0x7FFu);
+        oy = static_cast<uint32_t>((dispfb >> 43) & 0x7FFu);
+        if (page == 0u || (r.hasPreferredSource && r.preferredDestFbp == page))
+            return false;
+        const uint32_t dw = static_cast<uint32_t>((display >> 32) & 0x0FFFu), dh = static_cast<uint32_t>((display >> 44) & 0x07FFu);
+        const uint32_t magh = static_cast<uint32_t>((display >> 23) & 0x0Fu);
+        w = (dw + 1u) / (magh + 1u);
+        h = dh + 1u;
+        if (w < 64u || h < 64u)
+        {
+            w = 640u;
+            h = 448u;
+        }
+        w = std::min(w, 640u);
+        h = std::min(h, 512u);
+        static const bool s_fieldBob = [] { const char *e = std::getenv("PS2_GS_FIELD_BOB"); return e && e[0] == '1'; }();
+        return !s_fieldBob;
+    }
+
+    // Na resolucao interna (ou com a imagem direta da GPU) o quadro vai para uma das texturas divididas com a janela;
+    // senao (ou sem como achar o alvo) a janela usa a imagem da CPU.
     void publishGpuFrame(const GSPresentationRequest &r, const PresentationFrame &f)
+    {
+        uint32_t page = 0, fbw = 0, psm = 0, ox = 0, oy = 0;
+        if (!((S > 1 || directPresentOn()) && f && gpuSource(r, f, page, fbw, psm, ox, oy) && publishSource(page, fbw, psm, ox, oy, f.width, f.height)))
+            unpublish();
+    }
+
+    void unpublish()
     {
 #if defined(_WIN32)
         GpuPresentShared &g = gpuShared();
-        uint32_t page = 0, fbw = 0, psm = 0, ox = 0, oy = 0;
+        std::lock_guard<std::mutex> lock(g.m);
+        g.published = -1;
+#endif
+    }
+
+    bool publishSource(uint32_t page, uint32_t fbw, uint32_t psm, uint32_t ox, uint32_t oy, uint32_t fw, uint32_t fh)
+    {
+#if defined(_WIN32)
+        GpuPresentShared &g = gpuShared();
         Target *t = nullptr;
-        if (S > 1 && f && gpuSource(r, f, page, fbw, psm, ox, oy))
         {
             auto it = targets.find(static_cast<uint64_t>(page) << 1);
             if (it != targets.end() && it->second.fbw == fbw && is16(it->second.psm) == is16(psm) && !isZ(psm) &&
-                ox + f.width <= it->second.texW && oy + f.height <= static_cast<uint32_t>(kTargetH))
+                ox + fw <= it->second.texW && oy + fh <= static_cast<uint32_t>(kTargetH))
                 t = &it->second;
         }
         if (!t)
-        {
-            std::lock_guard<std::mutex> lock(g.m);
-            g.published = -1;
-            return;
-        }
-        prepare(*t, oy + f.height); // linhas que a CPU reescreveu (filme, transferencias) sobem antes
+            return false;
+        prepare(*t, oy + fh); // linhas que a CPU reescreveu (filme, transferencias) sobem antes
         flushBatch();
         int k = 0;
         GLsync done = nullptr;
@@ -2995,7 +3081,7 @@ struct GSGLBackend::Impl
             glDeleteSync(done);
         }
         GpuPresentShared::Slot &sl = g.slots[k]; // so esta thread mexe num quadro que nao e o publicado nem o da janela
-        const int W = static_cast<int>(f.width) * S, H = static_cast<int>(f.height) * S;
+        const int W = static_cast<int>(fw) * S, H = static_cast<int>(fh) * S;
         GLuint tex = sl.tex;
         if (!tex)
         {
@@ -3043,9 +3129,16 @@ struct GSGLBackend::Impl
         }
         if (old)
             glDeleteSync(old);
+        return true;
 #else
-        (void)r;
-        (void)f;
+        (void)page;
+        (void)fbw;
+        (void)psm;
+        (void)ox;
+        (void)oy;
+        (void)fw;
+        (void)fh;
+        return false;
 #endif
     }
 
@@ -3864,6 +3957,13 @@ PresentationFrame GSGLBackend::Present(const GSPresentationRequest &request)
     im.checkScale();
     im.statsTick();
     ++im.watchPresent;
+    if (im.directPresentOn())
+    {
+        uint32_t page = 0, fbw = 0, psm = 0, ox = 0, oy = 0, w = 0, h = 0;
+        im.flushBatch();
+        if (Impl::requestSource(request, page, fbw, psm, ox, oy, w, h) && im.publishSource(page, fbw, psm, ox, oy, w, h))
+            return im.lastPresent; // a janela usa a imagem da GPU; a da CPU (ultima montada) so serve de reserva
+    }
     const auto t0 = std::chrono::steady_clock::now();
     const double read0 = im.msRead, write0 = im.msWrite;
     const uint64_t readbacks0 = im.readbacks;

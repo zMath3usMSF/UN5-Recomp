@@ -5,8 +5,8 @@
 //     g_un5FpsShift (0 = 30, 1 = 60, 2 = 120);
 //   - nos Ultimate Jutsu (animacao em stream, quadro a quadro, com o audio junto) volta para 25 fps como no PAL:
 //     vsync de 50 Hz, n = 2 e shift 0, ate o UJ acabar.
-// So vale com a luta em andamento (overlay BTL e o estado da luta, sysGetBattleStatus do usuario): os menus tambem
-// rodam com n = 2, e as animacoes deles (interface) nao passam pelo avanco central das animacoes.
+// Vale no jogo todo (o jogo pede n = 2 tambem nos menus e no modo aventura). PS2_UN5_FPS_BATTLE_ONLY=1: so com a luta
+// em andamento (overlay BTL e o estado da luta, sysGetBattleStatus do usuario), como na primeira versao.
 
 #include "game_overrides.h"
 #include "ps2_runtime.h"
@@ -91,7 +91,12 @@ namespace
     {
         if (g_requested == 2u && g_uj)
             return {0, 2u, 20000u, 25};
-        if (g_requested == 2u && g_battle)
+        static const bool s_battleOnly = []
+        {
+            const char *e = std::getenv("PS2_UN5_FPS_BATTLE_ONLY");
+            return e && e[0] == '1';
+        }();
+        if (g_requested == 2u && (g_battle || !s_battleOnly))
         {
             switch (wantedFps())
             {
@@ -135,7 +140,8 @@ namespace
         if (st != g_battleStatus)
         {
             g_battleStatus = st;
-            std::fprintf(stderr, "[UN5 fps] estado da luta: %u\n", st);
+            if (std::getenv("PS2_UN5_FPS_LOG"))
+                std::fprintf(stderr, "[UN5 fps] estado da luta: %u\n", st);
         }
         g_battle = st != 0u;
         const bool uj = inUltimateJutsu(rdram);
