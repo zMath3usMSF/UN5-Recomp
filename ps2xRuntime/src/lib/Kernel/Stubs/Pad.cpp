@@ -169,6 +169,19 @@ namespace ps2_stubs
                 {
                     if (now < t || now >= t + 0.2)
                         continue;
+                    // analogico esquerdo: E direita, W esquerda, N cima, M baixo (o UN5 anda pelo analogico)
+                    if (k == 'E' || k == 'W' || k == 'N' || k == 'M')
+                    {
+                        if (k == 'E')
+                            state.lx = 255;
+                        else if (k == 'W')
+                            state.lx = 0;
+                        else if (k == 'N')
+                            state.ly = 0;
+                        else
+                            state.ly = 255;
+                        continue;
+                    }
                     const uint16_t bit = k == 'S' ? kPadBtnStart : k == 'X' ? kPadBtnCross : k == 'C' ? kPadBtnCircle
                                        : k == 'V' ? kPadBtnTriangle : k == 'Z' ? kPadBtnSquare : k == 'U' ? kPadBtnUp
                                        : k == 'D' ? kPadBtnDown : k == 'L' ? kPadBtnLeft : k == 'R' ? kPadBtnRight : 0;

@@ -9,7 +9,9 @@
 #include "runtime/gs/gs_frontend.h"
 #include "runtime/ps2_memory.h"
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -21,6 +23,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 #include <xmmintrin.h>
 
 #include "vu1_jit_ops.h"
@@ -190,9 +193,53 @@ namespace
 // anterior) ou no fim do programa (kXgkickFinish). Copia por tag em bloco; as tags passam pelo progressXgkick.
 thread_local uint64_t g_vu1JitXgCyc = 0;
 thread_local bool g_vu1JitXgActive = false;
+thread_local uint32_t g_vu1JitXgLo = 0;
+thread_local uint32_t g_vu1JitXgHi = 0;
 namespace
 {
     uint64_t s_vu1XgIssueCyc = 0; // ciclo do XGKICK em curso (so a thread da VU1 usa)
+
+    // PS2X_XGKICK_MODE=0: pacote copiado inteiro no XGKICK (como antes); 1 (padrao): no ritmo do PATH1.
+    int xgkickMode()
+    {
+        static const int s_mode = [] { const char *e = std::getenv("PS2X_XGKICK_MODE"); return e ? std::atoi(e) : 1; }();
+        return s_mode;
+    }
+
+    // PS2X_XGKICK_CPQ=N: ciclos do PATH1 por qword (padrao 1).
+    uint64_t xgkickCyclesPerQword()
+    {
+        static const uint64_t s_cpq = []
+        {
+            const char *e = std::getenv("PS2X_XGKICK_CPQ");
+            const int v = e ? std::atoi(e) : 1;
+            std::fprintf(stderr, "[vu1jit] XGKICK no ritmo do PATH1: modo %d, %d ciclo(s) por qword\n", xgkickMode(), v < 1 ? 1 : v);
+            return static_cast<uint64_t>(v < 1 ? 1 : v);
+        }();
+        return s_cpq;
+    }
+
+    // [diag] escritas do programa no que o PATH1 ainda nao leu do pacote em curso, por programa, a cada 5 s no stderr
+    // (os programas que dependem do ritmo do XGKICK).
+    std::unordered_map<uint64_t, uint32_t> s_xgHits;
+    std::chrono::steady_clock::time_point s_xgHitsT0 = std::chrono::steady_clock::now();
+    void noteXgHit(uint64_t hash)
+    {
+        ++s_xgHits[hash];
+        const auto now = std::chrono::steady_clock::now();
+        if (std::chrono::duration<double>(now - s_xgHitsT0).count() < 5.0)
+            return;
+        std::vector<std::pair<uint32_t, uint64_t>> v;
+        for (const auto &kv : s_xgHits)
+            v.emplace_back(kv.second, kv.first);
+        std::sort(v.rbegin(), v.rend());
+        std::fprintf(stderr, "[vu1jit] escritas em pacote do XGKICK em curso (5 s):");
+        for (size_t i = 0; i < v.size() && i < 8u; ++i)
+            std::fprintf(stderr, " %016llx=%u", static_cast<unsigned long long>(v[i].second), v[i].first);
+        std::fprintf(stderr, "\n");
+        s_xgHits.clear();
+        s_xgHitsT0 = now;
+    }
 }
 
 void VU1Interpreter::jitXgkick(uint32_t qwordAddress)
@@ -236,16 +283,76 @@ void VU1Interpreter::jitXgkick(uint32_t qwordAddress)
         }
     };
 
+    // Faixa (bytes da memoria de dados) que o PATH1 ainda vai ler: do que ja foi copiado ate o fim do pacote, achado
+    // pelas tags que estao na memoria agora (refeito a cada acompanhamento: uma escrita numa tag la dentro muda o fim).
+    // So escritas nela chamam o acompanhamento (antes toda escrita com um XGKICK em curso: ~+30% no microcodigo).
+    auto publish = [&]()
+    {
+        g_vu1JitXgActive = m_xgkick.active;
+        g_vu1JitXgLo = g_vu1JitXgHi = 0u;
+        if (!m_xgkick.active || size < 16u || (size & 15u) != 0u)
+        {
+            if (m_xgkick.active)
+                g_vu1JitXgHi = size; // memoria estranha: qualquer escrita acompanha
+            return;
+        }
+        uint32_t end = m_xgkick.copiedBytes;
+        if (m_xgkick.currentTagEnd != 0u)
+            end = m_xgkick.currentTagEnd; // o resto da tag em curso
+        if (!(m_xgkick.currentTagEnd != 0u && m_xgkick.currentTagEop))
+        {
+            for (uint32_t guard = 0; guard < 4096u && end + 16u <= XgkickPipeline::kBufferSize; ++guard)
+            {
+                uint64_t tagLo = 0;
+                std::memcpy(&tagLo, m_activeVuData + (m_xgkick.sourceAddress + end) % size, sizeof(tagLo));
+                const uint32_t nloop = static_cast<uint32_t>(tagLo & 0x7FFFu);
+                const uint32_t format = static_cast<uint32_t>((tagLo >> 58) & 0x3u);
+                uint32_t nreg = static_cast<uint32_t>((tagLo >> 60) & 0xFu);
+                if (nreg == 0u)
+                    nreg = 16u;
+                uint64_t tagBytes = 16u;
+                if (format == 0u)
+                    tagBytes += static_cast<uint64_t>(nloop) * nreg * 16u;
+                else if (format == 1u)
+                    tagBytes += ((static_cast<uint64_t>(nloop) * nreg + 1u) & ~1ull) * 8u;
+                else
+                    tagBytes += static_cast<uint64_t>(nloop) * 16u;
+                end = static_cast<uint32_t>(std::min<uint64_t>(end + tagBytes, XgkickPipeline::kBufferSize));
+                if (((tagLo >> 15) & 1u) != 0u)
+                    break;
+            }
+        }
+        const uint32_t lo = m_xgkick.sourceAddress + m_xgkick.copiedBytes;
+        const uint32_t hi = m_xgkick.sourceAddress + end;
+        if (hi > size || lo >= size)
+        {
+            g_vu1JitXgLo = 0u; // da a volta no fim da memoria: tudo
+            g_vu1JitXgHi = size;
+        }
+        else
+        {
+            g_vu1JitXgLo = lo;
+            g_vu1JitXgHi = hi;
+        }
+    };
+
     if (qwordAddress == vu1jit::kXgkickCatchUp)
     {
-        // o k-esimo qword e lido no ciclo do XGKICK + 1 + 2k
+        // o k-esimo qword e lido no ciclo do XGKICK + 1 + k (1 qword por ciclo, o barramento de 128 bits da GIF). Com
+        // 2 ciclos por qword (o progressXgkick do interpretador) os programas de particulas do UN5 que gravam o tag e
+        // os primeiros qwords do pacote seguinte no mesmo buffer 7-10 pares depois do XGKICK (ISW/SQ vi1+6/+7)
+        // entravam no pacote em curso: poeira de corrida e chakra em blocos. A sombra (SQ no qword 2 um par depois)
+        // continua entrando.
         const uint64_t c = g_vu1JitXgCyc;
+        if (m_xgkick.active)
+            noteXgHit(m_jitHash);
         if (m_xgkick.active && c > s_vu1XgIssueCyc)
         {
-            const uint64_t qwords = (c - s_vu1XgIssueCyc + 1u) / 2u;
+            // k-esimo qword lido no ciclo do XGKICK + 1 + k*cpq
+            const uint64_t qwords = (c - s_vu1XgIssueCyc - 1u) / xgkickCyclesPerQword() + 1u;
             copyUpTo(static_cast<uint32_t>(std::min<uint64_t>(qwords * 16u, XgkickPipeline::kBufferSize)));
         }
-        g_vu1JitXgActive = m_xgkick.active;
+        publish();
         return;
     }
     // o anterior sai inteiro (no hardware o XGKICK seguinte espera por ele)
@@ -254,8 +361,10 @@ void VU1Interpreter::jitXgkick(uint32_t qwordAddress)
     {
         startXgkick(qwordAddress);
         s_vu1XgIssueCyc = g_vu1JitXgCyc;
+        if (xgkickMode() == 0 || xgkickCyclesPerQword() == 0u)
+            copyUpTo(~0u); // modo antigo: o pacote inteiro agora
     }
-    g_vu1JitXgActive = m_xgkick.active;
+    publish();
 }
 
 void VU1Interpreter::jitSlowPair(uint32_t upper, uint32_t lower, uint32_t pc, uint32_t &workClip)

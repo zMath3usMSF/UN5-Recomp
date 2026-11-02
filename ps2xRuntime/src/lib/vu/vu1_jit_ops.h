@@ -66,13 +66,19 @@ struct VU1JitCtx
     uint64_t vfr[32][4];
     uint64_t vir[16];
     uint64_t accr[4];
-    // XGKICK em curso: o PATH1 ainda esta lendo o pacote, cada escrita na memoria acompanha (xgCatchUp)
+    // XGKICK em curso: o PATH1 ainda esta lendo o pacote; uma escrita em [xgLo, xgHi) (o que ele ainda nao leu)
+    // acompanha antes (xgCatchUp)
     bool xgPend = false;
+    uint8_t *xgLo = nullptr;
+    uint8_t *xgHi = nullptr;
 };
 
-// ps2_vu1_jit.cpp: ciclo do codigo gerado passado ao jitXgkick e se o XGKICK continua em curso depois dele
+// ps2_vu1_jit.cpp: ciclo do codigo gerado passado ao jitXgkick; depois dele, se o XGKICK continua em curso e a faixa
+// (bytes da memoria de dados) que o PATH1 ainda vai ler
 extern thread_local uint64_t g_vu1JitXgCyc;
 extern thread_local bool g_vu1JitXgActive;
+extern thread_local uint32_t g_vu1JitXgLo;
+extern thread_local uint32_t g_vu1JitXgHi;
 
 namespace vu1jit
 {
@@ -348,24 +354,32 @@ namespace vu1jit
 
     // O PATH1 le o pacote enquanto o programa segue (~1 qword a cada 2 ciclos): antes de uma escrita, o que ele ja
     // teria lido sai com o valor antigo; o resto vai com o que o programa gravar (ver jitXgkick).
+    static VJ_FI void xgState(VU1JitCtx &J)
+    {
+        J.xgPend = g_vu1JitXgActive;
+        J.xgLo = J.data + g_vu1JitXgLo;
+        J.xgHi = J.data + g_vu1JitXgHi;
+    }
+
     static VJ_NOINLINE void xgCatchUp(VU1JitCtx &J, uint64_t cyc)
     {
         g_vu1JitXgCyc = cyc;
         J.vu.jitXgkick(kXgkickCatchUp);
-        J.xgPend = g_vu1JitXgActive;
+        xgState(J);
     }
 
     static VJ_FI void xgkick(VU1JitCtx &J, uint64_t cyc, uint32_t qwordAddress)
     {
         g_vu1JitXgCyc = cyc;
         J.vu.jitXgkick(qwordAddress);
-        J.xgPend = g_vu1JitXgActive;
+        xgState(J);
     }
 
     template <int D>
     static VJ_FI void storeMem(VU1JitCtx &J, uint64_t cyc, uint8_t *p, __m128 val)
     {
-        if (J.xgPend)
+        // so escritas no que o PATH1 ainda nao leu do pacote em curso mudam o pacote
+        if (J.xgPend && p >= J.xgLo && p < J.xgHi)
             xgCatchUp(J, cyc);
         if constexpr (D == 0xF)
             _mm_storeu_ps(reinterpret_cast<float *>(p), val);
