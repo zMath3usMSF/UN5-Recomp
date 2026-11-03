@@ -1061,6 +1061,16 @@ struct GSGLBackend::Impl
     std::vector<FreeTex> freeTex[2];
 
     std::array<uint32_t, kPages> pageGen{};
+    uint64_t pageEpoch = 0; // muda com qualquer pageGen (bumpPages/reset): atalho do decodedTexture
+    // Ultima textura decodificada (o mesmo desenho costuma vir em muitas primitivas seguidas): se nada mudou na VRAM
+    // (pageEpoch), no que so a GPU tem (readGen) e na CLUT, e a mesma. PS2_GL_TEXLAST=0 desliga.
+    struct LastTex
+    {
+        bool valid = false;
+        uint64_t epoch = 0, readGen = 0, clutGen = 0;
+        uint32_t tbp0 = 0, tbw = 0, psm = 0, w = 0, h = 0, texa = 0, clut = 0;
+        GLuint tex = 0;
+    } lastTex;
     PageSpan transferPages{};
     bool transferActive = false;
 
@@ -1559,6 +1569,8 @@ struct GSGLBackend::Impl
         texByContent.clear();
         texFast.clear();
         pageGen.fill(0u);
+        ++pageEpoch;
+        lastTex.valid = false;
         readOk.clear();
         xferPrecise.clear();
         hasLastPresent = false;
@@ -1610,6 +1622,8 @@ struct GSGLBackend::Impl
     {
         for (uint32_t p = s.first; p < s.last; ++p)
             ++pageGen[p % kPages];
+        if (s.first < s.last)
+            ++pageEpoch;
     }
 
     PageSpan dirtySpanOf(const Target &t) const
@@ -2764,6 +2778,33 @@ struct GSGLBackend::Impl
     GLuint decodedTexture(const GSDrawState &st, uint32_t w, uint32_t h)
     {
         const GSTex0Reg &tx = st.context.tex0;
+        static const bool s_texLast = [] { const char *e = std::getenv("PS2_GL_TEXLAST"); return !(e && e[0] == '0'); }();
+        const bool indexedPsm = tx.psm == GS_PSM_T8 || tx.psm == GS_PSM_T4 || tx.psm == GS_PSM_T8H || tx.psm == GS_PSM_T4HL || tx.psm == GS_PSM_T4HH;
+        const uint32_t texaKey = (static_cast<uint32_t>(st.texa.ta0) << 16) | (static_cast<uint32_t>(st.texa.ta1) << 8) | (st.texa.aem ? 1u : 0u);
+        const uint32_t clutKey = indexedPsm ? ((static_cast<uint32_t>(tx.cpsm) << 16) | (static_cast<uint32_t>(tx.csm) << 8) | tx.csa) : 0u;
+        if (s_texLast && lastTex.valid && lastTex.epoch == pageEpoch && lastTex.readGen == readGen && (!indexedPsm || lastTex.clutGen == clutGen) &&
+            lastTex.tbp0 == tx.tbp0 && lastTex.tbw == tx.tbw && lastTex.psm == tx.psm && lastTex.w == w && lastTex.h == h && lastTex.texa == texaKey &&
+            lastTex.clut == clutKey)
+            return lastTex.tex;
+        const GLuint t = decodedTextureSlow(st, w, h);
+        lastTex.valid = true;
+        lastTex.epoch = pageEpoch;
+        lastTex.readGen = readGen;
+        lastTex.clutGen = clutGen;
+        lastTex.tbp0 = tx.tbp0;
+        lastTex.tbw = tx.tbw;
+        lastTex.psm = tx.psm;
+        lastTex.w = w;
+        lastTex.h = h;
+        lastTex.texa = texaKey;
+        lastTex.clut = clutKey;
+        lastTex.tex = t;
+        return t;
+    }
+
+    GLuint decodedTextureSlow(const GSDrawState &st, uint32_t w, uint32_t h)
+    {
+        const GSTex0Reg &tx = st.context.tex0;
         const PsmGeom g = psmGeom(tx.psm);
         const PageSpan span = pageSpan(tx.tbp0 >> 5, tx.tbw, tx.psm, h, w, (tx.tbp0 & 31u) != 0u);
         if (syncLogOn())
@@ -2842,6 +2883,7 @@ struct GSGLBackend::Impl
                 glDeleteTextures(1, &e->second.tex);
                 texByContent.erase(e);
             }
+            lastTex.valid = false;
         }
 
         scratch.resize(static_cast<size_t>(w) * h);

@@ -16,7 +16,11 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <cstdlib>
 #include <immintrin.h>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 
 // Auxiliares quentes: o codigo gerado e uma funcao enorme por programa e o MSVC para de inlinar
 // dentro dela (V, clampF, storeVF... apareciam como chamadas, ~1/3 do tempo da VU1 na luta).
@@ -466,6 +470,32 @@ namespace vu1jit
             mac |= lane << 12;
         return mac;
     }
+    // CPU com FMA3 (e o SO salvando os registradores AVX): o caminho rapido do exactMac. PS2X_VU_EXACT_FAST=0 desliga.
+    // Constantes globais (inline): um static local custava a checagem de inicializacao entre threads a cada chamada
+    // (~3% da thread do VIF1).
+    inline bool exactFmaDetect()
+    {
+        {
+#if defined(_MSC_VER)
+            int r[4];
+            __cpuid(r, 1);
+            const bool fma = (r[2] & (1 << 12)) != 0, osxsave = (r[2] & (1 << 27)) != 0, avx = (r[2] & (1 << 28)) != 0;
+            if (!fma || !osxsave || !avx || (_xgetbv(0) & 6u) != 6u)
+                return false;
+            const char *e = std::getenv("PS2X_VU_EXACT_FAST");
+            return !(e && e[0] == '0');
+#else
+            return false;
+#endif
+        }
+    }
+    inline const bool g_exactFma = exactFmaDetect();
+    // PS2X_VU_EXACT_CHECK=1: o caminho rapido tambem calcula em double e conta as diferencas (exactCheckReport)
+    inline const bool g_exactCheck = [] { const char *e = std::getenv("PS2X_VU_EXACT_CHECK"); return e && e[0] == '1'; }();
+    static VJ_FI bool exactFmaOk() { return g_exactFma; }
+    static VJ_FI bool exactCheckOn() { return g_exactCheck; }
+    void exactCheckReport(int fast, uint32_t exact); // ps2_vu1_jit.cpp
+
     // Fora de linha (com os vetores em registradores): inline em ~15 mil pontos o MSVC dava a um programa da luta um
     // frame de 1,8 MB e a thread estourava a pilha.
     template <int D, int OP>
@@ -477,6 +507,35 @@ namespace vu1jit
         if constexpr ((D & 0xF) == 0)
             return 0u;
         static constexpr uint8_t rev4[16] = {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15};
+        // Caminho rapido: com um arredondamento so (ADD/SUB/MUL, ou MADD/MSUB por FMA) o resultado em float tem o
+        // sinal do exato sempre que nao e zero, e |float| em [2^-125, 2^127] garante |exato| entre MIN e MAX (sem Z,
+        // U nem O). Se todas as lanes do dest caem ai, as flags sao so o sinal; senao o calculo em double abaixo.
+        // Sem normOp: um operando Inf/NaN sempre da resultado Inf/NaN, que fica fora da faixa e vai para o exato.
+        int fastMac = -1;
+        if (exactFmaOk())
+        {
+            __m128 rf;
+            if constexpr (OP == EX_ADD)
+                rf = _mm_add_ps(a, b);
+            else if constexpr (OP == EX_SUB)
+                rf = _mm_sub_ps(a, b);
+            else if constexpr (OP == EX_MUL)
+                rf = _mm_mul_ps(a, b);
+            else if constexpr (OP == EX_MADD)
+                rf = _mm_fmadd_ps(a, b, acc);
+            else
+                rf = _mm_fnmadd_ps(a, b, acc);
+            const __m128 m = _mm_and_ps(rf, _mm_castsi128_ps(_mm_set1_epi32(0x7FFFFFFF)));
+            const int okm = _mm_movemask_ps(_mm_and_ps(_mm_cmpge_ps(m, _mm_castsi128_ps(_mm_set1_epi32(0x01000000))),   // 2^-125
+                                                       _mm_cmple_ps(m, _mm_castsi128_ps(_mm_set1_epi32(0x7F000000))))); // 2^127
+            constexpr uint32_t dm = static_cast<uint32_t>(D & 0xF);
+            if ((rev4[okm] & dm) == dm)
+            {
+                if (!exactCheckOn())
+                    return (rev4[_mm_movemask_ps(rf)] & dm) << 4;
+                fastMac = static_cast<int>((rev4[_mm_movemask_ps(rf)] & dm) << 4);
+            }
+        }
         a = normOp(a);
         b = normOp(b);
         const __m128d xl = _mm_cvtps_pd(a), xh = _mm_cvtps_pd(_mm_movehl_ps(a, a));
@@ -523,7 +582,10 @@ namespace vu1jit
         const int big = _mm_movemask_pd(_mm_cmpgt_pd(ml, fmax)) | (_mm_movemask_pd(_mm_cmpgt_pd(mh, fmax)) << 2);
         constexpr uint32_t d = static_cast<uint32_t>(D & 0xF);
         // zero exato: Z; |r| < MIN: Z e U; |r| > MAX: O; sinal: S
-        return (rev4[small] & d) | ((rev4[sgn] & d) << 4) | ((rev4[small & ~isZero] & d) << 8) | ((rev4[big] & d) << 12);
+        const uint32_t exactFlags = (rev4[small] & d) | ((rev4[sgn] & d) << 4) | ((rev4[small & ~isZero] & d) << 8) | ((rev4[big] & d) << 12);
+        if (fastMac >= 0)
+            exactCheckReport(fastMac, exactFlags);
+        return exactFlags;
     }
     // OPMSUB: acc - s(yzx) * t(zxy), w = 0
     template <int D>

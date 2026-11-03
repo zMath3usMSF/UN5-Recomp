@@ -603,6 +603,12 @@ namespace
     {
         if (!std::getenv("PS2_UN5_ACTORLOG"))
             return;
+        g_actF = std::fopen("un5_atores.log", "w");
+        if (!g_actF)
+        {
+            std::fprintf(stderr, "[UN5 ator] nao abriu un5_atores.log\n");
+            return;
+        }
         g_actPlayerOrig = runtime.lookupFunction(0x00254C70u);
         g_actTauntOrig = runtime.lookupFunction(0x002A27B0u);
         if (g_actPlayerOrig)
@@ -610,7 +616,7 @@ namespace
         if (g_actTauntOrig)
             runtime.replaceFunction(0x002A27B0u, &actTauntHook);
         ps2_game_overrides::addVsyncHook(&actVsync);
-        std::fprintf(g_actF, "[UN5 ator] log dos atores da luta ligado\n");
+        std::fprintf(stderr, "[UN5 ator] log dos atores da luta em un5_atores.log (pasta de trabalho)\n");
     }
 }
 

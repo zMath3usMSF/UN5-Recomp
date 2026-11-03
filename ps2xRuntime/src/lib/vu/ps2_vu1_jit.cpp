@@ -28,6 +28,21 @@
 
 #include "vu1_jit_ops.h"
 
+namespace vu1jit
+{
+    // [diag] PS2X_VU_EXACT_CHECK=1: flags MAC do caminho rapido do exactMac contra as do calculo em double.
+    void exactCheckReport(int fast, uint32_t exact)
+    {
+        static std::atomic<uint64_t> s_n{0}, s_bad{0};
+        const uint64_t n = ++s_n;
+        if (static_cast<uint32_t>(fast) != exact && ++s_bad <= 20u)
+            std::fprintf(stderr, "[vu exato] diferente: rapido 0x%x exato 0x%x\n", static_cast<uint32_t>(fast), exact);
+        if ((n & ((1ull << 24) - 1u)) == 0u)
+            std::fprintf(stderr, "[vu exato] %llu conferidas, %llu diferentes\n", static_cast<unsigned long long>(n),
+                         static_cast<unsigned long long>(s_bad.load()));
+    }
+}
+
 namespace
 {
     struct VU1JitProgram

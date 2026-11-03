@@ -3052,7 +3052,14 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
             const uint32_t run = uploadRun(1u);
             const uint32_t tx = m_transferState.x;
             const uint32_t ty = m_transferState.y;
-            if (dpsm == GS_PSM_T8 && m_vramSize >= 0x400000u)
+            if (dpsm == GS_PSM_T8H && m_vramSize >= 0x400000u)
+            {
+                // T8H: byte alto (bits 24-31) do pixel CT32, mesma tabela do WriteP8H (PageTableC32).
+                const uint32_t rowBytes = un5C32RowBytes(dbp, dbw, ty);
+                for (uint32_t i = 0; i < run; ++i)
+                    m_vram[((rowBytes + un5C32ColBytes(tx + i)) & kUn5VramMask4) + 3u] = data[offset + i];
+            }
+            else if (dpsm == GS_PSM_T8 && m_vramSize >= 0x400000u)
             {
                 // Mesmo endereco do readT8Inline/WriteP8, com a parte da linha calculada uma vez
                 // (o WriteP8 por pixel era ~7% do GameThread na tela de titulo).
@@ -3102,6 +3109,29 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
                         uint8_t &dst = m_vram[(pixel >> 1u) & (0x400000u - 1u)];
                         const uint32_t shift = (pixel & 1u) * 4u;
                         dst = static_cast<uint8_t>((dst & ~(0x0Fu << shift)) | (value << shift));
+                    }
+                    offset += run / 2u;
+                    advancePixel(run);
+                    break;
+                }
+            }
+            if (dpsm != GS_PSM_T4 && m_vramSize >= 0x400000u && (m_transferState.copiedPixels & 1u) == 0u)
+            {
+                // T4HL/T4HH: nibble baixo/alto do byte alto do pixel CT32 (bits 24-27 / 28-31), como WriteP4HL/HH.
+                const uint32_t rowLeft = rrw - (m_transferState.copiedPixels % rrw);
+                uint32_t run = std::min<uint32_t>(std::min<uint32_t>(rowLeft, (sizeBytes - offset) * 2u),
+                                                  m_transferState.totalPixels - m_transferState.copiedPixels);
+                run &= ~1u;
+                if (run != 0u)
+                {
+                    const uint32_t tx = m_transferState.x;
+                    const uint32_t rowBytes = un5C32RowBytes(dbp, dbw, m_transferState.y);
+                    const bool high = dpsm == GS_PSM_T4HH;
+                    for (uint32_t i = 0; i < run; ++i)
+                    {
+                        const uint32_t value = (data[offset + (i >> 1u)] >> ((i & 1u) * 4u)) & 0x0Fu;
+                        uint8_t &dst = m_vram[((rowBytes + un5C32ColBytes(tx + i)) & kUn5VramMask4) + 3u];
+                        dst = high ? static_cast<uint8_t>((dst & 0x0Fu) | (value << 4u)) : static_cast<uint8_t>((dst & 0xF0u) | value);
                     }
                     offset += run / 2u;
                     advancePixel(run);
