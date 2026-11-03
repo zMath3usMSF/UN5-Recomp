@@ -63,19 +63,28 @@ int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n)
     if (g_un5FpsShift)
         ctx->f[0] = 1.0f / static_cast<float>(1 << g_un5FpsShift);
 
-# Hit delay (lh 0x32/0x30 -> 0 = nada, 0x7FFF = sem fim, senao quadros de espera): so o caminho dos quadros multiplica.
-# O usuario dobrava 0x22bc18 antes do teste do 0x7FFF; aqui fica no caminho normal (o b), como em 0x22bf6c.
-@before 0x22bf6c
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
-@before 0x22bc28
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
-@replace 0x227510
-    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 2) < (int64_t)(0x100 >> g_un5FpsShift)) ? 1 : 0);
+# Timers do personagem (blocos de estado avancados em 0x254c70 por 0x218ff0): +0x200 e +0x224 andam um passo fixo por
+# quadro (1.0), em tempo real; +0x248/+0x26C/+0x290 andam 1AC (ja 1/k). Os setters gravam -N quadros: hit delay de quem
+# bate (+0x224, hit+0x32, 0x22bf50), da vitima (+0x200, hit+0x30, 0x22bbe0), Extra Hit (-49), guarda, etc. -- uns 25
+# lugares. Os codigos do usuario dobravam N em tres deles (0x22bf6c, 0x22bc28, 0x23c81c): os outros acabavam k vezes
+# mais cedo e, com o +0x224 ja 1/k (0x255134), o hit delay do 0x22bf6c ficava 2k. Agora os dois timers andam 1/k e os N
+# ficam como o jogo grava. O +0x30 do 0x23c81c vai para o stun no +0x248 (1AC): tambem sem dobrar.
+@after 0x25529c
+    if (g_un5FpsShift)
+        ctx->f[12] /= static_cast<float>(1 << g_un5FpsShift);
 
-# beqz $v1 com o delay slot vazio: o valor ($a2, lh 0x30($s3)) multiplicado.
-@before 0x23c81c
-    SET_GPR_S32(ctx, 6, (int32_t)(GPR_U32(ctx, 6) << g_un5FpsShift));
+# Reacao ao hit (0x23c4a0): o hit delay e quadros (+0x16) x um fator que trata 1AC != 1.0 (vitima $s1, quem bate $s0)
+# como camara lenta (1 + (1 - 1AC)...). Em 60/120 o 1AC normal ja e 1/k: o fator alongava todo hit delay. Os 1AC lidos
+# aqui ficam em unidades de 30 fps (x k).
+@after 0x23c854
+    if (g_un5FpsShift)
+        ctx->f[2] *= static_cast<float>(1 << g_un5FpsShift);
+@after 0x23c870
+    if (g_un5FpsShift)
+        ctx->f[4] *= static_cast<float>(1 << g_un5FpsShift);
 
+# (0x227510, janela do hitbox em animacao lenta, +0x94 < 0x100: fica como o jogo. A velocidade +0x94 continua em quadros
+# de 30 fps, a divisao e no avanco central 0x1bf9dc.)
 # ---- overlay da luta (BTL) ----
 # Atores da luta (clones, suportes, itens, projeteis; lista em *(gp+0x50), tick em 0x74b410): o dt de cada um e
 # ator+0x278, copiado na criacao (0x742764) da escala do lado no gerenciador (+0xC8/+0xCC). Ele entra no movimento
