@@ -22,6 +22,8 @@ extern int g_un5FpsWidgetNow;                                            // src/
 void un5FpsWidgetTick(uint32_t obj);                                     // src/runner/un5_fps.cpp
 float un5FpsWidgetScale();                                               // src/runner/un5_fps.cpp: 1/k
 int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n); // src/runner/un5_fps.cpp
+int un5FpsFrameStep();                                                   // src/runner/un5_fps.cpp: 1 = anda neste quadro
+int un5FpsHitGate(uint32_t victim);                                      // src/runner/un5_fps.cpp: 1 = pode aceitar hit
 %end
 
 # Disp_SetVsyncsPerFrame (sb $a0, 1($v1)): o jogo pede n vsyncs por quadro (1 nos menus/filmes, 2 no jogo); o controle
@@ -73,6 +75,21 @@ int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n)
     if (g_un5FpsShift)
         ctx->f[12] /= static_cast<float>(1 << g_un5FpsShift);
 
+# 0x254fc0: travas em quadros do personagem, -1 por quadro se != 0: +0x954 (49 quadros, 0x251554) e +0xB72 (da tabela
+# do estado, 0x23ffa4). Em 60/120 so descontam num de cada k quadros do jogo.
+@cond 0x254fc4
+    GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
+@cond 0x254fd8
+    GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
+
+# Contatos de hit na vitima (0x225c70, $s5 = vitima): o contato aceito grava quem bateu (+0xE58/+0xC74) e registra o
+# hit; o recusado segue sem hit neste vsync. Em 60/120 so aceita a uma distancia multipla de k vsyncs do hit anterior
+# nela (un5FpsHitGate, ver un5_fps.cpp): sem isso cada intervalo entre hits de um golpe encolhia 1 vsync.
+@cond 0x225fb0
+    GPR_U64(ctx, 4) != GPR_U64(ctx, 3) && un5FpsHitGate(GPR_U32(ctx, 21))
+@cond 0x226120
+    GPR_U64(ctx, 4) != GPR_U64(ctx, 3) || !un5FpsHitGate(GPR_U32(ctx, 21))
+
 # Reacao ao hit (0x23c4a0): o hit delay e quadros (+0x16) x um fator que trata 1AC != 1.0 (vitima $s1, quem bate $s0)
 # como camara lenta (1 + (1 - 1AC)...). Em 60/120 o 1AC normal ja e 1/k: o fator alongava todo hit delay. Os 1AC lidos
 # aqui ficam em unidades de 30 fps (x k).
@@ -83,8 +100,12 @@ int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n)
     if (g_un5FpsShift)
         ctx->f[4] *= static_cast<float>(1 << g_un5FpsShift);
 
-# (0x227510, janela do hitbox em animacao lenta, +0x94 < 0x100: fica como o jogo. A velocidade +0x94 continua em quadros
-# de 30 fps, a divisao e no avanco central 0x1bf9dc.)
+# Janela do hitbox (0x227240): com a velocidade do motion +0x94 < 0x100 (animacao lenta) ela usa o quadro inteiro do motion
+# +0x98 com +1 nas pontas. Nos jogadores o +0x94 e 256 * 1AC (0x255b08), ja 1/k em 60/120 (o avanco central compensa em
+# 0x255b40): sem isso todo golpe normal caia nesse caminho e o hitbox ficava ligado um quadro a mais (re-hit adiantado nos
+# golpes de varios hits). Limite 0x100 >> shift, como o usuario.
+@replace 0x227510
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 2) < (int64_t)(0x100 >> g_un5FpsShift)) ? 1 : 0);
 # ---- overlay da luta (BTL) ----
 # Atores da luta (clones, suportes, itens, projeteis; lista em *(gp+0x50), tick em 0x74b410): o dt de cada um e
 # ator+0x278, copiado na criacao (0x742764) da escala do lado no gerenciador (+0xC8/+0xCC). Ele entra no movimento

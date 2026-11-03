@@ -112,6 +112,16 @@ int g_un5FpsAnimFull = 0; // 0x1bf9dc/0x1bfd88 sem o fator (funcao que roda numa
 // Empurrao dos golpes (0x221b30, modo reserva $s0 = 1): aceita o quadro N quando anterior <= N < atual no bloco de
 // animacao (o bloco no meio quadro em 60/120). PS2_UN5_FPS_MOVE=0 desliga.
 int g_un5FpsMove = 1;
+// Hits em 60/120 (PS2_UN5_FPS_HIT=0 desliga): em 30 fps o jogo so atualiza nos vsyncs pares; em 60 tambem nos impares, e
+// dois prazos que caem no mesmo quadro de 30 (a janela do hitbox fechar, a vitima poder levar outro hit) podiam inverter.
+// (1) o hit delay de quem bate (timer +0x200 positivo, 0x22bbe0 com a2 = 1) ja comeca com o passo de (k - 1)/k: em 30 o
+// vsync seguinte ao hit ainda era o mesmo quadro (nao congelava), em 60 congelava meio quadro a mais e a animacao (e a
+// janela do hitbox) ficava meio quadro atras. (2) a vitima so aceita um contato (0x225c70) a uma distancia multipla de k
+// vsyncs do hit anterior nela (a grade de 30 fps): o contato visto num quadro so vira hit no seguinte, 2 vsyncs em 30 e 1
+// em 60, e cada intervalo entre hits de um golpe encolhia 1 vsync (golpes longos davam hits a mais).
+int g_un5FpsHit = 1;
+int un5FpsFrameStep(); // abaixo: anda neste quadro do jogo (paridade do contador do flip)
+int un5FpsHitGate(uint32_t victim); // abaixo: 1 = a vitima pode aceitar um contato agora
 int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n)
 {
     if (!g_un5FpsMove || !g_un5FpsShift || !fallback || !rdram)
@@ -293,6 +303,43 @@ namespace
         return (f & ((1u << g_un5FpsShift) - 1u)) == 0u;
     }
 
+    // hits (g_un5FpsHit): ultimo vsync em que cada personagem levou hit (0x22bbe0 com a2 = 0)
+    PS2Runtime::RecompiledFunction g_hitDelayOrig = nullptr, g_timerStepFn = nullptr;
+    uint32_t g_lastHitChar[8] = {};
+    uint64_t g_lastHitTick[8] = {};
+    void hitDelayFpsHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x22bbe0(personagem, hit, a2)
+    {
+        const uint32_t c = getRegU32(ctx, 4) & 0x01FFFFFFu, mode = getRegU32(ctx, 6) & 0xFFu;
+        g_hitDelayOrig(rdram, ctx, runtime);
+        if (!g_un5FpsShift || !g_un5FpsHit || !(getRegU32(ctx, 2) & 0xFFu))
+            return;
+        if (mode == 0u)
+        {
+            uint32_t i = 0;
+            while (i < 7u && g_lastHitChar[i] && g_lastHitChar[i] != c)
+                ++i;
+            g_lastHitChar[i] = c;
+            g_lastHitTick[i] = g_un5FpsVsyncTick;
+            return;
+        }
+        int32_t n;
+        std::memcpy(&n, rdram + c + 0x20Cu, sizeof(n));
+        if (n <= 0 || !g_timerStepFn)
+            return;
+        // passo extra de (k - 1)/k no timer +0x200 (0x218ff0(bloco, $f12)), guardando o retorno e os argumentos
+        const __m128i v0 = ctx->r[2], a0 = ctx->r[4];
+        const float f12 = ctx->f[12];
+        const uint32_t ra = getRegU32(ctx, 31);
+        ctx->r[4] = _mm_set_epi64x(0, static_cast<int64_t>(c + 0x200u));
+        ctx->f[12] = 1.0f - 1.0f / static_cast<float>(1 << g_un5FpsShift);
+        g_timerStepFn(rdram, ctx, runtime);
+        ctx->r[2] = v0;
+        ctx->r[4] = a0;
+        ctx->f[12] = f12;
+        ctx->r[31] = _mm_set_epi64x(0, static_cast<int64_t>(static_cast<int32_t>(ra)));
+        ctx->pc = ra;
+    }
+
     void jkpCharHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x24fb00(personagem)
     {
         if (!g_un5FpsShift || jkpStepNow())
@@ -332,6 +379,13 @@ namespace
             g_un5FpsJkp = 0;
         if (const char *e = std::getenv("PS2_UN5_FPS_MOVE"); e && e[0] == '0')
             g_un5FpsMove = 0;
+        if (const char *e = std::getenv("PS2_UN5_FPS_HIT"); e && e[0] == '0')
+            g_un5FpsHit = 0;
+        g_hitDelayOrig = runtime.lookupFunction(0x0022BBE0u);
+        g_timerStepFn = runtime.lookupFunction(0x00218FF0u);
+        if (g_hitDelayOrig && g_timerStepFn)
+            runtime.replaceFunction(0x0022BBE0u, &hitDelayFpsHook);
+
         if (g_un5FpsJkp)
         {
             g_jkpCharOrig = runtime.lookupFunction(0x0024FB00u);
@@ -347,6 +401,25 @@ namespace
         ps2_game_overrides::addVsyncHook(&onVsync);
         std::fprintf(stderr, "[UN5 fps] ritmo de quadros pela janela do F1 (agora %d fps)\n", wantedFps());
     }
+}
+
+int un5FpsFrameStep()
+{
+    return g_un5FpsShift && !jkpStepNow() ? 0 : 1;
+}
+
+int un5FpsHitGate(uint32_t victim)
+{
+    if (!g_un5FpsShift || !g_un5FpsHit)
+        return 1;
+    victim &= 0x01FFFFFFu;
+    for (uint32_t i = 0; i < 8u && g_lastHitChar[i]; ++i)
+        if (g_lastHitChar[i] == victim)
+        {
+            const uint64_t d = g_un5FpsVsyncTick - g_lastHitTick[i];
+            return d >= 90u || (d & ((1u << g_un5FpsShift) - 1u)) == 0u ? 1 : 0;
+        }
+    return 1;
 }
 
 // ---------------------------------------------------------------- [diag] ADX/AHX (audio que para de tocar)
@@ -805,6 +878,77 @@ namespace
             std::fprintf(g_movF, "vs %llu c 0x%x 0x222140: v %.2f -> %.2f\n", static_cast<unsigned long long>(g_movTick), c, v0, v1);
         }
     }
+    // hits: os setters dos timers de hit delay (0x22bbe0: +0x200 com hit+0x30; 0x22bf50: +0x224 com hit+0x32), com o quadro
+    // da animacao do personagem e do outro, e os timers depois
+    PS2Runtime::RecompiledFunction g_hitVitOrig = nullptr, g_hitAtkOrig = nullptr;
+    void hitLog(uint8_t *rdram, R5900Context *ctx, const char *what, uint32_t c, uint32_t hit, int n)
+    {
+        if (!g_movF || g_movLines >= 60000u)
+            return;
+        ++g_movLines;
+        const uint32_t o = actRd(rdram, c + 0x20u) & 0x01FFFFFFu;
+        std::fprintf(g_movF,
+                     "vs %llu shift %d HIT %s c 0x%x hit 0x%x N %d a2 %u ret %u | anim %.2f st %x/%d t200 %d t224 %d stun %d 1AC %.3f | outro 0x%x anim %.2f st %x/%d t200 %d t224 %d\n",
+                     static_cast<unsigned long long>(g_movTick), g_un5FpsShift, what, c, hit, n, getRegU32(ctx, 6) & 0xFFu, getRegU32(ctx, 2) & 0xFFu,
+                     actRf(rdram, c + 0x1CCu), actRd(rdram, c + 0x190u) & 0xFFFFu, static_cast<int>(static_cast<int16_t>(actRd(rdram, c + 0x190u) >> 16)),
+                     static_cast<int32_t>(actRd(rdram, c + 0x20Cu)), static_cast<int32_t>(actRd(rdram, c + 0x230u)),
+                     static_cast<int32_t>(actRd(rdram, c + 0x254u)), actRf(rdram, c + 0x1ACu), o, o ? actRf(rdram, o + 0x1CCu) : 0.0f,
+                     o ? actRd(rdram, o + 0x190u) & 0xFFFFu : 0u, o ? static_cast<int>(static_cast<int16_t>(actRd(rdram, o + 0x190u) >> 16)) : 0,
+                     o ? static_cast<int32_t>(actRd(rdram, o + 0x20Cu)) : 0, o ? static_cast<int32_t>(actRd(rdram, o + 0x230u)) : 0);
+    }
+    void hitVitHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x22bbe0(personagem, hit, flag)
+    {
+        const uint32_t c = getRegU32(ctx, 4) & 0x01FFFFFFu, hit = getRegU32(ctx, 5) & 0x01FFFFFFu;
+        g_hitVitOrig(rdram, ctx, runtime);
+        hitLog(rdram, ctx, "t200", c, hit, static_cast<int16_t>(actRd(rdram, hit + 0x30u) & 0xFFFFu));
+    }
+    void hitAtkHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x22bf50(personagem, hit)
+    {
+        const uint32_t c = getRegU32(ctx, 4) & 0x01FFFFFFu, hit = getRegU32(ctx, 5) & 0x01FFFFFFu;
+        g_hitAtkOrig(rdram, ctx, runtime);
+        hitLog(rdram, ctx, "t224", c, hit, static_cast<int16_t>(actRd(rdram, hit + 0x30u) >> 16));
+    }
+
+    // hitbox de quem bate (0x227240(personagem, entrada, slot, motion, t0, bloco t1): janela +4/+6 da entrada; desligou se
+    // chamou 0x2277d0) e o registro na vitima (0x22a0a0(vitima, entrada): +0xE54 golpe atual, +0xE5C hits restantes)
+    PS2Runtime::RecompiledFunction g_hbOrig = nullptr, g_hbOffOrig = nullptr, g_hitRegOrig = nullptr;
+    int g_hbOff = 0;
+    void hbOffHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        g_hbOff = 1;
+        g_hbOffOrig(rdram, ctx, runtime);
+    }
+    void hbHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x227240
+    {
+        const uint32_t c = getRegU32(ctx, 4) & 0x01FFFFFFu, e = getRegU32(ctx, 5) & 0x01FFFFFFu, b = getRegU32(ctx, 9) & 0x01FFFFFFu;
+        const uint32_t slot = getRegU32(ctx, 6);
+        g_hbOff = 0;
+        g_hbOrig(rdram, ctx, runtime);
+        if (!g_movF || !e || !b || g_movLines >= 60000u)
+            return;
+        const uint32_t w = actRd(rdram, e + 4u);
+        const int ini = static_cast<int16_t>(w & 0xFFFFu), fim = static_cast<int16_t>(w >> 16);
+        if (ini == -0x7FFF || fim == -0x7FFF)
+            return;
+        ++g_movLines;
+        std::fprintf(g_movF, "vs %llu HB c 0x%x slot %u janela %d..%d | int %d/%d t %.2f ac %.2f | %s\n", static_cast<unsigned long long>(g_movTick),
+                     c, slot, ini, fim, static_cast<int32_t>(actRd(rdram, b + 8u)), static_cast<int32_t>(actRd(rdram, b + 0xCu)),
+                     actRf(rdram, b + 0x14u), actRf(rdram, b + 0x1Cu), g_hbOff ? "off" : "ON");
+    }
+    void hitRegHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x22a0a0
+    {
+        const uint32_t v = getRegU32(ctx, 4) & 0x01FFFFFFu, e = getRegU32(ctx, 5) & 0x01FFFFFFu;
+        const uint32_t e0 = actRd(rdram, v + 0xE54u) & 0x01FFFFFFu;
+        const int n0 = static_cast<int16_t>(actRd(rdram, v + 0xE5Cu) & 0xFFFFu);
+        g_hitRegOrig(rdram, ctx, runtime);
+        if (!g_movF || !e || g_movLines >= 60000u)
+            return;
+        ++g_movLines;
+        std::fprintf(g_movF, "vs %llu REG v 0x%x e 0x%x | E54 0x%x -> 0x%x E5C %d -> %d | t224 %d\n", static_cast<unsigned long long>(g_movTick), v, e, e0,
+                     actRd(rdram, v + 0xE54u) & 0x01FFFFFFu, n0, static_cast<int16_t>(actRd(rdram, v + 0xE5Cu) & 0xFFFFu),
+                     static_cast<int32_t>(actRd(rdram, v + 0x230u)));
+    }
+
     void movVsync(PS2Runtime &, uint8_t *, uint64_t tick)
     {
         g_movTick = tick;
@@ -823,6 +967,22 @@ namespace
         {
             runtime.replaceFunction(0x00221B30u, &movFrameHook);
             runtime.replaceFunction(0x00222140u, &movCmdHook);
+            g_hitVitOrig = runtime.lookupFunction(0x0022BBE0u);
+            g_hitAtkOrig = runtime.lookupFunction(0x0022BF50u);
+            if (g_hitVitOrig)
+                runtime.replaceFunction(0x0022BBE0u, &hitVitHook);
+            if (g_hitAtkOrig)
+                runtime.replaceFunction(0x0022BF50u, &hitAtkHook);
+            g_hbOrig = runtime.lookupFunction(0x00227240u);
+            g_hbOffOrig = runtime.lookupFunction(0x002277D0u);
+            g_hitRegOrig = runtime.lookupFunction(0x0022A0A0u);
+            if (g_hbOrig && g_hbOffOrig)
+            {
+                runtime.replaceFunction(0x00227240u, &hbHook);
+                runtime.replaceFunction(0x002277D0u, &hbOffHook);
+            }
+            if (g_hitRegOrig)
+                runtime.replaceFunction(0x0022A0A0u, &hitRegHook);
             ps2_game_overrides::addVsyncHook(&movVsync);
             std::fprintf(stderr, "[UN5 mov] log do movimento dos golpes em un5_mov.log\n");
         }
