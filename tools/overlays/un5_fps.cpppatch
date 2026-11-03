@@ -21,6 +21,7 @@ extern int g_un5FpsAnimFull;                                             // src/
 extern int g_un5FpsWidgetNow;                                            // src/runner/un5_fps.cpp: widget 2D anda agora
 void un5FpsWidgetTick(uint32_t obj);                                     // src/runner/un5_fps.cpp
 float un5FpsWidgetScale();                                               // src/runner/un5_fps.cpp: 1/k
+int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n); // src/runner/un5_fps.cpp
 %end
 
 # Disp_SetVsyncsPerFrame (sb $a0, 1($v1)): o jogo pede n vsyncs por quadro (1 nos menus/filmes, 2 no jogo); o controle
@@ -233,3 +234,12 @@ float un5FpsWidgetScale();                                               // src/
 @after 0x249f48
     if (g_un5FpsShift)
         ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+
+# Empurrao dos golpes (0x221b30: "a animacao chegou no quadro N do comando?", chamado a cada quadro por 0x222140 com a
+# entrada da acao; com 1 o 0x222140 aplica o avanco/lateral +4/+8 em +0x994/+0x998). Se a animacao acaba antes de N, o
+# modo reserva ($s0 = 1) troca N pelo quadro inteiro atual quando tempo do motion + velocidade +0x94 passa do ultimo
+# quadro, e confere de novo em 0x218a30 (intervalo aberto). Em 60/120 essa previsao (velocidade inteira, motion meio
+# quadro na frente) so vale com o bloco no meio quadro (2.5): N = 2 = o quadro anterior, recusado, e no vsync seguinte a
+# acao ja acabou; o golpe nao andava. No modo reserva aceita anterior <= N < atual (un5FpsMoveLate).
+@cond 0x221bf8
+    GPR_U64(ctx, 2) == GPR_U64(ctx, 0) && !un5FpsMoveLate(rdram, GPR_U32(ctx, 16), GPR_U32(ctx, 17), (int32_t)GPR_U32(ctx, 18))

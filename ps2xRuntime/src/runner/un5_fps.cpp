@@ -109,6 +109,21 @@ uint64_t g_un5FpsVsyncTick = 0;               // vsync atual (onVsync)
 extern std::atomic<uint64_t> g_ps2GameFrames; // ps2_runtime.cpp: quadros do jogo (flip)
 int g_un5FpsAnimFull = 0; // 0x1bf9dc/0x1bfd88 sem o fator (funcao que roda numa de cada k chamadas)
 
+// Empurrao dos golpes (0x221b30, modo reserva $s0 = 1): aceita o quadro N quando anterior <= N < atual no bloco de
+// animacao (o bloco no meio quadro em 60/120). PS2_UN5_FPS_MOVE=0 desliga.
+int g_un5FpsMove = 1;
+int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n)
+{
+    if (!g_un5FpsMove || !g_un5FpsShift || !fallback || !rdram)
+        return 0;
+    block &= 0x01FFFFFFu;
+    float prev, cur;
+    std::memcpy(&prev, rdram + block + 0x10u, sizeof(prev));
+    std::memcpy(&cur, rdram + block + 0x14u, sizeof(cur));
+    const float fn = static_cast<float>(n);
+    return prev <= fn && fn < cur ? 1 : 0;
+}
+
 namespace
 {
     constexpr uint32_t kBtlModeAddr = 0x6C6D20u; // "BTL" no cabecalho do overlay da luta carregado
@@ -315,6 +330,8 @@ namespace
             g_un5FpsWidget = 0;
         if (const char *e = std::getenv("PS2_UN5_FPS_JKP"); e && e[0] == '0')
             g_un5FpsJkp = 0;
+        if (const char *e = std::getenv("PS2_UN5_FPS_MOVE"); e && e[0] == '0')
+            g_un5FpsMove = 0;
         if (g_un5FpsJkp)
         {
             g_jkpCharOrig = runtime.lookupFunction(0x0024FB00u);
@@ -744,8 +761,76 @@ namespace
         std::fflush(g_actF);
     }
 
+    // [diag] PS2_UN5_MOVELOG=1 (un5_mov.log): cada chamada de 0x221b30 (o comando de movimento do golpe chegou no quadro
+    // N da animacao?) com N definido: o bloco de animacao conferido, o resultado e a velocidade +0x994/+0x998.
+    std::FILE *g_movF = nullptr;
+    uint32_t g_movLines = 0;
+    uint64_t g_movTick = 0;
+    PS2Runtime::RecompiledFunction g_movOrig = nullptr, g_movCmdOrig = nullptr;
+
+    void movFrameHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x221b30(personagem, comando, modo)
+    {
+        const uint32_t c = getRegU32(ctx, 4) & 0x01FFFFFFu, cmd = getRegU32(ctx, 5) & 0x01FFFFFFu, mode = getRegU32(ctx, 6);
+        g_movOrig(rdram, ctx, runtime);
+        const uint32_t w0 = actRd(rdram, cmd);
+        const int n = static_cast<int16_t>(w0 >> 16);
+        if (!g_movF || n == 0x7FFF || g_movLines >= 60000u)
+            return;
+        ++g_movLines;
+        const uint32_t b = c + ((w0 & 2u) ? 0x1DCu : 0x1B8u);
+        // motion do personagem (+0xE70): quadros, tempo 8.8 (+0x98 << 8 | +0x96) e velocidade +0x94
+        const uint32_t mo = actRd(rdram, c + 0xE70u) & 0x01FFFFFFu;
+        const uint32_t mh = mo ? actRd(rdram, mo + 0x90u) & 0x01FFFFFFu : 0u;
+        if (mo)
+            std::fprintf(g_movF, "vs %llu motion nf %d t 0x%x vel %u\n", static_cast<unsigned long long>(g_movTick),
+                         mh ? static_cast<int32_t>(actRd(rdram, mh + 0xCu)) : -1,
+                         (actRd(rdram, mo + 0x98u) << 8) + (actRd(rdram, mo + 0x94u) >> 16), actRd(rdram, mo + 0x94u) & 0xFFFFu);
+        std::fprintf(g_movF, "vs %llu shift %d c 0x%x cmd 0x%x fl %04x N %d modo %u | bloco %s fl %x int %d/%d t %.2f/%.2f/%.2f ac %.2f | ret %u | v %.2f %.2f 1AC %.3f st %d/%x a %d\n",
+                     static_cast<unsigned long long>(g_movTick), g_un5FpsShift, c, cmd, w0 & 0xFFFFu, n, mode, (w0 & 2u) ? "1DC" : "1B8",
+                     (actRd(rdram, b) >> 16) & 0xFFFFu, static_cast<int32_t>(actRd(rdram, b + 8u)), static_cast<int32_t>(actRd(rdram, b + 0xCu)),
+                     actRf(rdram, b + 0x10u), actRf(rdram, b + 0x14u), actRf(rdram, b + 0x18u), actRf(rdram, b + 0x1Cu), getRegU32(ctx, 2) & 0xFFu,
+                     actRf(rdram, c + 0x994u), actRf(rdram, c + 0x998u), actRf(rdram, c + 0x1ACu),
+                     static_cast<int>(static_cast<int16_t>(actRd(rdram, c + 0x18Cu) >> 16)), (actRd(rdram, c + 0x190u) & 0xFFFFu),
+                     static_cast<int>(static_cast<int16_t>(actRd(rdram, c + 0x190u) >> 16)));
+    }
+    void movCmdHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x222140(personagem, comando, ...)
+    {
+        const uint32_t c = getRegU32(ctx, 4) & 0x01FFFFFFu;
+        const float v0 = actRf(rdram, c + 0x994u);
+        g_movCmdOrig(rdram, ctx, runtime);
+        const float v1 = actRf(rdram, c + 0x994u);
+        if (g_movF && v1 != v0 && g_movLines < 60000u)
+        {
+            ++g_movLines;
+            std::fprintf(g_movF, "vs %llu c 0x%x 0x222140: v %.2f -> %.2f\n", static_cast<unsigned long long>(g_movTick), c, v0, v1);
+        }
+    }
+    void movVsync(PS2Runtime &, uint8_t *, uint64_t tick)
+    {
+        g_movTick = tick;
+        if (g_movF && (tick % 60u) == 0u)
+            std::fflush(g_movF);
+    }
+
+    void applyUn5MoveLog(PS2Runtime &runtime)
+    {
+        if (!std::getenv("PS2_UN5_MOVELOG"))
+            return;
+        g_movF = std::fopen("un5_mov.log", "w");
+        g_movOrig = runtime.lookupFunction(0x00221B30u);
+        g_movCmdOrig = runtime.lookupFunction(0x00222140u);
+        if (g_movF && g_movOrig && g_movCmdOrig)
+        {
+            runtime.replaceFunction(0x00221B30u, &movFrameHook);
+            runtime.replaceFunction(0x00222140u, &movCmdHook);
+            ps2_game_overrides::addVsyncHook(&movVsync);
+            std::fprintf(stderr, "[UN5 mov] log do movimento dos golpes em un5_mov.log\n");
+        }
+    }
+
     void applyUn5ActorLog(PS2Runtime &runtime)
     {
+        applyUn5MoveLog(runtime);
         if (!std::getenv("PS2_UN5_ACTORLOG"))
             return;
         g_actF = std::fopen("un5_atores.log", "w");
