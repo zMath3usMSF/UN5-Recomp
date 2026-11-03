@@ -156,3 +156,30 @@ uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested);       // src/r
     ctx->f[0] = un5FpsRetainK(ctx->f[0]);
 @after ADV:0x76d5d8
     ctx->f[20] = un5FpsLerpK(ctx->f[20]);
+
+# Suportes do RPG (os 2 personagens que seguem o jogador, troca com R1; classe com vtable 0x60e3c0, atualizada em
+# 0x7912c0): a mesma fisica do jogador com os campos em outro lugar: pos (+0x2D0) += vel (+0x300) por quadro e
+# gravidade vel.z (+0x308) -= 3.0 por quadro. Corriam 30 por vsync em 60 fps (o dobro do jogador) e "teleportavam".
+@before ADV:0x79152c
+    ctx->vu0_vf[5] = _mm_mul_ps(ctx->vu0_vf[5], _mm_set1_ps(un5FpsAdvScale()));
+@after ADV:0x79403c
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x7940e0
+    ctx->f[0] *= un5FpsAdvScale();
+
+# Projeteis do RPG (shuriken, kunai, flecha; fabrica 0x77cc40, atualizacao 0x77b470 -> trajetoria 0x77ba70): andam
+# pos (+0x10) += vel (+0x110) * dt e vida (+0xFC) -= dt, com o dt global *(gp-0x4B08) (1.0; 0.1-0.7 nas camaras
+# lentas do jogo). So as tres trajetorias (reta 0x77bb30, teleguiada 0x77bba0, 0x77bd10) leem esse global: as 6
+# leituras levam o dt/k.
+@after ADV:0x77bb34
+    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
+@after ADV:0x77bb68
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x77bca0
+    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
+@after ADV:0x77bcd4
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x77be30
+    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
+@after ADV:0x77be64
+    ctx->f[0] *= un5FpsAdvScale();

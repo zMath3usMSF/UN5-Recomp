@@ -641,3 +641,105 @@ namespace
 }
 
 PS2_REGISTER_GAME_OVERRIDE("UN5 actor log", "SLES_556.05", 0x00100008u, 0u, applyUn5ActorLog);
+
+// ---------------------------------------------------------------- [diag] objetos do modo aventura (RPG)
+// PS2_UN5_ADVLOG=1: com o overlay ADV carregado, a cada vsync (ate 40 mil linhas, em un5_adv.log na pasta de trabalho)
+// os personagens da lista do gerenciador (0x77a270: *(mgr+0xC), proximo em +0x828; atualizados por 0x76c200: pos +0x10,
+// vel +0x240, deslocamento +0x250, +0x26C/+0x270/+0x274) e os objetos da outra lista (*(mgr+0x1C), proximo em +0x4E0;
+// vtable em +0, palavras de +0x10 e +0x30) - para achar o que ainda anda rapido em 60 fps (suportes, shurikens).
+namespace ps2ovl_ADV
+{
+    void FUN_0077a270_0x77a270(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+}
+void ps2WatchArm(uint8_t *rdram, uint32_t guestAddr); // ee_watchpoint.cpp
+namespace
+{
+    uint32_t g_advMgr = 0;
+    uint64_t g_advTick = 0;
+    std::FILE *g_advF = nullptr;
+    uint32_t g_advLines = 0;
+
+    void advMgrHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        g_advMgr = getRegU32(ctx, 4) & 0x01FFFFFFu;
+        ps2ovl_ADV::FUN_0077a270_0x77a270(rdram, ctx, runtime);
+    }
+
+    void advVsync(PS2Runtime &, uint8_t *rdram, uint64_t tick)
+    {
+        g_advTick = tick;
+        if (!g_advF || !g_advMgr || g_advLines >= 40000u)
+            return;
+        if (actRd(rdram, 0x6C6D00u) != 0x336F574Du || actRd(rdram, 0x6C6D04u) != 2u) // 'MWo3', overlay 2 = ADV
+            return;
+        ++g_advLines;
+        std::fprintf(g_advF, "vs %llu shift %d", static_cast<unsigned long long>(tick), g_un5FpsShift);
+        uint32_t c = actRd(rdram, g_advMgr + 0xCu) & 0x01FFFFFFu;
+        for (int n = 0; c && n < 8; ++n, c = actRd(rdram, c + 0x828u) & 0x01FFFFFFu)
+            std::fprintf(g_advF, " | C 0x%x p %.1f %.1f %.1f v %.2f %.2f %.2f d %.2f %.2f %.2f 26C %.3f 270 %.3f 274 %.3f", c, actRf(rdram, c + 0x10u),
+                         actRf(rdram, c + 0x14u), actRf(rdram, c + 0x18u), actRf(rdram, c + 0x240u), actRf(rdram, c + 0x244u),
+                         actRf(rdram, c + 0x248u), actRf(rdram, c + 0x250u), actRf(rdram, c + 0x254u), actRf(rdram, c + 0x258u),
+                         actRf(rdram, c + 0x26Cu), actRf(rdram, c + 0x270u), actRf(rdram, c + 0x274u));
+        uint32_t o = actRd(rdram, g_advMgr + 0x1Cu) & 0x01FFFFFFu;
+        // PS2_UN5_ADVWATCH=1: watchpoint na posicao X do primeiro suporte (vtable 0x60e3c0) que aparecer
+        static const bool s_watch = [] { const char *e = std::getenv("PS2_UN5_ADVWATCH"); return e && e[0] == '1'; }();
+        static bool s_armed = false;
+        for (uint32_t w = o; s_watch && !s_armed && w; w = actRd(rdram, w + 0x4E0u) & 0x01FFFFFFu)
+            if (actRd(rdram, w) == 0x0060E3C0u)
+            {
+                s_armed = true;
+                ps2WatchArm(rdram, w + 0x10u);
+            }
+        for (int n = 0; o && n < 12; ++n, o = actRd(rdram, o + 0x4E0u) & 0x01FFFFFFu)
+            std::fprintf(g_advF, " | O 0x%x vt 0x%x 10: %.1f %.1f %.1f 30: %.2f %.2f %.2f", o, actRd(rdram, o), actRf(rdram, o + 0x10u),
+                         actRf(rdram, o + 0x14u), actRf(rdram, o + 0x18u), actRf(rdram, o + 0x30u), actRf(rdram, o + 0x34u),
+                         actRf(rdram, o + 0x38u));
+        std::fprintf(g_advF, "\n");
+        if ((g_advLines & 63u) == 0u)
+            std::fflush(g_advF);
+    }
+
+    // alocacoes (_Malloc 0x1176c0) com o ADV carregado: as 5 primeiras de cada (quem chamou, tamanho), com o vsync
+    PS2Runtime::RecompiledFunction g_advMallocOrig = nullptr;
+    struct AllocKey
+    {
+        uint32_t ra, size, count;
+    };
+    AllocKey g_advAllocs[512] = {};
+    uint32_t g_advAllocN = 0;
+
+    void advMallocHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t size = getRegU32(ctx, 4), ra = getRegU32(ctx, 31);
+        g_advMallocOrig(rdram, ctx, runtime);
+        if (!g_advF || actRd(rdram, 0x6C6D00u) != 0x336F574Du || actRd(rdram, 0x6C6D04u) != 2u)
+            return;
+        AllocKey *k = nullptr;
+        for (uint32_t i = 0; i < g_advAllocN; ++i)
+            if (g_advAllocs[i].ra == ra && g_advAllocs[i].size == size)
+                k = &g_advAllocs[i];
+        if (!k && g_advAllocN < 512u)
+            k = &g_advAllocs[g_advAllocN++], *k = AllocKey{ra, size, 0u};
+        if (k && ++k->count <= 5u)
+            std::fprintf(g_advF, "A vs %llu malloc(0x%x) ra=0x%x -> 0x%x (vez %u)\n", static_cast<unsigned long long>(g_advTick), size, ra,
+                         getRegU32(ctx, 2), k->count);
+    }
+
+    void applyUn5AdvLog(PS2Runtime &runtime)
+    {
+        if (!std::getenv("PS2_UN5_ADVLOG"))
+            return;
+        g_advF = std::fopen("un5_adv.log", "w");
+        if (!g_advF)
+            return;
+        if (!ps2_game_overrides::replaceOverlayFunction("ADV", 0x0077A270u, &advMgrHook))
+            std::fprintf(stderr, "[UN5 adv] sem 0x77a270 no overlay ADV\n");
+        g_advMallocOrig = runtime.lookupFunction(0x001176C0u);
+        if (g_advMallocOrig)
+            runtime.replaceFunction(0x001176C0u, &advMallocHook);
+        ps2_game_overrides::addVsyncHook(&advVsync);
+        std::fprintf(stderr, "[UN5 adv] log dos objetos do modo aventura em un5_adv.log\n");
+    }
+}
+
+PS2_REGISTER_GAME_OVERRIDE("UN5 adv log", "SLES_556.05", 0x00100008u, 0u, applyUn5AdvLog);
