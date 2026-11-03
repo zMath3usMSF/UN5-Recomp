@@ -11,6 +11,8 @@
 #include <cmath>
 #include <vector>
 
+extern std::atomic<bool> g_ps2Paused; // ps2_runtime.cpp: jogo pausado (P na janela)
+
 namespace
 {
     std::vector<uint8_t> buildWavFromPcm(const int16_t *pcm, size_t sampleCount, uint32_t sampleRate)
@@ -121,6 +123,11 @@ namespace
 
     void coreInputCallback(CoreInputStream &in, void *buffer, unsigned int frames)
     {
+        if (g_ps2Paused.load(std::memory_order_relaxed)) // pausa (ps2_runtime.cpp): mudo, a fila fica para depois
+        {
+            std::memset(buffer, 0, static_cast<size_t>(frames) * 2u * sizeof(int16_t));
+            return;
+        }
         // The guest produces at its own pace (48 kHz of IOP time), in bursts when a heavy
         // frame holds the EE: keep ~150 ms in hand (60 ms ran dry in the UN5 3D intro and
         // played gaps). Start, and restart after running dry, only once that much is queued.

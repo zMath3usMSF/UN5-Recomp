@@ -14,6 +14,7 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
+#include <thread>
 
 // [diag] tempo (ns) em que o EE ficou parado esperando o relogio do host ou um evento (nada para rodar). Lido pelo
 // PS2_PACELOG ([ritmo tela]).
@@ -2145,6 +2146,25 @@ void EeScheduler::processPendingEvents()
     applyPendingPreemption();
 }
 
+// Pausa (P na janela, ps2_runtime.cpp): o EE fica aqui antes do vsync ate despausar; F7 deixa passar um vsync. O vsync
+// seguinte sai do relogio de agora (o atraso da pausa nao vira vsyncs em sequencia).
+extern std::atomic<bool> g_ps2Paused;
+extern std::atomic<uint32_t> g_ps2PauseSteps;
+namespace
+{
+    void eeWaitWhilePaused(const std::atomic<bool> &stop)
+    {
+        while (g_ps2Paused.load(std::memory_order_acquire) && !stop.load(std::memory_order_acquire))
+        {
+            uint32_t steps = g_ps2PauseSteps.load(std::memory_order_acquire);
+            if (steps && g_ps2PauseSteps.compare_exchange_strong(steps, steps - 1u, std::memory_order_acq_rel))
+                return;
+            EeIdleTimer idle;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    }
+}
+
 void EeScheduler::processDueDeadlines()
 {
     for (;;)
@@ -2222,6 +2242,7 @@ void EeScheduler::processDueDeadlines()
         {
             if (scheduled.event.type == EeEventType::VBlankStart)
             {
+                eeWaitWhilePaused(m_stopRequested);
                 // Se o vsync atrasou muito (EE lento), nao tenta recuperar o atraso
                 // disparando vsyncs seguidos: o jogo rodaria acelerado depois.
                 auto hostBase = scheduled.hostDeadline;

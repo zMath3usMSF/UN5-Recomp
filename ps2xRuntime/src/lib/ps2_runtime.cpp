@@ -780,6 +780,41 @@ void ps2NoteGameFrame()
 extern std::atomic<uint64_t> g_gsNewFramesTotal; // gs_cpu_backend.cpp
 extern std::atomic<uint32_t> g_ps2VBlankPeriodUs; // EeScheduler.cpp
 
+// [pausa] P ou Pause/Break na janela congela o jogo: a thread do EE (todas as threads do jogo e o IOP) espera antes
+// do proximo vsync (EeScheduler::processDueDeadlines) e o audio sai mudo sem gastar o que ja estava na fila
+// (ps2_audio.cpp). A janela segue mostrando o ultimo quadro, e o F1/F3 continuam. Pausado, F7 avanca um vsync.
+std::atomic<bool> g_ps2Paused{false};
+std::atomic<uint32_t> g_ps2PauseSteps{0};
+
+static void PollPauseKeys()
+{
+    if (IsKeyPressed(KEY_P) || IsKeyPressed(KEY_PAUSE))
+    {
+        const bool paused = !g_ps2Paused.load(std::memory_order_relaxed);
+        g_ps2PauseSteps.store(0u, std::memory_order_relaxed);
+        g_ps2Paused.store(paused, std::memory_order_release);
+        std::fprintf(stderr, "[pausa] %s\n", paused ? "jogo pausado (P de novo continua, F7 avanca um vsync)" : "jogo continuando");
+    }
+    if (IsKeyPressed(KEY_F7) && g_ps2Paused.load(std::memory_order_relaxed))
+        g_ps2PauseSteps.fetch_add(1u, std::memory_order_release);
+}
+
+static void DrawPauseOverlay()
+{
+    if (!g_ps2Paused.load(std::memory_order_relaxed))
+        return;
+    const char *title = "PAUSADO";
+    const char *hint = "P continua  |  F7 avanca um vsync";
+    const int big = std::max(24, GetScreenHeight() / 14);
+    const int small = std::max(12, big / 3);
+    const int tw = MeasureText(title, big), hw = MeasureText(hint, small);
+    const int w = std::max(tw, hw) + 40, h = big + small + 32;
+    const int x = (GetScreenWidth() - w) / 2, y = (GetScreenHeight() - h) / 2;
+    DrawRectangle(x, y, w, h, Color{0, 0, 0, 170});
+    DrawText(title, x + (w - tw) / 2, y + 12, big, Color{255, 255, 255, 255});
+    DrawText(hint, x + (w - hw) / 2, y + 20 + big, small, Color{210, 210, 210, 255});
+}
+
 static void DrawPerfOverlay(PS2Runtime *rt)
 {
     static bool s_on = []
@@ -3158,6 +3193,7 @@ void PS2Runtime::run()
             }
         }
         PollEeDumpKey(this);
+        PollPauseKeys();
 
         BeginDrawing();
         ClearBackground(BLACK);
@@ -3196,6 +3232,7 @@ void PS2Runtime::run()
         if (presentationTexture.id)
             DrawTexturePro(presentationTexture, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
         DrawPerfOverlay(this);
+        DrawPauseOverlay();
         if (m_debugUiInitialized && m_debugUiDrawCallback)
         {
             m_debugUiDrawCallback(*this, m_debugUiUserData);
