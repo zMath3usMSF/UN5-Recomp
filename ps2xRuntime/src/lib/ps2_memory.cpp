@@ -29,6 +29,8 @@ extern "C" __declspec(dllimport) long __stdcall SetThreadDescription(void *threa
 // - O EE espera a thread (fence) antes de tocar no que ela usa: registradores do GIF/VIF1 e FIFOs, memoria da VU1,
 //   registradores privilegiados da GS, chamadas ao frontend da GS e kicks de GIF/VIF0.
 // Desligado com o trace da GS (nao e thread-safe).
+void ps2GifAsyncKick(); // abaixo
+
 namespace vif1async
 {
     struct State
@@ -74,6 +76,7 @@ namespace vif1async
             s.mem->processVIF1Data(job.data(), static_cast<uint32_t>(job.size()));
             if (s.mem->m_gifArbiter)
                 s.mem->m_gifArbiter->drain();
+            ps2GifAsyncKick(); // o que a cadeia mandou para a fila do GIF
             g_workNs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                                          std::chrono::steady_clock::now() - t0).count()),
                                std::memory_order_relaxed);
@@ -92,6 +95,174 @@ namespace vif1async
                 g_notify();
         }
     }
+}
+
+// [GIF async] Os pacotes GIF (PATH1 do XGKICK, PATH2 do DIRECT, PATH3 do DMA) sao processados pelo frontend da GS numa
+// thread propria, na ordem em que chegam: antes o processamento (GIF -> primitivas -> fila do backend) rodava na thread
+// do VIF1 junto com o UNPACK e o VU1 (~240 ms/s nas cenas pesadas do UN5). Quem envia copia o pacote para a fila; o
+// fence do EE (ps2Vif1AsyncFence) tambem espera a fila esvaziar, entao todo ponto que hoje sincroniza ve o mesmo
+// estado. A thread e acordada por volume ou no fim de cada cadeia do VIF1 (nao a cada pacote). PS2_GIF_ASYNC=0 desliga;
+// desligado com o trace da GS.
+extern int g_un5CurGifPath; // gs_frontend.cpp
+namespace gifasync
+{
+    struct Packet
+    {
+        uint32_t off;
+        uint32_t size;
+        int path;
+    };
+    struct State
+    {
+        std::mutex m;
+        std::condition_variable work, idle, space;
+        std::vector<uint8_t> bytes, bytesW; // fila de quem envia / lote da thread
+        std::vector<Packet> pkts, pktsW;
+        size_t pendingBytes = 0;            // na fila + no lote
+        size_t sinceKick = 0;               // bytes desde o ultimo despertar
+        bool busy = false;
+        bool waiting = false;               // a thread esta esperando trabalho
+        bool started = false;
+        GS *gs = nullptr;
+    };
+    State &state()
+    {
+        static State *s = new State(); // nunca destruido: a thread e destacada
+        return *s;
+    }
+    constexpr size_t kMaxPendingBytes = 16u << 20; // quem envia espera acima disto
+    constexpr size_t kKickBytes = 256u << 10;      // acorda a thread a cada tanto de dados
+    thread_local bool t_onWorker = false;
+    std::atomic<bool> g_any{false};                // algo na fila ou rodando
+    std::atomic<uint64_t> g_workNs{0}, g_drainNs{0}, g_drains{0}, g_pkts{0};
+
+    void workerLoop(State &s)
+    {
+        t_onWorker = true;
+#if defined(_WIN32)
+        SetThreadDescription(GetCurrentThread(), L"GifThread");
+#endif
+        for (;;)
+        {
+            {
+                std::unique_lock<std::mutex> lock(s.m);
+                s.waiting = true;
+                s.work.wait(lock, [&] { return !s.pkts.empty(); });
+                s.waiting = false;
+                std::swap(s.bytes, s.bytesW);
+                std::swap(s.pkts, s.pktsW);
+                s.sinceKick = 0;
+                s.busy = true;
+            }
+            const auto t0 = std::chrono::steady_clock::now();
+            for (const Packet &p : s.pktsW)
+            {
+                g_un5CurGifPath = p.path;
+                s.gs->processGIFPacket(s.bytesW.data() + p.off, p.size);
+            }
+            g_un5CurGifPath = -1;
+            g_pkts.fetch_add(s.pktsW.size(), std::memory_order_relaxed);
+            g_workNs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                         std::chrono::steady_clock::now() - t0).count()),
+                               std::memory_order_relaxed);
+            {
+                std::lock_guard<std::mutex> lock(s.m);
+                s.pendingBytes -= s.bytesW.size();
+                s.bytesW.clear();
+                s.pktsW.clear();
+                s.busy = false;
+                if (s.pkts.empty())
+                {
+                    g_any.store(false, std::memory_order_release);
+                    s.idle.notify_all();
+                }
+                s.space.notify_all();
+            }
+        }
+    }
+
+    // com s.m
+    void kickLocked(State &s)
+    {
+        if (s.waiting && !s.pkts.empty())
+            s.work.notify_one();
+        s.sinceKick = 0;
+    }
+}
+
+bool ps2GifAsyncEnabled()
+{
+    static const bool s_on = []
+    {
+        const char *e = std::getenv("PS2_GIF_ASYNC");
+        const bool on = !(e && e[0] == '0') && !GsTrace::on();
+        std::fprintf(stderr, "[GIF async] %s\n", on ? "ligado: pacotes GIF processados numa thread propria"
+                                                   : "desligado (PS2_GIF_ASYNC=0 ou trace da GS)");
+        return on;
+    }();
+    return s_on;
+}
+
+bool ps2GifAsyncOnWorker()
+{
+    return gifasync::t_onWorker;
+}
+
+void ps2GifAsyncSubmit(GS &gs, const uint8_t *data, uint32_t sizeBytes, int path)
+{
+    using namespace gifasync;
+    State &s = state();
+    std::unique_lock<std::mutex> lock(s.m);
+    if (!s.started)
+    {
+        s.started = true;
+        s.gs = &gs;
+        s.bytes.reserve(4u << 20);
+        s.bytesW.reserve(4u << 20);
+        std::thread(workerLoop, std::ref(s)).detach();
+    }
+    if (s.pendingBytes >= kMaxPendingBytes)
+    {
+        kickLocked(s);
+        s.space.wait(lock, [&] { return s.pendingBytes < kMaxPendingBytes; });
+    }
+    s.pkts.push_back(Packet{static_cast<uint32_t>(s.bytes.size()), sizeBytes, path});
+    s.bytes.insert(s.bytes.end(), data, data + sizeBytes);
+    s.pendingBytes += sizeBytes;
+    s.sinceKick += sizeBytes;
+    g_any.store(true, std::memory_order_release);
+    if (s.sinceKick >= kKickBytes)
+        kickLocked(s);
+}
+
+// Acorda a thread com o que estiver na fila (fim de uma cadeia do VIF1, antes de esperar).
+void ps2GifAsyncKick()
+{
+    using namespace gifasync;
+    if (!g_any.load(std::memory_order_acquire))
+        return;
+    State &s = state();
+    std::lock_guard<std::mutex> lock(s.m);
+    kickLocked(s);
+}
+
+// Espera a fila esvaziar (nao faz nada na propria thread).
+void ps2GifAsyncDrain()
+{
+    using namespace gifasync;
+    if (t_onWorker || !g_any.load(std::memory_order_acquire))
+        return;
+    State &s = state();
+    const auto t0 = std::chrono::steady_clock::now();
+    {
+        std::unique_lock<std::mutex> lock(s.m);
+        kickLocked(s);
+        s.idle.wait(lock, [&] { return s.pkts.empty() && !s.busy; });
+    }
+    g_drainNs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                  std::chrono::steady_clock::now() - t0).count()),
+                        std::memory_order_relaxed);
+    g_drains.fetch_add(1u, std::memory_order_relaxed);
 }
 
 bool ps2Vif1AsyncEnabled()
@@ -118,11 +289,11 @@ void ps2Vif1AsyncSetNotify(void (*fn)())
     vif1async::g_notify = fn;
 }
 
-// O EE espera a thread do VIF1 esvaziar. Nao faz nada na propria thread nem com ela parada.
-void ps2Vif1AsyncFence()
+// So a thread do VIF1: o EE espera ela esvaziar (o que ela mandou para a fila do GIF ja esta na fila, na ordem).
+void ps2Vif1AsyncFenceVifOnly()
 {
     using namespace vif1async;
-    if (t_onWorker || g_inFlight.load(std::memory_order_acquire) == 0u)
+    if (t_onWorker || gifasync::t_onWorker || g_inFlight.load(std::memory_order_acquire) == 0u)
         return;
     State &s = state();
     const auto t0 = std::chrono::steady_clock::now();
@@ -134,6 +305,30 @@ void ps2Vif1AsyncFence()
                                                   std::chrono::steady_clock::now() - t0).count()),
                         std::memory_order_relaxed);
     g_fenceCount.fetch_add(1u, std::memory_order_relaxed);
+}
+
+// O EE espera a thread do VIF1 esvaziar e depois a fila do GIF. Nao faz nada nas proprias threads nem com elas paradas.
+void ps2Vif1AsyncFence()
+{
+    using namespace vif1async;
+    if (t_onWorker || gifasync::t_onWorker)
+        return;
+    if (g_inFlight.load(std::memory_order_acquire) == 0u)
+    {
+        ps2GifAsyncDrain();
+        return;
+    }
+    State &s = state();
+    const auto t0 = std::chrono::steady_clock::now();
+    {
+        std::unique_lock<std::mutex> lock(s.m);
+        s.idle.wait(lock, [&] { return s.inFlight == 0u; });
+    }
+    g_fenceNs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                  std::chrono::steady_clock::now() - t0).count()),
+                        std::memory_order_relaxed);
+    g_fenceCount.fetch_add(1u, std::memory_order_relaxed);
+    ps2GifAsyncDrain();
 }
 
 // Na thread do EE: aplica as conclusoes das cadeias que a thread terminou (CHCR.STR=0, bit 1 do D_STAT, causa do
@@ -159,9 +354,12 @@ uint32_t ps2Vif1AsyncApply(PS2Memory &mem)
     const double secs = std::chrono::duration<double>(now - s_last).count();
     if (secs >= 5.0)
     {
-        std::fprintf(stderr, "[VIF1 async] %.1f cadeias/s, thread %.0f ms/s, EE esperando %.0f ms/s (%llu esperas)\n",
+        std::fprintf(stderr, "[VIF1 async] %.1f cadeias/s, thread %.0f ms/s, EE esperando %.0f ms/s (%llu esperas) | GIF async: thread %.0f ms/s, "
+                             "%.0f mil pacotes/s, espera da fila %.0f ms/s (%llu)\n",
                      s_chains / secs, g_workNs.exchange(0u) / 1e6 / secs, g_fenceNs.exchange(0u) / 1e6 / secs,
-                     static_cast<unsigned long long>(g_fenceCount.exchange(0u)));
+                     static_cast<unsigned long long>(g_fenceCount.exchange(0u)), gifasync::g_workNs.exchange(0u) / 1e6 / secs,
+                     gifasync::g_pkts.exchange(0u) / 1e3 / secs, gifasync::g_drainNs.exchange(0u) / 1e6 / secs,
+                     static_cast<unsigned long long>(gifasync::g_drains.exchange(0u)));
         s_chains = 0;
         s_last = now;
     }
@@ -2272,7 +2470,7 @@ void PS2Memory::submitGifPacket(GifPathId pathId, const uint8_t *data, uint32_t 
     if (!data || sizeBytes < 16)
         return;
     if (!vif1async::t_onWorker)
-        ps2Vif1AsyncFence(); // o arbitro e o GS sao da thread do VIF1 enquanto ela roda
+        ps2Vif1AsyncFenceVifOnly(); // o arbitro e da thread do VIF1 enquanto ela roda (a fila do GIF guarda a ordem)
 
     // [UN5 diag] De onde vem cada pacote GIF (PATH1=VU1 XGKICK, PATH2=VIF1 DIRECT, PATH3=DMA GIF).
     {
@@ -2343,6 +2541,11 @@ void PS2Memory::submitGifPacket(GifPathId pathId, const uint8_t *data, uint32_t 
 
     if (m_gifArbiter && drainImmediately && g_ps2DirectGifGs && m_gifArbiter->empty() && !GsTrace::on())
     {
+        if (ps2GifAsyncEnabled())
+        {
+            ps2GifAsyncSubmit(*g_ps2DirectGifGs, data, sizeBytes, static_cast<int>(pathId));
+            return;
+        }
         g_un5CurGifPath = static_cast<int>(pathId);
         g_ps2DirectGifGs->processGIFPacket(data, sizeBytes);
         g_un5CurGifPath = -1;
@@ -2394,6 +2597,7 @@ void PS2Memory::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
 
 bool PS2Memory::tryProcessNativeGifImageUploadChain(GS &gs, uint32_t tadr, uint32_t chcr)
 {
+    ps2GifAsyncDrain(); // escreve direto na GS: depois do que ja esta na fila do GIF
     static constexpr uint32_t GIF_CHANNEL = 0x1000A000u;
     static constexpr uint32_t D_STAT = 0x1000E010u;
     static constexpr uint32_t D_CTRL = 0x1000E000u;

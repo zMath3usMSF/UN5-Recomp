@@ -2929,6 +2929,74 @@ void GSCpuBackend::BeginTransfer(const GSTransferCommand &command)
         PerformLocalToHostTransfer();
 }
 
+// [diag] PS2_UPLOAD_STATS=1: bytes de upload por formato e, no T4, quantos texels ja eram iguais na VRAM (a cada 5 s)
+namespace
+{
+    bool uploadStatsOn()
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_UPLOAD_STATS"); return e && e[0] == '1'; }();
+        return s_on;
+    }
+    uint64_t g_upBytes[64] = {};
+    uint64_t g_upT4Px = 0, g_upT4Same = 0, g_upCalls = 0;
+    void uploadStatsTick()
+    {
+        static auto s_last = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        const double secs = std::chrono::duration<double>(now - s_last).count();
+        if (secs < 5.0)
+            return;
+        s_last = now;
+        std::fprintf(stderr, "[upload] por s: chamadas %.0f | CT32 %.0f KB CT16 %.0f KB T8 %.0f KB T4 %.0f KB T8H %.0f KB T4HL %.0f KB T4HH %.0f KB | "
+                             "T4 iguais %.1f%%\n",
+                     g_upCalls / secs, g_upBytes[GS_PSM_CT32] / 1024.0 / secs, g_upBytes[GS_PSM_CT16] / 1024.0 / secs,
+                     g_upBytes[GS_PSM_T8] / 1024.0 / secs, g_upBytes[GS_PSM_T4] / 1024.0 / secs, g_upBytes[GS_PSM_T8H] / 1024.0 / secs,
+                     g_upBytes[GS_PSM_T4HL] / 1024.0 / secs, g_upBytes[GS_PSM_T4HH] / 1024.0 / secs,
+                     g_upT4Px ? 100.0 * static_cast<double>(g_upT4Same) / static_cast<double>(g_upT4Px) : 0.0);
+        std::memset(g_upBytes, 0, sizeof(g_upBytes));
+        g_upT4Px = g_upT4Same = g_upCalls = 0;
+    }
+}
+
+// T4 por bloco: num bloco de 32x16 texels os 512 nibbles ocupam 256 bytes seguidos da VRAM e os dois nibbles de cada
+// byte vem de linhas diferentes da textura (y e y+2...). Gravar texel a texel era ler-modificar-escrever meio byte (~1/3
+// da thread da GS no UN5, ~120 mi de texels/s). Aqui cada byte do bloco junta os seus dois texels da origem (tabela
+// inversa da columnTable4) e e escrito uma vez. PS2_UPLOAD_T4BLOCK=0 desliga; PS2_UPLOAD_CHECK=1 confere cada texel.
+namespace
+{
+    struct T4BlockInv
+    {
+        uint8_t x[512];
+        uint8_t y[512];
+    };
+    const T4BlockInv &t4BlockInv()
+    {
+        static const T4BlockInv s_inv = []
+        {
+            T4BlockInv inv{};
+            for (uint32_t y = 0; y < 16u; ++y)
+                for (uint32_t x = 0; x < 32u; ++x)
+                {
+                    const uint32_t n = GSPSMT4::columnTable4[y][x];
+                    inv.x[n] = static_cast<uint8_t>(x);
+                    inv.y[n] = static_cast<uint8_t>(y);
+                }
+            return inv;
+        }();
+        return s_inv;
+    }
+    bool uploadT4BlockOn()
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_UPLOAD_T4BLOCK"); return !(e && e[0] == '0'); }();
+        return s_on;
+    }
+    bool uploadCheckOn()
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_UPLOAD_CHECK"); return e && e[0] == '1'; }();
+        return s_on;
+    }
+}
+
 void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
 {
     Un5GsTimer un5Timer(kUn5TUpload);
@@ -2936,6 +3004,13 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
     ++m_workSerial;
     if (!data || sizeBytes == 0u || !m_vram || m_transferState.direction != 0u)
         return;
+    const bool upStats = uploadStatsOn();
+    if (upStats)
+    {
+        g_upBytes[m_transfer.bitbltbuf.dpsm & 63u] += sizeBytes;
+        ++g_upCalls;
+        uploadStatsTick();
+    }
     if (m_transfer.trxreg.rrw == 0u || m_transfer.trxreg.rrh == 0u || m_transferState.totalPixels == 0u)
         return;
     m_texturePageCache.Invalidate();
@@ -3086,6 +3161,62 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
         case GS_PSM_T4HL:
         case GS_PSM_T4HH:
         {
+            // 16 linhas inteiras de blocos alinhados: bloco a bloco (ver t4BlockInv)
+            if (dpsm == GS_PSM_T4 && m_vramSize >= 0x400000u && uploadT4BlockOn() && m_transferState.x == dsax && (dsax & 31u) == 0u &&
+                (m_transferState.y & 15u) == 0u && (rrw & 31u) == 0u && sizeBytes - offset >= 8u * rrw &&
+                m_transferState.totalPixels - m_transferState.copiedPixels >= 16u * rrw)
+            {
+                const T4BlockInv &inv = t4BlockInv();
+                const uint32_t rowBytes = rrw / 2u;
+                // deslocamento na origem (a partir do canto do bloco) e deslocamento de bit de cada nibble do bloco, para
+                // esta largura de linha (so a thread da GS chega aqui; refeito quando a largura muda)
+                static uint32_t s_offRowBytes = ~0u;
+                static uint32_t s_off[512];
+                static uint8_t s_sh[512];
+                if (s_offRowBytes != rowBytes)
+                {
+                    for (uint32_t n = 0; n < 512u; ++n)
+                    {
+                        s_off[n] = inv.y[n] * rowBytes + (inv.x[n] >> 1u);
+                        s_sh[n] = static_cast<uint8_t>((inv.x[n] & 1u) * 4u);
+                    }
+                    s_offRowBytes = rowBytes;
+                }
+                const uint32_t ty = m_transferState.y;
+                const uint8_t *src = data + offset;
+                for (uint32_t bx = 0; bx < rrw; bx += 32u)
+                {
+                    const uint32_t blockByte = (GSPSMT4::addrPSMT4(dbp, dbw, dsax + bx, ty) >> 1u) & (0x400000u - 256u);
+                    uint8_t *dstBlock = m_vram + blockByte;
+                    const uint8_t *srcBlock = src + bx / 2u;
+                    for (uint32_t b = 0; b < 256u; ++b)
+                    {
+                        const uint32_t lo = (srcBlock[s_off[2u * b]] >> s_sh[2u * b]) & 0x0Fu;
+                        const uint32_t hi = (srcBlock[s_off[2u * b + 1u]] >> s_sh[2u * b + 1u]) & 0x0Fu;
+                        dstBlock[b] = static_cast<uint8_t>(lo | (hi << 4u));
+                    }
+                }
+                if (uploadCheckOn())
+                {
+                    static uint64_t s_checked = 0, s_bad = 0;
+                    for (uint32_t yy = 0; yy < 16u; ++yy)
+                        for (uint32_t xx = 0; xx < rrw; ++xx)
+                        {
+                            const uint32_t want = (src[yy * rowBytes + (xx >> 1u)] >> ((xx & 1u) * 4u)) & 0x0Fu;
+                            const uint32_t got = m_readVramFuncs[GS_PSM_T4](m_vram, dbp, dbw, dsax + xx, ty + yy) & 0x0Fu;
+                            ++s_checked;
+                            if (want != got && ++s_bad <= 10u)
+                                std::fprintf(stderr, "[upload T4 bloco] diferente em (%u,%u) dbp=%u dbw=%u: %u em vez de %u\n", dsax + xx, ty + yy,
+                                             dbp, dbw, got, want);
+                        }
+                    if ((s_checked & ((1ull << 26) - 1u)) < 16u * rrw)
+                        std::fprintf(stderr, "[upload T4 bloco] %llu texels conferidos, %llu diferentes\n", static_cast<unsigned long long>(s_checked),
+                                     static_cast<unsigned long long>(s_bad));
+                }
+                offset += 8u * rrw;
+                advancePixel(16u * rrw);
+                break;
+            }
             if (dpsm == GS_PSM_T4 && m_vramSize >= 0x400000u && (m_transferState.copiedPixels & 1u) == 0u)
             {
                 // Trecho par ate o fim da linha: dois pixels por byte, sem divisao/modulo por pixel.
@@ -3108,6 +3239,11 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
                         const uint32_t value = (data[offset + (i >> 1u)] >> ((i & 1u) * 4u)) & 0x0Fu;
                         uint8_t &dst = m_vram[(pixel >> 1u) & (0x400000u - 1u)];
                         const uint32_t shift = (pixel & 1u) * 4u;
+                        if (upStats)
+                        {
+                            ++g_upT4Px;
+                            g_upT4Same += ((dst >> shift) & 0x0Fu) == value ? 1u : 0u;
+                        }
                         dst = static_cast<uint8_t>((dst & ~(0x0Fu << shift)) | (value << shift));
                     }
                     offset += run / 2u;

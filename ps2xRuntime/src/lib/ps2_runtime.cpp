@@ -543,6 +543,8 @@ static void ShutdownParallelGs(PS2Runtime *rt)
 // [VIF1 async] ps2_memory.cpp
 bool ps2Vif1AsyncOnWorker();
 void ps2Vif1AsyncFence();
+bool ps2GifAsyncEnabled();                                                      // ps2_memory.cpp
+void ps2GifAsyncSubmit(GS &gs, const uint8_t *data, uint32_t sizeBytes, int path); // ps2_memory.cpp
 void ps2Vif1AsyncSetNotify(void (*fn)());
 static PS2Runtime *s_vif1NotifyRuntime = nullptr;
 
@@ -1019,8 +1021,14 @@ bool PS2Runtime::syncCoreSubsystems()
     }
 
     m_gs.init(gsVram, static_cast<uint32_t>(PS2_GS_VRAM_SIZE), &m_memory.gs());
+    // [GIF async] o arbitro so ordena; o processamento vai para a fila da thread do GIF (ps2_memory.cpp)
     m_gifArbiter.setProcessPacketFn([this](const uint8_t *data, uint32_t size)
-                                    { m_gs.processGIFPacket(data, size); });
+                                    {
+                                        extern int g_un5CurGifPath;
+                                        if (ps2GifAsyncEnabled())
+                                            ps2GifAsyncSubmit(m_gs, data, size, g_un5CurGifPath);
+                                        else
+                                            m_gs.processGIFPacket(data, size); });
     extern GS *g_ps2DirectGifGs; // ps2_memory.cpp: o mesmo processamento, sem a copia da fila do arbitro
     g_ps2DirectGifGs = &m_gs;
     // [VIF1 async] a thread do VIF1 avisa o escalonador do EE quando termina uma cadeia (evento Dmac)
