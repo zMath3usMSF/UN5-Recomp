@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstring>
 #include <utility>
+#include <atomic>
 
 uint32_t ps2ForcedVideoMode();            // EeScheduler.cpp: 2 = NTSC forcado
 void ps2SetVBlankOverrideUs(uint32_t us); // EeScheduler.cpp: periodo do vsync por cima do modo (0 = o do modo)
@@ -92,6 +93,21 @@ float un5FpsWidgetScale()
 {
     return g_un5FpsWidget && g_un5FpsShift ? 1.0f / static_cast<float>(1 << g_un5FpsShift) : 1.0f;
 }
+
+// JanKenPon (choque dos dashes, comeca em 0x24db70): a linha do tempo e toda por quadro, sem dt. No objeto do efeito
+// (*(gp-0x19C)+8 -> +0x30, update 0x20db10): fases de 8/16/6 quadros em 0x20e040, contadores +0x40 dos rastros em
+// 0x20c500/0x20c780 e +2 em 0x20e8b0. No personagem (0x24fb00, pela fase +0xB10): +0xB12 em 0x24f6d0, +0xB14 e a camara
+// lenta 1B0 -= 0.032 em 0x24f960, +0xB14 na fase 5, com acoes em valores exatos (B12 == 0, == 76). As animacoes de
+// dentro (0x1bf9a0) ja andavam 1/k pelo avanco central, entao o resultado chegava antes dos rastros acabarem. Em 60/120
+// as duas funcoes rodam num de cada k quadros do jogo, com as animacoes delas andando o quadro inteiro
+// (g_un5FpsAnimFull). Nos quadros pulados o personagem ainda le o botao da escolha (0x24e360). PS2_UN5_FPS_JKP=0 desliga.
+// O quadro que anda e o mesmo para os dois personagens e o objeto (paridade do contador de quadros do jogo): com um
+// contador por objeto o P2 podia andar um quadro depois do P1, e o P1 (que decide no B12 == 76, 0x24e490) via o P2 sem
+// escolha (B16 = 0) e ganhava sempre.
+int g_un5FpsJkp = 1;
+uint64_t g_un5FpsVsyncTick = 0;               // vsync atual (onVsync)
+extern std::atomic<uint64_t> g_ps2GameFrames; // ps2_runtime.cpp: quadros do jogo (flip)
+int g_un5FpsAnimFull = 0; // 0x1bf9dc/0x1bfd88 sem o fator (funcao que roda numa de cada k chamadas)
 
 namespace
 {
@@ -217,9 +233,10 @@ namespace
         ps2VideoSettings().activeFps.store(s.fps, std::memory_order_relaxed);
     }
 
-    void onVsync(PS2Runtime &, uint8_t *rdram, uint64_t)
+    void onVsync(PS2Runtime &, uint8_t *rdram, uint64_t tick)
     {
         g_rdram = rdram;
+        g_un5FpsVsyncTick = tick;
         const uint32_t st = battleStatus(rdram);
         if (st != g_battleStatus)
         {
@@ -238,6 +255,53 @@ namespace
         apply(current());
     }
 
+    // g_un5FpsAnimFull ligado durante a chamada (tambem se uma troca de thread do EE desenrolar a pilha)
+    struct AnimFullScope
+    {
+        AnimFullScope() { ++g_un5FpsAnimFull; }
+        ~AnimFullScope() { --g_un5FpsAnimFull; }
+    };
+    PS2Runtime::RecompiledFunction g_jkpCharOrig = nullptr, g_jkpObjOrig = nullptr, g_jkpPadFn = nullptr;
+
+    // anda neste quadro do jogo? (contador do flip, ps2NoteGameFrame; parado por mais de 8 vsyncs: anda sempre)
+    bool jkpStepNow()
+    {
+        static uint64_t s_frame = ~0ull, s_since = 0;
+        const uint64_t f = g_ps2GameFrames.load(std::memory_order_relaxed);
+        if (f != s_frame)
+        {
+            s_frame = f;
+            s_since = g_un5FpsVsyncTick;
+        }
+        else if (g_un5FpsVsyncTick - s_since > 8u)
+            return true;
+        return (f & ((1u << g_un5FpsShift) - 1u)) == 0u;
+    }
+
+    void jkpCharHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x24fb00(personagem)
+    {
+        if (!g_un5FpsShift || jkpStepNow())
+        {
+            AnimFullScope full;
+            g_jkpCharOrig(rdram, ctx, runtime);
+            return;
+        }
+        // quadro pulado: so o botao da escolha (0x24e360 confere a fase 2, a janela B12 >= 0 e se ja escolheu)
+        ctx->r[5] = _mm_set_epi64x(0, -1);
+        g_jkpPadFn(rdram, ctx, runtime); // volta com pc = ra
+    }
+
+    void jkpObjHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x20db10(objeto do JanKenPon)
+    {
+        if (!g_un5FpsShift || jkpStepNow())
+        {
+            AnimFullScope full;
+            g_jkpObjOrig(rdram, ctx, runtime);
+            return;
+        }
+        ctx->pc = getRegU32(ctx, 31);
+    }
+
     void applyUn5Fps(PS2Runtime &runtime)
     {
         if (ps2ForcedVideoMode() != 2u)
@@ -249,6 +313,20 @@ namespace
             g_un5FpsAdvDt = 0;
         if (const char *e = std::getenv("PS2_UN5_FPS_WIDGET"); e && e[0] == '0')
             g_un5FpsWidget = 0;
+        if (const char *e = std::getenv("PS2_UN5_FPS_JKP"); e && e[0] == '0')
+            g_un5FpsJkp = 0;
+        if (g_un5FpsJkp)
+        {
+            g_jkpCharOrig = runtime.lookupFunction(0x0024FB00u);
+            g_jkpObjOrig = runtime.lookupFunction(0x0020DB10u);
+            g_jkpPadFn = runtime.lookupFunction(0x0024E360u);
+            if (g_jkpCharOrig && g_jkpPadFn)
+                runtime.replaceFunction(0x0024FB00u, &jkpCharHook);
+            if (g_jkpObjOrig)
+                runtime.replaceFunction(0x0020DB10u, &jkpObjHook);
+            if (!g_jkpCharOrig || !g_jkpObjOrig || !g_jkpPadFn)
+                std::fprintf(stderr, "[UN5 fps] JanKenPon: funcoes nao achadas (0x24fb00/0x20db10/0x24e360)\n");
+        }
         ps2_game_overrides::addVsyncHook(&onVsync);
         std::fprintf(stderr, "[UN5 fps] ritmo de quadros pela janela do F1 (agora %d fps)\n", wantedFps());
     }

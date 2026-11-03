@@ -17,6 +17,7 @@ float un5FpsAdvScale();                                                  // src/
 float un5FpsLerpK(float f);                                              // 1 - (1 - f)^(1/k)
 float un5FpsRetainK(float r);                                            // r^(1/k)
 uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested);       // src/runner/un5_fps.cpp
+extern int g_un5FpsAnimFull;                                             // src/runner/un5_fps.cpp: sem o fator
 extern int g_un5FpsWidgetNow;                                            // src/runner/un5_fps.cpp: widget 2D anda agora
 void un5FpsWidgetTick(uint32_t obj);                                     // src/runner/un5_fps.cpp
 float un5FpsWidgetScale();                                               // src/runner/un5_fps.cpp: 1/k
@@ -28,12 +29,13 @@ float un5FpsWidgetScale();                                               // src/
     WRITE8(ADD32(GPR_U32(ctx, 3), 1), (uint8_t)un5FpsVsyncsPerFrame(GPR_U32(ctx, 3), GPR_U32(ctx, 4) & 0xFFu));
 
 # Avanco das animacoes (0x1bf9a0, move $s2, $a1): o delta por quadro (8.8, 0x100 = 1 quadro) dividido pelo fator.
+# (g_un5FpsAnimFull: dentro das funcoes que rodam numa de cada k chamadas, como o JanKenPon, o delta fica inteiro.)
 @replace 0x1bf9dc
-    SET_GPR_S32(ctx, 18, (int32_t)(GPR_U32(ctx, 5) >> g_un5FpsShift));
+    SET_GPR_S32(ctx, 18, (int32_t)(GPR_U32(ctx, 5) >> (g_un5FpsAnimFull ? 0 : g_un5FpsShift)));
 
 # 0x1bfd70 (move $s1, $a1): quantidade em quadros, multiplicada pelo fator.
 @replace 0x1bfd88
-    SET_GPR_S32(ctx, 17, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+    SET_GPR_S32(ctx, 17, (int32_t)(GPR_U32(ctx, 5) << (g_un5FpsAnimFull ? 0 : g_un5FpsShift)));
 
 # Chamadas do avanco que ja passam o delta inteiro (delay slot vazio do jal 0x1bf9a0): compensam a divisao.
 @before 0x255b40
