@@ -70,6 +70,7 @@ namespace
 
     uint32_t g_disp = 0;      // objeto Disp (endereco do EE) da ultima chamada de Disp_SetVsyncsPerFrame
     uint32_t g_requested = 1; // vsyncs por quadro que o jogo pediu
+    uint32_t g_written = 0;   // o que o controle deixou em Disp+1 (0 = nada ainda)
     bool g_uj = false;
     bool g_battle = false;
     uint32_t g_battleStatus = ~0u;
@@ -171,7 +172,10 @@ namespace
         }
         g_un5FpsShift = s.shift;
         if (g_disp && g_rdram && g_disp + 2u <= PS2_RAM_SIZE)
+        {
             g_rdram[g_disp + 1u] = static_cast<uint8_t>(s.vsyncs);
+            g_written = s.vsyncs;
+        }
         if (static_cast<int>(s.periodUs) != g_appliedUs)
         {
             ps2SetVBlankOverrideUs(s.periodUs);
@@ -464,12 +468,28 @@ namespace
 PS2_REGISTER_GAME_OVERRIDE("UN5 adx L/R", "SLES_556.05", 0x00100008u, 0u, applyUn5AdxLr);
 
 // Disp_SetVsyncsPerFrame (0x1076a0) com o patch: guarda o pedido e devolve o que vale agora.
+// O jogo as vezes guarda o Disp+1 e depois o restaura por aqui (eventos do modo aventura): o que ele leu era o valor do
+// controle (1 em 60 fps), e virava o pedido; o jogo ficava em 1 vsync por quadro com shift 0 (tudo 2x) e o F1 nao
+// mudava nada. Um pedido igual ao que o controle escreveu e diferente do ultimo pedido e essa restauracao: ignorado.
 uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested)
 {
     g_disp = disp & 0x01FFFFFFu;
-    g_requested = requested;
+    static uint32_t s_restores = 0;
+    if (g_written != 0u && requested == g_written && requested != g_requested)
+    {
+        if (++s_restores <= 5u)
+            std::fprintf(stderr, "[UN5 fps] o jogo pediu %u vsyncs/quadro, o valor que o controle escreveu (restauracao): fica %u\n", requested,
+                     g_requested);
+    }
+    else
+    {
+        if (requested != g_requested)
+            std::fprintf(stderr, "[UN5 fps] o jogo pediu %u vsyncs/quadro (antes %u)\n", requested, g_requested);
+        g_requested = requested;
+    }
     const State s = current();
     g_un5FpsShift = s.shift;
+    g_written = s.vsyncs;
     return s.vsyncs;
 }
 
