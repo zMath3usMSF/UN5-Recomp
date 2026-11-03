@@ -60,6 +60,39 @@ float un5FpsRetainK(float r)
     return std::pow(r, un5FpsAdvScale());
 }
 
+// Widget 2D da luta (vtable 0x5e8e70, update 0x335460: o botao do Extra Hit): tudo nele anda por quadro. Os passos em
+// float levam 1/k (un5FpsWidgetScale) e os inteiros (particulas, contagem) so andam numa de cada k chamadas do update
+// de cada objeto (g_un5FpsWidgetNow, posto por un5FpsWidgetTick no inicio do update). PS2_UN5_FPS_WIDGET=0 desliga.
+int g_un5FpsWidget = 1;
+int g_un5FpsWidgetNow = 1;
+uint32_t g_un5WidgetCalls = 0, g_un5WidgetLast = 0; // para o log de atores
+void un5FpsWidgetTick(uint32_t obj)
+{
+    ++g_un5WidgetCalls;
+    g_un5WidgetLast = obj;
+    if (!g_un5FpsWidget || !g_un5FpsShift)
+    {
+        g_un5FpsWidgetNow = 1;
+        return;
+    }
+    static uint32_t s_obj[32] = {}, s_count[32] = {};
+    static uint32_t s_next = 0;
+    uint32_t i = 0;
+    while (i < 32u && s_obj[i] != obj)
+        ++i;
+    if (i == 32u)
+    {
+        i = s_next++ & 31u;
+        s_obj[i] = obj;
+        s_count[i] = 0;
+    }
+    g_un5FpsWidgetNow = (s_count[i]++ & ((1u << g_un5FpsShift) - 1u)) == 0u ? 1 : 0;
+}
+float un5FpsWidgetScale()
+{
+    return g_un5FpsWidget && g_un5FpsShift ? 1.0f / static_cast<float>(1 << g_un5FpsShift) : 1.0f;
+}
+
 namespace
 {
     constexpr uint32_t kBtlModeAddr = 0x6C6D20u; // "BTL" no cabecalho do overlay da luta carregado
@@ -214,6 +247,8 @@ namespace
             g_un5FpsActorDt = 0;
         if (const char *e = std::getenv("PS2_UN5_FPS_ADV"); e && e[0] == '0')
             g_un5FpsAdvDt = 0;
+        if (const char *e = std::getenv("PS2_UN5_FPS_WIDGET"); e && e[0] == '0')
+            g_un5FpsWidget = 0;
         ps2_game_overrides::addVsyncHook(&onVsync);
         std::fprintf(stderr, "[UN5 fps] ritmo de quadros pela janela do F1 (agora %d fps)\n", wantedFps());
     }
@@ -575,11 +610,19 @@ namespace
                 other = true;
         const uint32_t supm = actRd(rdram, g_actGp + 0xC0u) & 0x01FFFFFFu;
         const bool hasSup = supm && (actRd(rdram, supm + 4u) || actRd(rdram, supm + 8u));
-        if (s_always && !other && !hasSup && !(actRd(rdram, mgr + 0x14u) & 0x01FFFFFFu) && tick % 120u)
+        const bool exh = (p0 && actRd(rdram, p0 + 0xB00u)) || (p1 && actRd(rdram, p1 + 0xB00u)); // extra hit em curso
+        if (s_always && !other && !hasSup && !exh && !g_un5WidgetCalls && !(actRd(rdram, mgr + 0x14u) & 0x01FFFFFFu) && tick % 120u)
             return;
         ++g_actLines;
         std::fprintf(g_actF, "[UN5 ator] vs %llu shift %d lados %.3f %.3f", static_cast<unsigned long long>(tick), g_un5FpsShift,
                      actRf(rdram, mgr + 0xC8u), actRf(rdram, mgr + 0xCCu));
+        if (g_un5WidgetCalls)
+        {
+            const uint32_t w = g_un5WidgetLast & 0x01FFFFFFu;
+            std::fprintf(g_actF, " | widget %u 0x%x esc %.3f alpha %.3f cont %d saida %d", g_un5WidgetCalls, w, actRf(rdram, w + 0xA04u),
+                         actRf(rdram, w + 0x34u), static_cast<int32_t>(actRd(rdram, w + 0x478u)), static_cast<int>(rdram[w + 0x480u]));
+            g_un5WidgetCalls = 0;
+        }
         uint32_t a = actRd(rdram, mgr + 0x14u) & 0x01FFFFFFu;
         for (int n = 0; a && n < 12; ++n, a = actRd(rdram, a + 0x60u) & 0x01FFFFFFu)
         {
@@ -611,9 +654,13 @@ namespace
             const uint32_t c = g_actObj[i];
             if (!c || g_actObjTick[i] + 2u < tick)
                 continue;
-            std::fprintf(g_actF, " | %s 0x%x 1AC %.3f 1B0 %.3f 1B4 %.3f x %.1f y %.1f z %.1f st %d", c == p0 ? "P0" : c == p1 ? "P1" : "PX", c,
+            const uint32_t mo = actRd(rdram, c + 0xE70u) & 0x01FFFFFFu;
+            std::fprintf(g_actF, " | %s 0x%x 1AC %.3f 1B0 %.3f 1B4 %.3f x %.1f y %.1f z %.1f st %d B00 %x B08 %d a94 %d t224 %d/%.2f q1C4 %d", c == p0 ? "P0" : c == p1 ? "P1" : "PX", c,
                          actRf(rdram, c + 0x1ACu), actRf(rdram, c + 0x1B0u), actRf(rdram, c + 0x1B4u), actRf(rdram, c + 0x30u),
-                         actRf(rdram, c + 0x34u), actRf(rdram, c + 0x38u), static_cast<int>(static_cast<int16_t>(actRd(rdram, c + 0x18Eu))));
+                         actRf(rdram, c + 0x34u), actRf(rdram, c + 0x38u), static_cast<int>(static_cast<int16_t>(actRd(rdram, c + 0x18Eu))),
+                         actRd(rdram, c + 0xB00u), static_cast<int>(static_cast<int16_t>(actRd(rdram, c + 0xB08u))),
+                         mo ? static_cast<int>(*reinterpret_cast<const uint16_t *>(rdram + mo + 0x94u)) : -1,
+                         static_cast<int32_t>(actRd(rdram, c + 0x230u)), actRf(rdram, c + 0x238u), static_cast<int32_t>(actRd(rdram, c + 0x1C4u)));
         }
         std::fprintf(g_actF, "\n");
         std::fflush(g_actF);

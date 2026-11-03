@@ -17,6 +17,9 @@ float un5FpsAdvScale();                                                  // src/
 float un5FpsLerpK(float f);                                              // 1 - (1 - f)^(1/k)
 float un5FpsRetainK(float r);                                            // r^(1/k)
 uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested);       // src/runner/un5_fps.cpp
+extern int g_un5FpsWidgetNow;                                            // src/runner/un5_fps.cpp: widget 2D anda agora
+void un5FpsWidgetTick(uint32_t obj);                                     // src/runner/un5_fps.cpp
+float un5FpsWidgetScale();                                               // src/runner/un5_fps.cpp: 1/k
 %end
 
 # Disp_SetVsyncsPerFrame (sb $a0, 1($v1)): o jogo pede n vsyncs por quadro (1 nos menus/filmes, 2 no jogo); o controle
@@ -183,3 +186,48 @@ uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested);       // src/r
     { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
 @after ADV:0x77be64
     ctx->f[0] *= un5FpsAdvScale();
+
+# Escala de tempo do personagem (0x254c70): +0x1AC = (+0x1B0 == 1.0) ? 0x311680() : +0x1B0. O 0x311680 ja devolve 1/k,
+# mas golpes e sequencias da luta forcam +0x1B0 (0 congela, 0.05 camara lenta...) e ai a escala ficava sem o 1/k (e com
+# a compensacao da animacao em 0x255b40, animacao 2x).
+@before 0x254cb8
+    if (g_un5FpsShift)
+        ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+
+# Widget 2D da luta (vtable 0x5e8e70, criado em 0x343a20, desenho 0x334de0, update 0x335460): o botao do Extra Hit. O
+# update e todo por quadro: 32 particulas com pos += vel inteiros, escala +0xA04/+0xA08 indo de +0xA14/+0xA18 ate
+# +0xA0C/+0xA10 em 15 passos, alpha +0x34 += 1/15 e a contagem +0x478 (no 0 chama vt+0x18); com +0x480 o caminho de
+# saida desfaz escala e alpha. Em 60/120: os passos em float / k e os inteiros so numa de cada k chamadas.
+@after 0x335474
+    un5FpsWidgetTick(GPR_U32(ctx, 18));
+@replace 0x33549c
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 4), g_un5FpsWidgetNow ? GPR_U32(ctx, 3) : 0u));
+@replace 0x3354ac
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 4), g_un5FpsWidgetNow ? GPR_U32(ctx, 3) : 0u));
+@after 0x335554
+    ctx->f[1] *= un5FpsWidgetScale();
+@after 0x335590
+    ctx->f[1] *= un5FpsWidgetScale();
+@after 0x33567c
+    ctx->f[1] *= un5FpsWidgetScale();
+@after 0x3356b8
+    ctx->f[1] *= un5FpsWidgetScale();
+@replace 0x3355c8
+    ctx->f[1] = FPU_ADD_S(ctx->f[1], ctx->f[0] * un5FpsWidgetScale());
+@replace 0x3356f0
+    ctx->f[1] = FPU_SUB_S(ctx->f[1], ctx->f[0] * un5FpsWidgetScale());
+@cond 0x3355f0
+    GPR_S64(ctx, 4) < 0 || !g_un5FpsWidgetNow
+
+# Timer do personagem em +0x224 (bloco de estado como o +0x1B8: inteiro +0xC, fracao +0x1C; 0x218ff0 avanca o passo
+# $f12): em 0x254c70 os outros blocos andam 1AC por quadro, mas este anda 1.0 fixo ($f20), em tempo real. O Extra Hit
+# (0x24aa40) poe -49 nele antes do minigame e entre as rodadas e espera chegar a 0: em 60/120 a espera acabava k vezes
+# mais cedo. O passo vira 1/k.
+@replace 0x255134
+    ctx->f[12] = g_un5FpsShift ? ctx->f[20] / static_cast<float>(1 << g_un5FpsShift) : FPU_MOV_S(ctx->f[20]);
+
+# Decisao do Extra Hit (0x249d30): o quadro da animacao de dano do adversario (+0x1C4, em quadros de 30 fps) tem que
+# passar de 5 * 1AC (5 quadros do relogio). Com o 1AC ja 1/k o limite caia para 5/k quadros da animacao: x k.
+@after 0x249f48
+    if (g_un5FpsShift)
+        ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
