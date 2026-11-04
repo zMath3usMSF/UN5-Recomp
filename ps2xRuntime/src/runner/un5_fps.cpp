@@ -114,9 +114,10 @@ int g_un5FpsAnimFull = 0; // 0x1bf9dc/0x1bfd88 sem o fator (funcao que roda numa
 int g_un5FpsMove = 1;
 // Hits em 60/120 (PS2_UN5_FPS_HIT=0 desliga): em 30 fps o jogo so atualiza nos vsyncs pares; em 60 tambem nos impares, e
 // dois prazos que caem no mesmo quadro de 30 (a janela do hitbox fechar, a vitima poder levar outro hit) podiam inverter.
-// (1) o hit delay de quem bate (timer +0x200 positivo, 0x22bbe0 com a2 = 1) ja comeca com o passo de (k - 1)/k: em 30 o
-// vsync seguinte ao hit ainda era o mesmo quadro (nao congelava), em 60 congelava meio quadro a mais e a animacao (e a
-// janela do hitbox) ficava meio quadro atras. (2) a vitima so aceita um contato (0x225c70) a uma distancia multipla de k
+// (1) o hit delay de quem bate (timer +0x200 positivo, 0x22bbe0 com a2 = 1) fica como o jogo grava: com o passo 1/k o
+// corpo e o bloco do golpe congelam o mesmo tempo que em 30 (medido na Tenten TS: +2.5 quadros por ciclo nos dois).
+// Adiantar o timer ou dar um passo extra ao bloco do golpe depois do hit delay encurtava o golpe e tirava o ultimo hit dos
+// golpes longos (17 -> 16). (2) a vitima so aceita um contato (0x225c70) a uma distancia multipla de k
 // vsyncs do hit anterior nela (a grade de 30 fps): o contato visto num quadro so vira hit no seguinte, 2 vsyncs em 30 e 1
 // em 60, e cada intervalo entre hits de um golpe encolhia 1 vsync (golpes longos davam hits a mais).
 int g_un5FpsHit = 1;
@@ -304,7 +305,7 @@ namespace
     }
 
     // hits (g_un5FpsHit): ultimo vsync em que cada personagem levou hit (0x22bbe0 com a2 = 0)
-    PS2Runtime::RecompiledFunction g_hitDelayOrig = nullptr, g_timerStepFn = nullptr;
+    PS2Runtime::RecompiledFunction g_hitDelayOrig = nullptr;
     uint32_t g_lastHitChar[8] = {};
     uint64_t g_lastHitTick[8] = {};
     void hitDelayFpsHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x22bbe0(personagem, hit, a2)
@@ -322,22 +323,92 @@ namespace
             g_lastHitTick[i] = g_un5FpsVsyncTick;
             return;
         }
-        int32_t n;
-        std::memcpy(&n, rdram + c + 0x20Cu, sizeof(n));
-        if (n <= 0 || !g_timerStepFn)
+    }
+
+    // Janela do hitbox (0x227240(personagem, entrada, slot, motion, t0, bloco t1)): a janela (+4/+6 da entrada) e no
+    // relogio do bloco, mas a pose usada na posicao do hitbox (o osso) ja esta um passo a frente (o motion avancou antes).
+    // Em 30 o passo e um quadro e a ultima conferencia dentro da janela usa a pose do quadro seguinte; em 60 a pose fica
+    // meio quadro antes e o fim do golpe (onde o braco do Choji alcanca mais longe) nunca vira hitbox. Em 60/120 a janela
+    // dura mais k - 1 vsyncs no fim (o bloco no quadro end + 1 enquanto cur - (k - 1) * passo ainda esta nela), so para o
+    // primeiro hit: com a vitima ja atingida pela acao atual de quem bate (+0xE54 == +0xA4C) agora ha pouco, fica como o
+    // jogo (re-hits na grade de 30).
+    PS2Runtime::RecompiledFunction g_hbFpsOrig = nullptr;
+    void hbFpsHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t c = getRegU32(ctx, 4) & 0x01FFFFFFu, e = getRegU32(ctx, 5) & 0x01FFFFFFu, b = getRegU32(ctx, 9) & 0x01FFFFFFu;
+        if (!g_un5FpsShift || !g_un5FpsHit || !e || !b)
+        {
+            g_hbFpsOrig(rdram, ctx, runtime);
             return;
-        // passo extra de (k - 1)/k no timer +0x200 (0x218ff0(bloco, $f12)), guardando o retorno e os argumentos
-        const __m128i v0 = ctx->r[2], a0 = ctx->r[4];
-        const float f12 = ctx->f[12];
-        const uint32_t ra = getRegU32(ctx, 31);
-        ctx->r[4] = _mm_set_epi64x(0, static_cast<int64_t>(c + 0x200u));
-        ctx->f[12] = 1.0f - 1.0f / static_cast<float>(1 << g_un5FpsShift);
-        g_timerStepFn(rdram, ctx, runtime);
-        ctx->r[2] = v0;
-        ctx->r[4] = a0;
-        ctx->f[12] = f12;
-        ctx->r[31] = _mm_set_epi64x(0, static_cast<int64_t>(static_cast<int32_t>(ra)));
-        ctx->pc = ra;
+        }
+        int16_t ini, fim;
+        std::memcpy(&ini, rdram + e + 4u, 2);
+        std::memcpy(&fim, rdram + e + 6u, 2);
+        int32_t a, bi;
+        float prev, cur, next;
+        std::memcpy(&a, rdram + b + 8u, 4);
+        std::memcpy(&bi, rdram + b + 0xCu, 4);
+        std::memcpy(&prev, rdram + b + 0x10u, 4);
+        std::memcpy(&cur, rdram + b + 0x14u, 4);
+        std::memcpy(&next, rdram + b + 0x18u, 4);
+        const float step = next - cur;
+        const int k = 1 << g_un5FpsShift;
+        // logo depois de um hit na vitima, o hit seguinte so na grade de 30 fps (distancia multipla de k). O contato visto
+        // num vsync so vira hit no seguinte, entao o hitbox so fica ligado quando a distancia e k - 1 (mod k); nos outros
+        // vsyncs fica desligado (sem contato; o 0x2262b0 resolve os contatos sem passar pelas travas do 0x225c70)
+        {
+            uint32_t v;
+            std::memcpy(&v, rdram + c + 0x20u, 4);
+            v &= 0x01FFFFFFu;
+            for (uint32_t i = 0; v && i < 8u && g_lastHitChar[i]; ++i)
+                if (g_lastHitChar[i] == v)
+                {
+                    const uint64_t d = g_un5FpsVsyncTick - g_lastHitTick[i];
+                    if (d < 90u && (d & static_cast<uint64_t>(k - 1)) != static_cast<uint64_t>(k - 1))
+                    {
+                        const int32_t off = -1000;
+                        std::memcpy(rdram + b + 8u, &off, 4);
+                        std::memcpy(rdram + b + 0xCu, &off, 4);
+                        g_hbFpsOrig(rdram, ctx, runtime);
+                        std::memcpy(rdram + b + 8u, &a, 4);
+                        std::memcpy(rdram + b + 0xCu, &bi, 4);
+                        return;
+                    }
+                    break;
+                }
+        }
+        bool extend = ini >= 0 && fim >= ini && fim < 0x7FFF && bi == fim + 1 && cur > prev && step > 0.0f;
+        int32_t bp = 0;
+        if (extend)
+        {
+            bp = static_cast<int32_t>(std::floor(cur - static_cast<float>(k - 1) * step));
+            extend = bp >= ini && bp <= fim;
+        }
+        if (extend)
+        {
+            uint32_t v, ve = 0, act;
+            std::memcpy(&v, rdram + c + 0x20u, 4);
+            std::memcpy(&act, rdram + c + 0xA4Cu, 4);
+            v &= 0x01FFFFFFu;
+            act &= 0x01FFFFFFu;
+            if (v)
+                std::memcpy(&ve, rdram + v + 0xE54u, 4);
+            if (v && act && (ve & 0x01FFFFFFu) == act)
+                for (uint32_t i = 0; i < 8u && g_lastHitChar[i]; ++i)
+                    if (g_lastHitChar[i] == v && g_un5FpsVsyncTick - g_lastHitTick[i] < 90u)
+                        extend = false;
+        }
+        if (!extend)
+        {
+            g_hbFpsOrig(rdram, ctx, runtime);
+            return;
+        }
+        const int32_t a2 = a < bp ? a : bp;
+        std::memcpy(rdram + b + 8u, &a2, 4);
+        std::memcpy(rdram + b + 0xCu, &bp, 4);
+        g_hbFpsOrig(rdram, ctx, runtime);
+        std::memcpy(rdram + b + 8u, &a, 4);
+        std::memcpy(rdram + b + 0xCu, &bi, 4);
     }
 
     void jkpCharHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x24fb00(personagem)
@@ -382,9 +453,11 @@ namespace
         if (const char *e = std::getenv("PS2_UN5_FPS_HIT"); e && e[0] == '0')
             g_un5FpsHit = 0;
         g_hitDelayOrig = runtime.lookupFunction(0x0022BBE0u);
-        g_timerStepFn = runtime.lookupFunction(0x00218FF0u);
-        if (g_hitDelayOrig && g_timerStepFn)
+        if (g_hitDelayOrig)
             runtime.replaceFunction(0x0022BBE0u, &hitDelayFpsHook);
+        g_hbFpsOrig = runtime.lookupFunction(0x00227240u);
+        if (g_hbFpsOrig)
+            runtime.replaceFunction(0x00227240u, &hbFpsHook);
 
         if (g_un5FpsJkp)
         {
@@ -921,7 +994,7 @@ namespace
     void hbHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x227240
     {
         const uint32_t c = getRegU32(ctx, 4) & 0x01FFFFFFu, e = getRegU32(ctx, 5) & 0x01FFFFFFu, b = getRegU32(ctx, 9) & 0x01FFFFFFu;
-        const uint32_t slot = getRegU32(ctx, 6);
+        const uint32_t slot = getRegU32(ctx, 6), mo = getRegU32(ctx, 7) & 0x01FFFFFFu;
         g_hbOff = 0;
         g_hbOrig(rdram, ctx, runtime);
         if (!g_movF || !e || !b || g_movLines >= 60000u)
@@ -931,9 +1004,15 @@ namespace
         if (ini == -0x7FFF || fim == -0x7FFF)
             return;
         ++g_movLines;
-        std::fprintf(g_movF, "vs %llu HB c 0x%x slot %u janela %d..%d | int %d/%d t %.2f ac %.2f | %s\n", static_cast<unsigned long long>(g_movTick),
-                     c, slot, ini, fim, static_cast<int32_t>(actRd(rdram, b + 8u)), static_cast<int32_t>(actRd(rdram, b + 0xCu)),
-                     actRf(rdram, b + 0x14u), actRf(rdram, b + 0x1Cu), g_hbOff ? "off" : "ON");
+        // slot do hitbox (+0xC98 + slot * 0x50: raio; +0xCA0: posicao) e a posicao do personagem e do outro
+        const uint32_t hs = c + 0xC98u + (slot & 7u) * 0x50u, o = actRd(rdram, c + 0x20u) & 0x01FFFFFFu;
+        std::fprintf(g_movF, "vs %llu HB c 0x%x slot %u janela %d..%d | int %d/%d t %.2f ac %.2f motion %.2f | %s | r %.1f hb %.1f %.1f %.1f | pos %.1f %.1f %.1f | outro %.1f %.1f %.1f\n",
+                     static_cast<unsigned long long>(g_movTick), c, slot, ini, fim, static_cast<int32_t>(actRd(rdram, b + 8u)),
+                     static_cast<int32_t>(actRd(rdram, b + 0xCu)), actRf(rdram, b + 0x14u), actRf(rdram, b + 0x1Cu),
+                     mo ? static_cast<float>(actRd(rdram, mo + 0xF0u)) / 256.0f : -1.0f, g_hbOff ? "off" : "ON",
+                     actRf(rdram, hs), actRf(rdram, hs + 8u), actRf(rdram, hs + 0xCu), actRf(rdram, hs + 0x10u), actRf(rdram, c + 0x30u),
+                     actRf(rdram, c + 0x34u), actRf(rdram, c + 0x38u), o ? actRf(rdram, o + 0x30u) : 0.0f, o ? actRf(rdram, o + 0x34u) : 0.0f,
+                     o ? actRf(rdram, o + 0x38u) : 0.0f);
     }
     void hitRegHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x22a0a0
     {
