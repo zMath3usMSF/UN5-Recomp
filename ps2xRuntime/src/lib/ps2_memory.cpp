@@ -15,6 +15,7 @@
 #include <condition_variable>
 #include <deque>
 #include <thread>
+#include <xmmintrin.h>
 #if defined(_WIN32)
 extern "C" __declspec(dllimport) void *__stdcall GetCurrentThread();
 extern "C" __declspec(dllimport) long __stdcall SetThreadDescription(void *thread, const wchar_t *description);
@@ -103,6 +104,9 @@ namespace vif1async
 // fence do EE (ps2Vif1AsyncFence) tambem espera a fila esvaziar, entao todo ponto que hoje sincroniza ve o mesmo
 // estado. A thread e acordada por volume ou no fim de cada cadeia do VIF1 (nao a cada pacote). PS2_GIF_ASYNC=0 desliga;
 // desligado com o trace da GS.
+// Cada pacote leva o MXCSR de quem enviou e e processado com ele: o PATH1 sai de dentro da VU1 (arredondamento para
+// zero; no JIT tambem FTZ/DAZ) e as contas de float do frontend dependem disso. Processados com o arredondamento padrao
+// da thread, as particulas do UN5 (chakra, poeira de corrida) saiam erradas, mesmo com os pacotes na ordem.
 extern int g_un5CurGifPath; // gs_frontend.cpp
 namespace gifasync
 {
@@ -111,6 +115,7 @@ namespace gifasync
         uint32_t off;
         uint32_t size;
         int path;
+        uint32_t csr; // MXCSR de quem enviou (sem os bits de excecao)
     };
     struct State
     {
@@ -155,8 +160,14 @@ namespace gifasync
                 s.busy = true;
             }
             const auto t0 = std::chrono::steady_clock::now();
+            uint32_t csr = _mm_getcsr() & ~0x3Fu;
             for (const Packet &p : s.pktsW)
             {
+                if (p.csr != csr)
+                {
+                    csr = p.csr;
+                    _mm_setcsr(csr);
+                }
                 g_un5CurGifPath = p.path;
                 s.gs->processGIFPacket(s.bytesW.data() + p.off, p.size);
             }
@@ -226,7 +237,7 @@ void ps2GifAsyncSubmit(GS &gs, const uint8_t *data, uint32_t sizeBytes, int path
         kickLocked(s);
         s.space.wait(lock, [&] { return s.pendingBytes < kMaxPendingBytes; });
     }
-    s.pkts.push_back(Packet{static_cast<uint32_t>(s.bytes.size()), sizeBytes, path});
+    s.pkts.push_back(Packet{static_cast<uint32_t>(s.bytes.size()), sizeBytes, path, _mm_getcsr() & ~0x3Fu});
     s.bytes.insert(s.bytes.end(), data, data + sizeBytes);
     s.pendingBytes += sizeBytes;
     s.sinceKick += sizeBytes;
