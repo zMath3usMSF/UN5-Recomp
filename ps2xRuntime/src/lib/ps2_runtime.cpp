@@ -1961,6 +1961,32 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
     }
 }
 
+// [diag] PS2_CALL_ORDER=arquivo: grava a primeira chamada de cada funcao (ordem, alvo, origem) para saber o que o jogo
+// executa e em que ordem (priorizar a decompilacao).
+static std::FILE *ps2CallOrderFile()
+{
+    static std::FILE *f = []() -> std::FILE *
+    {
+        const char *e = std::getenv("PS2_CALL_ORDER");
+        return (e && e[0]) ? std::fopen(e, "w") : nullptr;
+    }();
+    return f;
+}
+static void ps2CallOrderRecord(uint32_t target, uint32_t source)
+{
+    static std::atomic<uint8_t> seen[0x2000000u / 4u];
+    static std::mutex mtx;
+    static uint32_t seq = 0;
+    const uint32_t idx = (target & 0x1FFFFFFu) >> 2;
+    if (seen[idx].load(std::memory_order_relaxed))
+        return;
+    if (seen[idx].exchange(1, std::memory_order_relaxed))
+        return;
+    std::lock_guard<std::mutex> lock(mtx);
+    std::fprintf(ps2CallOrderFile(), "%u\t%08x\t%08x\n", seq++, target, source);
+    std::fflush(ps2CallOrderFile());
+}
+
 bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                                      R5900Context *ctx,
                                      uint32_t targetPc,
@@ -1973,6 +1999,8 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
     const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
     if (g_ps2FlowRingOn)
         ps2FlowRecord(isCall ? 'C' : 'J', targetPc, sourcePc, ctx);
+    if (ps2CallOrderFile())
+        ps2CallOrderRecord(targetPc, sourcePc);
 
     // Every inter-function transfer is also a deterministic EE safe point.
     // Backward edges inside generated functions use eeCheckpointDue(), while
