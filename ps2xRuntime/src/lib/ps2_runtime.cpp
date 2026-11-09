@@ -3297,3 +3297,6 @@ void PS2Runtime::run()
 
     RUNTIME_LOG("[run] exiting loop");
 }
+
+// [UN5] tela de idioma com a logica do decomp (PS2_UN5_DECOMP_LANG=1); incluido aqui para nao exigir novo arquivo no CMake.
+#include "un5_decomp_lang.inl"
