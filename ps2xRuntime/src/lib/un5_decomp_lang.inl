@@ -1,103 +1,48 @@
-// UN5: a TELA DE IDIOMA rodando com a logica do decomp (UN5-Decomp/src/system/cclangscreen.cpp, ccmisc3d.cpp, cclang.cpp).
-// As funcoes abaixo substituem as recompiladas do ELF (replaceFunction) e fazem o que o codigo decompilado faz, lendo e
-// escrevendo a memoria do jogo pelo rdram. O resto (sprites, GS, VU1, arquivos) continua o codigo recompilado, que e chamado
-// de dentro daqui. Ligado so com PS2_UN5_DECOMP_LANG=1 (padrao: desligado, o jogo roda como sempre).
+// UN5: a TELA DE IDIOMA rodando com a logica do decomp (UN5-Decomp/src/system/cclangscreen.cpp e ccmisc3d.cpp).
+// Incluido no fim de ps2_runtime.cpp. As funcoes abaixo substituem as recompiladas do ELF (replaceFunction) e fazem o que o
+// codigo decompilado faz, lendo e escrevendo a memoria do jogo pelo rdram. Sprites, GS, VU1 e arquivos continuam sendo o
+// codigo recompilado, chamado de dentro daqui.
+//
+// Cuidado com o escalonador: ele e cooperativo e, quando preempta, TODAS as molduras voltam ate ele (g_ps2GuestUnwinding) e a
+// thread retoma em ctx->pc. Um codigo do host que chama uma funcao recompilada e segue em frente nao sobrevive a isso. Por
+// isso a atualizacao da tela (func_003D0C60) e uma maquina de estados retomavel: calcula tudo primeiro, monta a lista de
+// chamadas a funcoes recompiladas e as executa uma a uma com dispatchGuestBranch; o endereco de retorno de cada chamada
+// e um endereco "continuacao" (kContAddr) que tambem e uma funcao do host e retoma a lista de onde parou (o estado fica numa
+// tabela indexada pelo sp da funcao).
+//
+// Ligado so com PS2_UN5_DECOMP_LANG=1 (padrao: desligado, o jogo roda como sempre).
 #include "game_overrides.h"
-#include "ps2_runtime.h"
-#include "ps2_runtime_macros.h"
 
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <mutex>
+#include <vector>
 
 namespace
 {
-    PS2Runtime *g_rt = nullptr;
-    PS2Runtime::RecompiledFunction g_origUpdate = nullptr;
-    bool g_passthrough = false; // PS2_UN5_DECOMP_LANG=2: so repassa para a funcao recompilada (teste do mecanismo)
+    constexpr uint32_t kContAddr = 0x005E6808u; // padding entre funcoes, dentro da tabela [0x100008, 0x5e6814)
 
     inline uint32_t rd32(const uint8_t *m, uint32_t a) { uint32_t v; std::memcpy(&v, m + (a & PS2_RAM_MASK), 4); return v; }
     inline int16_t rd16(const uint8_t *m, uint32_t a) { int16_t v; std::memcpy(&v, m + (a & PS2_RAM_MASK), 2); return v; }
-    inline void wr32(uint8_t *m, uint32_t a, uint32_t v) { std::memcpy(m + (a & PS2_RAM_MASK), &v, 4); }
     inline void wr16(uint8_t *m, uint32_t a, int16_t v) { std::memcpy(m + (a & PS2_RAM_MASK), &v, 2); }
+    inline void wr32(uint8_t *m, uint32_t a, uint32_t v) { std::memcpy(m + (a & PS2_RAM_MASK), &v, 4); }
 
-    // Chama uma funcao recompilada do jogo a partir do codigo do host. Usa o proprio contexto (como os outros overrides) e
-    // restaura os registradores de argumento/retorno ao final.
-    struct Guest
-    {
-        uint8_t *rdram;
-        R5900Context *ctx;
-        PS2Runtime *rt;
-
-        uint32_t call(uint32_t addr, uint32_t a0 = 0, uint32_t a1 = 0, uint32_t a2 = 0, uint32_t a3 = 0)
-        {
-            static std::atomic<uint32_t> traced{0};
-            const bool tr = traced.fetch_add(1) < 40;
-            if (tr)
-                std::fprintf(stderr, "[UN5 decomp] chama 0x%08x a0=%08x a1=%08x\n", addr, a0, a1);
-            const __m128i ra = ctx->r[31];
-            const __m128i sp = ctx->r[29];
-            ctx->r[4] = _mm_set_epi64x(0, static_cast<int64_t>(static_cast<int32_t>(a0)));
-            ctx->r[5] = _mm_set_epi64x(0, static_cast<int64_t>(static_cast<int32_t>(a1)));
-            ctx->r[6] = _mm_set_epi64x(0, static_cast<int64_t>(static_cast<int32_t>(a2)));
-            ctx->r[7] = _mm_set_epi64x(0, static_cast<int64_t>(static_cast<int32_t>(a3)));
-            ctx->r[31] = _mm_set_epi64x(0, 0x00100008);
-            ctx->pc = addr;
-            PS2Runtime::RecompiledFunction fn = rt->lookupFunction(addr);
-            if (fn)
-                fn(rdram, ctx, rt);
-            const uint32_t v0 = getRegU32(ctx, 2);
-            if (tr)
-                std::fprintf(stderr, "[UN5 decomp]   voltou 0x%08x v0=%08x\n", addr, v0);
-            ctx->r[31] = ra;
-            ctx->r[29] = sp;
-            return v0;
-        }
-
-        // Igual a call(), com os argumentos de ponto flutuante f12-f15 (convencao do MWCPS2).
-        uint32_t callF(uint32_t addr, uint32_t a0, uint32_t a1, float f12, float f13, float f14, float f15)
-        {
-            ctx->f[12] = f12;
-            ctx->f[13] = f13;
-            ctx->f[14] = f14;
-            ctx->f[15] = f15;
-            return call(addr, a0, a1);
-        }
-    };
-
-    inline void ret(R5900Context *ctx, uint32_t v0)
-    {
-        setReturnU32(ctx, v0);
-        ctx->pc = getRegU32(ctx, 31);
-    }
-
-    std::atomic<uint32_t> g_calls[8];
+    std::atomic<uint32_t> g_calls[4];
     void note(int i, const char *name)
     {
         if (g_calls[i].fetch_add(1) == 0)
             std::fprintf(stderr, "[UN5 decomp] %s rodando com o codigo do decomp\n", name);
     }
 
-
-    void dumpState(const char *tag, const uint8_t *rdram, uint32_t self, uint32_t v0)
-    {
-        static std::atomic<uint32_t> n{0};
-        const uint32_t k = n.fetch_add(1);
-        if (k >= 12)
-            return;
-        std::fprintf(stderr, "[ESTADO %s #%u] v0=%u self:", tag, k, v0);
-        for (uint32_t o = 0x14; o <= 0x38; o += 4)
-            std::fprintf(stderr, " %08x", rd32(rdram, self + o));
-        const uint32_t sp = rd32(rdram, self + 4);
-        std::fprintf(stderr, " | spr4 +0x20=%08x +0x24=%08x +0x2c=%08x +0xd0=%08x +0xd4=%08x\n", rd32(rdram, sp + 0x20), rd32(rdram, sp + 0x24), rd32(rdram, sp + 0x2C), rd32(rdram, sp + 0xD0), rd32(rdram, sp + 0xD4));
-    }
-
     // 0x003D4110: idioma atual
     void ovLangGet(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
     {
         note(0, "func_003D4110 (idioma atual)");
-        ret(ctx, rd32(rdram, 0x00611C10u));
+        setReturnU32(ctx, rd32(rdram, 0x00611C10u));
+        ctx->pc = getRegU32(ctx, 31);
     }
 
     // 0x003D4000: grava o idioma (fora de 0..4 vira 0)
@@ -116,114 +61,94 @@ namespace
         ctx->pc = getRegU32(ctx, 31);
     }
 
-    // 0x003D3DC0: indice interno do idioma do console
-    void ovLangFromConsole(uint8_t *rdram, R5900Context *ctx, PS2Runtime *rt)
+    // ---- atualizacao da tela de idioma (retomavel) ----
+    struct Call
     {
-        note(2, "func_003D3DC0 (idioma do console)");
-        Guest g{rdram, ctx, rt};
-        int r = static_cast<int32_t>(g.call(0x0014EF80u)); // sceScfGetLanguage
-        int idx;
-        switch (r)
+        uint32_t addr;
+        uint32_t a0;
+        uint32_t a1;
+        float f[4];
+        bool useF;
+    };
+
+    struct Frame
+    {
+        std::vector<Call> calls;
+        size_t next = 0;
+        uint32_t retPc = 0;
+        uint32_t retRa = 0;
+        uint32_t done = 0;
+    };
+
+    std::mutex g_framesMutex;
+    std::map<uint32_t, Frame> g_frames; // chave: sp da funcao
+
+    // Executa as chamadas pendentes. Devolve false se o escalonador preemptou (o chamador tambem volta).
+    bool runCalls(uint8_t *rdram, R5900Context *ctx, PS2Runtime *rt, Frame &fr)
+    {
+        while (fr.next < fr.calls.size())
         {
-        case 2: idx = 1; break;
-        case 4: idx = 2; break;
-        case 3: idx = 4; break;
-        case 5: idx = 3; break;
-        default: idx = 0; break;
+            const Call c = fr.calls[fr.next++];
+            ctx->r[4] = _mm_set_epi64x(0, static_cast<int64_t>(static_cast<int32_t>(c.a0)));
+            ctx->r[5] = _mm_set_epi64x(0, static_cast<int64_t>(static_cast<int32_t>(c.a1)));
+            if (c.useF)
+                for (int i = 0; i < 4; ++i)
+                    ctx->f[12 + i] = c.f[i];
+            setReturnU32(ctx, 0);
+            SET_GPR_U32(ctx, 31, kContAddr);
+            ctx->pc = c.addr;
+            if (!rt->dispatchGuestBranch(rdram, ctx, c.addr, 0x003D0C60u, kContAddr, PS2Runtime::GuestBranchKind::DirectCall, "JAL"))
+                return false;
         }
-        ret(ctx, static_cast<uint32_t>(idx));
+        return true;
     }
 
-    // 0x003D09D0: monta a tela (controle de camada + 4 sprites) e escolhe a opcao inicial
-    void ovLangScreenCtor(uint8_t *rdram, R5900Context *ctx, PS2Runtime *rt)
+    // Termina a funcao: devolve 'done' no $v0 e volta para quem chamou.
+    void finish(R5900Context *ctx, Frame &fr)
     {
-        note(3, "func_003D09D0 (cria a tela de idioma)");
-        Guest g{rdram, ctx, rt};
-        const uint32_t self = getRegU32(ctx, 4);
-        auto newSprite = [&]() -> uint32_t {
-            uint32_t s = g.call(0x001176C0u, 0xF8u);
-            if (s)
-                s = g.call(0x001D0E10u, s);
-            return s;
-        };
-        uint32_t ctl = g.call(0x001176C0u, 0x40u);
-        if (ctl)
+        setReturnU32(ctx, fr.done);
+        SET_GPR_U32(ctx, 31, fr.retRa);
+        ctx->pc = fr.retRa;
+    }
+
+    // Retoma depois que uma chamada preemptada terminou (o $ra dela era kContAddr).
+    void ovLangCont(uint8_t *rdram, R5900Context *ctx, PS2Runtime *rt)
+    {
+        const uint32_t sp = getRegU32(ctx, 29);
+        Frame *fr;
         {
-            g.call(0x00110550u, ctl + 8u);
-            wr32(rdram, ctl + 0x28u, 0);
-            wr32(rdram, ctl + 0x2Cu, 0);
-            g.call(0x0010A360u, ctl, 0x180u, 0u);
+            std::lock_guard<std::mutex> lock(g_framesMutex);
+            auto it = g_frames.find(sp);
+            if (it == g_frames.end())
+            {
+                std::fprintf(stderr, "[UN5 decomp] continuacao sem moldura (sp=%08x)\n", sp);
+                return;
+            }
+            fr = &it->second;
         }
-        wr32(rdram, self + 0x00u, ctl);
-        wr32(rdram, self + 0x08u, 0);
-        wr32(rdram, self + 0x0Cu, 0);
-        wr16(rdram, self + 0x18u, 0x1000);
-        if (rd32(rdram, 0x00617EF4u))
-        {
-            uint32_t tex = g.call(0x001AC950u, rd32(rdram, 0x00617EF4u), 0x005BA4D8u, 0u);
-            uint32_t s = newSprite();
-            wr32(rdram, self + 4u, s);
-            g.call(0x001D0F30u, s, 1u, 0u);
-            g.call(0x001D2940u, s, tex, 1u);
-            wr32(rdram, s + 0xD0u, rd32(rdram, self));
-            s = newSprite();
-            wr32(rdram, self + 8u, s);
-            g.call(0x001D0F30u, s, 5u, 0u);
-            g.call(0x001D2940u, s, tex, 1u);
-            wr32(rdram, s + 0xD0u, rd32(rdram, self));
-            s = newSprite();
-            wr32(rdram, self + 0x10u, s);
-            g.call(0x001D0F30u, s, 1u, 1u);
-            g.call(0x001D2940u, s, tex, 1u);
-            wr32(rdram, s + 0xD0u, rd32(rdram, self));
-            tex = g.call(0x001AC950u, rd32(rdram, 0x00617EF4u), 0x005BA4E8u, 0u);
-            s = newSprite();
-            wr32(rdram, self + 0xCu, s);
-            g.call(0x001D0F30u, s, 5u, 0u);
-            g.call(0x001D2940u, s, tex, 1u);
-            wr32(rdram, s + 0xD0u, rd32(rdram, self));
-        }
-        wr16(rdram, self + 0x1Cu, 0x333);
-        wr16(rdram, self + 0x1Au, 0);
-        wr16(rdram, self + 0x20u, 0);
-        const float f100 = 100.0f, f50 = 50.0f;
-        uint32_t b;
-        std::memcpy(&b, &f100, 4);
-        wr32(rdram, self + 0x24u, b);
-        std::memcpy(&b, &f50, 4);
-        wr32(rdram, self + 0x30u, b);
-        wr32(rdram, self + 0x34u, b);
-        wr32(rdram, self + 0x28u, 0);
-        wr32(rdram, self + 0x2Cu, 0);
-        const uint32_t idx = g.call(0x003D3DC0u); // (passa pelo override acima)
-        wr16(rdram, self + 0x1Eu, static_cast<int16_t>(rd32(rdram, 0x005BA4A0u + idx * 4u)));
-        wr32(rdram, self + 0x14u, 1);
-        ret(ctx, self);
+        if (!runCalls(rdram, ctx, rt, *fr))
+            return;
+        finish(ctx, *fr);
+        std::lock_guard<std::mutex> lock(g_framesMutex);
+        g_frames.erase(sp);
     }
 
     // 0x003D0C60: quadro da tela (direcional, X, animacao, desenho). Devolve 1 quando o idioma foi confirmado.
     void ovLangScreenUpdate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *rt)
     {
-        if (g_passthrough)
-        {
-            const uint32_t selfP = getRegU32(ctx, 4);
-            g_origUpdate(rdram, ctx, rt);
-            dumpState("pass", rdram, selfP, getRegU32(ctx, 2));
-            return;
-        }
-        note(4, "func_003D0C60 (atualiza a tela de idioma)");
-        {
-            static std::atomic<uint32_t> n{0};
-            const uint32_t k = n.fetch_add(1);
-            if (k < 30 || (k % 300) == 0)
-                std::fprintf(stderr, "[UN5 decomp] update #%u self=%08x modo=%d\n", k, getRegU32(ctx, 4), static_cast<int>(getRegU32(ctx, 5)));
-        }
-        Guest g{rdram, ctx, rt};
+        note(2, "func_003D0C60 (atualiza a tela de idioma)");
         const uint32_t self = getRegU32(ctx, 4);
         const int mode = static_cast<int32_t>(getRegU32(ctx, 5));
         const uint32_t pad = rd32(rdram, 0x00617AFCu);
         const uint32_t in = rd32(rdram, pad + 0x84u);
-        int done = 0;
+        Frame fr;
+        fr.retRa = getRegU32(ctx, 31);
+        fr.retPc = fr.retRa;
+        auto call = [&](uint32_t addr, uint32_t a0, uint32_t a1 = 0) { fr.calls.push_back({addr, a0, a1, {0, 0, 0, 0}, false}); };
+        auto callF = [&](uint32_t addr, uint32_t a0, uint32_t a1, float f12, float f13, float f14, float f15) {
+            fr.calls.push_back({addr, a0, a1, {f12, f13, f14, f15}, true});
+        };
+
         if (mode == 1)
             wr16(rdram, self + 0x1Cu, -0x333);
         const int v = rd16(rdram, self + 0x1Cu);
@@ -250,7 +175,8 @@ namespace
         const float prog = static_cast<float>(rd16(rdram, self + 0x1Au)) / 4096.0f;
         if (mode == 1 && rd16(rdram, self + 0x1Au) < 0)
         {
-            ret(ctx, 0);
+            setReturnU32(ctx, 0);
+            ctx->pc = fr.retRa;
             return;
         }
         if (in & 0x1000u)
@@ -267,51 +193,56 @@ namespace
         else if (in & 0x40u)
         {
             const int sel = rd16(rdram, self + 0x1Eu);
-            g.call(0x003D4000u, rd32(rdram, 0x005BA4C0u + static_cast<uint32_t>(sel) * 4u));
-            done = 1;
+            wr32(rdram, 0x00611C10u, rd32(rdram, 0x005BA4C0u + static_cast<uint32_t>(sel) * 4u)); // func_003D4000 (pura)
+            fr.done = 1;
         }
         wr32(rdram, 0x00617AF4u, rd32(rdram, self));
         if (prog != 0.0f)
         {
-            g.callF(0x001F1A00u, rd32(rdram, self + 4u), 0x005DD900u, 0.0f, 0.0f, 1.0f, 1.0f);
+            callF(0x001F1A00u, rd32(rdram, self + 4u), 0x005DD900u, 0.0f, 0.0f, 1.0f, 1.0f);
             for (int i = 0; i < 5; ++i)
             {
                 const int sel = rd16(rdram, self + 0x1Eu);
                 if (sel == i)
-                    g.callF(0x001F1A00u, rd32(rdram, self + 8u), 0x005DD920u + i * 0x18u + 0x78u,
-                            static_cast<float>(static_cast<int32_t>(rd32(rdram, 0x005BA548u + i * 8u))),
-                            static_cast<float>(static_cast<int32_t>(rd32(rdram, 0x005BA54Cu + i * 8u))), 1.0f, 1.0f);
+                    callF(0x001F1A00u, rd32(rdram, self + 8u), 0x005DD920u + i * 0x18u + 0x78u,
+                          static_cast<float>(static_cast<int32_t>(rd32(rdram, 0x005BA548u + i * 8u))),
+                          static_cast<float>(static_cast<int32_t>(rd32(rdram, 0x005BA54Cu + i * 8u))), 1.0f, 1.0f);
                 else
-                    g.callF(0x001F1A00u, rd32(rdram, self + 0xCu), 0x005DD920u + i * 0x18u,
-                            static_cast<float>(static_cast<int32_t>(rd32(rdram, 0x005BA520u + i * 8u))),
-                            static_cast<float>(static_cast<int32_t>(rd32(rdram, 0x005BA524u + i * 8u))), 1.0f, 1.0f);
+                    callF(0x001F1A00u, rd32(rdram, self + 0xCu), 0x005DD920u + i * 0x18u,
+                          static_cast<float>(static_cast<int32_t>(rd32(rdram, 0x005BA520u + i * 8u))),
+                          static_cast<float>(static_cast<int32_t>(rd32(rdram, 0x005BA524u + i * 8u))), 1.0f, 1.0f);
             }
             const int sel = rd16(rdram, self + 0x1Eu);
-            g.callF(0x001F1A00u, rd32(rdram, self + 0x10u), 0x005BA500u, 30.0f,
-                    static_cast<float>(static_cast<int32_t>(rd32(rdram, 0x005BA54Cu + static_cast<uint32_t>(sel) * 8u))), 1.0f,
-                    1.0f);
+            callF(0x001F1A00u, rd32(rdram, self + 0x10u), 0x005BA500u, 30.0f,
+                  static_cast<float>(static_cast<int32_t>(rd32(rdram, 0x005BA54Cu + static_cast<uint32_t>(sel) * 8u))), 1.0f, 1.0f);
         }
-        g.call(0x001D1180u, rd32(rdram, self + 4u));
-        g.call(0x001D1180u, rd32(rdram, self + 0x10u));
-        g.call(0x001D1180u, rd32(rdram, self + 8u));
-        g.call(0x001D1180u, rd32(rdram, self + 0xCu));
-        dumpState("decomp", rdram, self, static_cast<uint32_t>(done));
-        ret(ctx, static_cast<uint32_t>(done));
+        call(0x001D1180u, rd32(rdram, self + 4u));
+        call(0x001D1180u, rd32(rdram, self + 0x10u));
+        call(0x001D1180u, rd32(rdram, self + 8u));
+        call(0x001D1180u, rd32(rdram, self + 0xCu));
+
+        const uint32_t sp = getRegU32(ctx, 29);
+        Frame *slot;
+        {
+            std::lock_guard<std::mutex> lock(g_framesMutex);
+            slot = &(g_frames[sp] = std::move(fr));
+        }
+        if (!runCalls(rdram, ctx, rt, *slot))
+            return; // preemptado: ovLangCont continua
+        finish(ctx, *slot);
+        std::lock_guard<std::mutex> lock(g_framesMutex);
+        g_frames.erase(sp);
     }
 
     void applyUn5DecompLang(PS2Runtime &runtime)
     {
         const char *e = std::getenv("PS2_UN5_DECOMP_LANG");
-        if (!e || (e[0] != '1' && e[0] != '2'))
+        if (!e || e[0] != '1')
             return;
-        g_rt = &runtime;
-        g_passthrough = (e[0] == '2');
-        g_origUpdate = runtime.lookupFunction(0x003D0C60u);
         runtime.replaceFunction(0x003D4110u, &ovLangGet);
         runtime.replaceFunction(0x003D4000u, &ovLangSet);
-        runtime.replaceFunction(0x003D3DC0u, &ovLangFromConsole);
-        runtime.replaceFunction(0x003D09D0u, &ovLangScreenCtor);
         runtime.replaceFunction(0x003D0C60u, &ovLangScreenUpdate);
+        runtime.replaceFunction(kContAddr, &ovLangCont);
         std::fprintf(stderr, "[UN5 decomp] tela de idioma com a logica do decomp ligada (PS2_UN5_DECOMP_LANG=1)\n");
     }
 }
