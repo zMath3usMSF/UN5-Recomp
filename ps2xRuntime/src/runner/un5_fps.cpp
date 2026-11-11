@@ -12,6 +12,7 @@
 #include "ps2_runtime.h"
 #include "../lib/ps2_video_settings.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <chrono>
@@ -515,6 +516,7 @@ namespace
         {0x00134BC0u, "ADXT_StartSj", nullptr},    {0x00134D48u, "ADXT_Stop", nullptr},
         {0x00134C78u, "ADXT_StopWithoutLsc", nullptr},
         {0x00130C98u, "ADXSJD_TermSupply", nullptr}, {0x00127078u, "ADXB_CopyExtraBufSte", nullptr},
+        {0x00141EC8u, "DTR_Exec", nullptr},        {0x0014DAD8u, "SJX_rcv", nullptr},
     };
     uint32_t g_adxSjd = 0; // [diag] decodificador (ADXSJD) com 2 canais visto em adxsjd_get_wr (gravado pela correcao L/R)
     uint32_t g_sjDumpA = 1, g_sjDumpB = 0;
@@ -522,6 +524,28 @@ namespace
     uint64_t g_adxTick = 0;
     uint32_t g_adxHandles[16] = {};
     int8_t g_adxStat[16] = {};
+
+    // Conserto do anel de saida do RNA do ADX (musica/voz que nao toca): ver adxHeal(). PS2_UN5_ADX_HEAL=0 desliga.
+    bool adxHealOn()
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_ADX_HEAL"); return !(e && e[0] == '0'); }();
+        return s_on;
+    }
+
+    // Blocos que o DTR enviou ao IOP e ainda nao voltaram (granularidade 0x40): vsync do envio + 1; 0 = nao esta no IOP.
+    uint32_t g_iopHeldTick[0x200000u / 0x40u] = {};
+    void iopHeldMark(uint32_t addr, uint32_t len, uint64_t tick)
+    {
+        addr &= 0x1FFFFFu;
+        for (uint32_t a = addr & ~0x3Fu; a < addr + len && a < 0x200000u; a += 0x40u)
+            g_iopHeldTick[a / 0x40u] = static_cast<uint32_t>(tick) + 1u;
+    }
+    void iopHeldClear(uint32_t addr, uint32_t len)
+    {
+        addr &= 0x1FFFFFu;
+        for (uint32_t a = addr & ~0x3Fu; a < addr + len && a < 0x200000u; a += 0x40u)
+            g_iopHeldTick[a / 0x40u] = 0u;
+    }
 
     bool adxLogOn()
     {
@@ -550,8 +574,38 @@ namespace
     {
         const uint32_t a0 = getRegU32(ctx, 4), a1 = getRegU32(ctx, 5), a2 = getRegU32(ctx, 6), a3 = getRegU32(ctx, 7);
         const uint32_t ra = getRegU32(ctx, 31);
+        if constexpr (I == 11) // DTR_Exec: o que o servidor de transferencias do ADX acabou de enviar ao IOP (DMA em +0x1C: origem, destino, tamanho)
+        {
+            const uint32_t d = a0 & 0x01FFFFFFu;
+            const bool ok = d + 0x40u <= PS2_RAM_SIZE;
+            const uint32_t pre2 = ok ? rdram[d + 2u] : 0u, preDst = ok ? *reinterpret_cast<uint32_t *>(rdram + d + 0x20u) : 0u;
+            g_adxHooks[I].orig(rdram, ctx, runtime);
+            if (ok && rdram[d + 2u] == 1u)
+            {
+                const uint32_t dst = *reinterpret_cast<uint32_t *>(rdram + d + 0x20u);
+                if (pre2 != 1u || dst != preDst)
+                    iopHeldMark(dst, *reinterpret_cast<uint32_t *>(rdram + d + 0x24u), g_adxTick);
+            }
+            return;
+        }
+        if constexpr (I == 12) // SJX_rcv: o IOP devolve blocos consumidos; a1 = pacote (contagem, depois 0x10 bytes por bloco: +0 flag, +8 ptr, +0xC tam)
+        {
+            g_adxHooks[I].orig(rdram, ctx, runtime);
+            const uint32_t pk = a1 & 0x01FFFFFFu;
+            if (pk + 0x20u <= PS2_RAM_SIZE)
+            {
+                const uint32_t cnt = (std::min)(*reinterpret_cast<uint32_t *>(rdram + pk), 6u);
+                for (uint32_t k = 0; k < cnt && pk + 0x10u * (k + 2u) <= PS2_RAM_SIZE; ++k)
+                {
+                    const uint8_t *en = rdram + pk + 0x10u * (k + 1u);
+                    if (en[0] == 0u)
+                        iopHeldClear(*reinterpret_cast<const uint32_t *>(en + 8), *reinterpret_cast<const uint32_t *>(en + 0xC));
+                }
+            }
+            return;
+        }
         g_adxHooks[I].orig(rdram, ctx, runtime);
-        if (!adxLogOn())
+        if (!adxLogOn() || I == 9 || I == 10) // TermSupply/CopyExtraBufSte chamam todo vsync: so enchem o limite de linhas
             return;
         ++g_adxLines;
         const uint32_t ret = getRegU32(ctx, 2);
@@ -612,9 +666,115 @@ namespace
          ...);
     }
 
+    // O anel de saida de cada canal do RNA (SJUNI, 0x4000 bytes no IOP) perde as vezes um bloco (um unico bloco de 0x200..0x400 B que o
+    // IOP nunca avisa ter consumido). O servidor do RNA (PS2RNA_ExecHndl) so dispara a transferencia (DTR) quando o espaco livre de
+    // TODOS os canais e exatamente rna+0x2C (0x4000) e num UNICO no; com o bloco perdido o tocador fica em PREP para sempre (musica ou
+    // voz muda e, se o jogo espera a voz acabar, o jogo trava). Aqui, com o RNA ligado, o DTR parado e a lista de dados vazia, se a soma
+    // livre ficar abaixo do tamanho por ~30 vsyncs, o anel e refeito como um no [base, tamanho] (nos extras voltam ao pool em sj+0x14).
+    // O pedaco perdido pode estar no meio (buraco entre os nos livres) ou nas pontas (achado pelas marcas g_iopHeldTick).
+    void adxHeal(uint8_t *rdram, uint64_t tick)
+    {
+        static uint32_t s_bad[16][2] = {};
+        const auto r32 = [&](uint32_t a) -> uint32_t
+        {
+            a &= 0x01FFFFFFu;
+            return a + 4u <= PS2_RAM_SIZE ? *reinterpret_cast<uint32_t *>(rdram + a) : 0u;
+        };
+        const auto sumList = [&](uint32_t head)
+        {
+            uint32_t tot = 0, guard = 0;
+            for (uint32_t n = head; n && guard < 64u; n = r32(n), ++guard)
+                tot += r32(n + 0xCu);
+            return tot;
+        };
+        for (uint32_t r = 0; r < 16u; ++r)
+        {
+            const uint32_t rna = 0x00408590u + 0x64u * r;
+            if (rdram[rna] != 1u || rdram[rna + 0x52u] < 1u || rdram[rna + 0x52u] > 2u)
+                continue;
+            const uint32_t want = r32(rna + 0x2Cu);
+            for (uint32_t c = 0; c < static_cast<uint32_t>(rdram[rna + 0x52u]); ++c)
+            {
+                const uint32_t dtr = r32(rna + 0x10u + 4u * c) & 0x01FFFFFFu, ch = r32(rna + 8u + 4u * c), sj = r32(ch + 8u);
+                const bool idle = dtr && dtr + 0x40u <= PS2_RAM_SIZE && rdram[dtr + 2u] == 0u;
+                const uint32_t freeSum = sumList(r32(sj + 0x18u)), dataSum = sumList(r32(sj + 0x1Cu));
+                if (!idle || !want || want > 0x10000u || rdram[rna + 0x58u] != 1u || freeSum + dataSum == want)
+                {
+                    s_bad[r][c & 1u] = 0;
+                    continue;
+                }
+                if (++s_bad[r][c & 1u] != 30u)
+                    continue;
+                struct Nd
+                {
+                    uint32_t addr, ptr, len;
+                } nd[32];
+                uint32_t nn = 0;
+                for (uint32_t n = r32(sj + 0x18u), g = 0; n && g < 32u && nn < 32u; n = r32(n), ++g)
+                    nd[nn++] = {n, r32(n + 8u), r32(n + 0xCu)};
+                std::sort(nd, nd + nn, [](const Nd &x, const Nd &y) { return x.ptr < y.ptr; });
+                const uint32_t missing = want - freeSum;
+                uint32_t gapSum = 0;
+                for (uint32_t k = 0; k + 1u < nn; ++k)
+                    if (nd[k].ptr + nd[k].len < nd[k + 1u].ptr)
+                        gapSum += nd[k + 1u].ptr - (nd[k].ptr + nd[k].len);
+                uint32_t spanStart = nn ? nd[0].ptr : 0u;
+                uint32_t spanEnd = nn ? nd[nn - 1u].ptr + nd[nn - 1u].len : 0u;
+                uint32_t need = (nn && spanEnd - spanStart < want) ? want - (spanEnd - spanStart) : 0u;
+                if (nn && need && dataSum == 0u && gapSum + need == missing)
+                {
+                    const auto heldOld = [&](uint32_t a)
+                    {
+                        a &= 0x1FFFFFu;
+                        return g_iopHeldTick[a / 0x40u] && tick - (g_iopHeldTick[a / 0x40u] - 1u) >= 200u;
+                    };
+                    while (need && spanStart >= 0x40u && heldOld(spanStart - 0x40u))
+                    {
+                        spanStart -= 0x40u;
+                        need -= 0x40u;
+                    }
+                    while (need && heldOld(spanEnd))
+                    {
+                        spanEnd += 0x40u;
+                        need -= 0x40u;
+                    }
+                }
+                bool fixed = false;
+                if (dataSum == 0u && nn >= 1u && need == 0u && spanEnd - spanStart == want)
+                {
+                    const uint32_t head = r32(sj + 0x18u);
+                    uint32_t pool = r32(sj + 0x14u);
+                    const uint32_t tailField = r32(sj + 0xCu);
+                    for (uint32_t k = 0; k < nn; ++k)
+                    {
+                        if (nd[k].addr == head)
+                            continue;
+                        uint8_t *np = rdram + (nd[k].addr & 0x01FFFFFFu);
+                        *reinterpret_cast<uint32_t *>(np + 0x0u) = pool;
+                        *reinterpret_cast<uint32_t *>(np + 0x8u) = 0u;
+                        *reinterpret_cast<uint32_t *>(np + 0xCu) = 0u;
+                        pool = nd[k].addr;
+                        if (nd[k].addr == tailField)
+                            *reinterpret_cast<uint32_t *>(rdram + (sj & 0x01FFFFFFu) + 0xCu) = head;
+                    }
+                    uint8_t *hp = rdram + (head & 0x01FFFFFFu);
+                    *reinterpret_cast<uint32_t *>(hp + 0x8u) = spanStart;
+                    *reinterpret_cast<uint32_t *>(hp + 0xCu) = want;
+                    *reinterpret_cast<uint32_t *>(hp + 0x0u) = 0u;
+                    *reinterpret_cast<uint32_t *>(rdram + (sj & 0x01FFFFFFu) + 0x14u) = pool;
+                    fixed = true;
+                }
+                std::fprintf(stderr, "[UN5 adxheal] vsync %llu rna 0x%x canal %u: livre 0x%x de 0x%x -> %s\n", static_cast<unsigned long long>(tick), rna, c,
+                             freeSum, want, fixed ? "anel refeito" : "NAO consertado");
+            }
+        }
+    }
+
     void adxVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
     {
         g_adxTick = tick;
+        if (adxHealOn())
+            adxHeal(rdram, tick);
         // [teste] PS2_UN5_ADX_NOFIX=1: volta o ADXB_EndDecode original (sem o espelho da area extra do un5_overrides)
         static bool s_nofixDone = false;
         if (!s_nofixDone)
@@ -669,7 +829,7 @@ namespace
 
     void applyUn5AdxLog(PS2Runtime &runtime)
     {
-        if (!adxLogOn())
+        if (!adxLogOn() && !adxHealOn())
             return;
         installAdxHooks(runtime, std::make_index_sequence<sizeof(g_adxHooks) / sizeof(g_adxHooks[0])>{});
         if (const char *e = std::getenv("PS2_UN5_ADX_SJCALLS"))
