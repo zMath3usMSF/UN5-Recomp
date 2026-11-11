@@ -167,6 +167,52 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 @replace BTL:0x742748
     { float f = ctx->f[0] / static_cast<float>(1 << (g_un5FpsActorDt ? 0 : g_un5FpsShift)); uint32_t bits; std::memcpy(&bits, &f, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 16), 480), bits); }
 
+# Icones de item dropado (espantalho do treino, baus etc.; criados em 0x3c1160 -> 0x3c13e0 -> 0x380de0, classe com
+# vtable 0x5eb2f0, atualizados por quadro em 0x71f280 chamado de 0x381950). Era tudo por quadro, sem dt: em 60/120 o item
+# caia e quicava 2x/4x mais rapido. Agora o update roda todo quadro (movimento fluido) com os passos em 1/k:
+#  - fisica (0x720f40: vel += gravidade * dt, pos += vel * dt): o dt lido de 0x383470+0xB4 (4 pontos) vira 1/k;
+#  - altura +0x70 (+10 em 0x71f660, -6 em 0x71f7c0) e alfa +0x50 (+0.25, -0.1, -0.1 em 0x71fa40);
+#  - atracao ao jogador (0x71f880, pos += dir * dist/8): fracao 1/8 por quadro -> 1 - (1 - 1/8)^(1/k);
+#  - empurrao de colisao entre itens (0x7203a0, pos += empurrao) dividido por k;
+#  - contadores de quadros (+0x64, +0x68), timer +0x6c e o brilho +0xC (0x71f3b0..0x71f3dc) so andam num de cada k quadros.
+@after BTL:0x72101c
+    SET_GPR_U32(ctx, 8, un5FpsActorDtBits(GPR_U32(ctx, 8)));
+@after BTL:0x72107c
+    SET_GPR_U32(ctx, 8, un5FpsActorDtBits(GPR_U32(ctx, 8)));
+@after BTL:0x7210fc
+    SET_GPR_U32(ctx, 8, un5FpsActorDtBits(GPR_U32(ctx, 8)));
+@after BTL:0x72115c
+    SET_GPR_U32(ctx, 8, un5FpsActorDtBits(GPR_U32(ctx, 8)));
+@replace BTL:0x71f670
+    ctx->f[1] = ctx->f[1] + ctx->f[0] * (g_un5FpsShift ? 1.0f / static_cast<float>(1 << g_un5FpsShift) : 1.0f);
+@replace BTL:0x71f6a0
+    ctx->f[1] = ctx->f[1] + ctx->f[0] * (g_un5FpsShift ? 1.0f / static_cast<float>(1 << g_un5FpsShift) : 1.0f);
+@replace BTL:0x71f7d0
+    ctx->f[1] = ctx->f[1] - ctx->f[0] * (g_un5FpsShift ? 1.0f / static_cast<float>(1 << g_un5FpsShift) : 1.0f);
+@replace BTL:0x71f804
+    ctx->f[1] = ctx->f[1] - ctx->f[0] * (g_un5FpsShift ? 1.0f / static_cast<float>(1 << g_un5FpsShift) : 1.0f);
+@replace BTL:0x71fa64
+    ctx->f[0] = ctx->f[0] - ctx->f[1] * (g_un5FpsShift ? 1.0f / static_cast<float>(1 << g_un5FpsShift) : 1.0f);
+@after BTL:0x71f9f4
+    if (g_un5FpsShift)
+        ctx->f[0] = ctx->f[0] * 8.0f * un5FpsLerpK(0.125f);
+@after BTL:0x720424
+    if (g_un5FpsShift) {
+        const float s = 1.0f / static_cast<float>(1 << g_un5FpsShift);
+        for (uint32_t i = 0; i < 3; ++i) {
+            const uint32_t a = ADD32(GPR_U32(ctx, 29), 0x30u + 4u * i);
+            uint32_t b = READ32(a);
+            float f;
+            std::memcpy(&f, &b, sizeof(f));
+            f *= s;
+            std::memcpy(&b, &f, sizeof(b));
+            WRITE32(a, b);
+        }
+    }
+@before BTL:0x71f3b0
+    if (!un5FpsFrameStep())
+        goto label_71f3e0;
+
 # 0x7ada90: em 60/120 a escala lida de 0x1AC($v0) vira 1.0 (como o usuario).
 @after BTL:0x7adc30
     if (g_un5FpsShift)
