@@ -362,3 +362,10 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
     ctx->f[12] *= un5FpsAdvScale();
 @after 0x23ea6c
     ctx->f[20] *= un5FpsAdvScale();
+
+# Awakening (0x30f5a0, $a0 = bloco com +0x4 = tempo restante, +0x0 = estado): -1 por quadro (0x30f5d0) e o desconto extra
+# por contagem de bits (0x30f648). Em 60/120 fps so descontam num de cada k quadros do jogo, senao acaba mais rapido.
+@cond 0x30f5c8
+    GPR_S64(ctx, 2) <= 0 || !un5FpsFrameStep()
+@cond 0x30f63c
+    GPR_S64(ctx, 2) <= 0 || !un5FpsFrameStep()
