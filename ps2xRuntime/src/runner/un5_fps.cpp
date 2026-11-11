@@ -1352,3 +1352,15 @@ namespace
 }
 
 PS2_REGISTER_GAME_OVERRIDE("UN5 adv log", "SLES_556.05", 0x00100008u, 0u, applyUn5AdvLog);
+
+// [teste] 0x236600 (troca de mapa do RPG): PS2_UN5_FPS_MAPSW = mascara das correcoes (1 contadores, 2 deslocamento, 4 interpolacao); padrao 7
+int un5FpsMapSw(int bit)
+{
+    static const int mask = []() {
+        const char *e = std::getenv("PS2_UN5_FPS_MAPSW");
+        const int m = e ? std::atoi(e) : 7;
+        std::fprintf(stderr, "[UN5 fps] troca de mapa (0x236600): PS2_UN5_FPS_MAPSW = %d\n", m);
+        return m;
+    }();
+    return (mask & bit) != 0;
+}

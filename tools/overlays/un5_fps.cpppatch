@@ -23,6 +23,7 @@ void un5FpsWidgetTick(uint32_t obj);                                     // src/
 float un5FpsWidgetScale();                                               // src/runner/un5_fps.cpp: 1/k
 int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n); // src/runner/un5_fps.cpp
 int un5FpsFrameStep();                                                   // src/runner/un5_fps.cpp: 1 = anda neste quadro
+int un5FpsMapSw(int bit);                                                // 0x236600: PS2_UN5_FPS_MAPSW (bits 1 contadores, 2 deslocamento, 4 interpolacao)
 int un5FpsHitGate(uint32_t victim);                                      // src/runner/un5_fps.cpp: 1 = pode aceitar hit
 %end
 
@@ -325,32 +326,39 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 # (contador 0) e a troca no 12 so rodam num quadro que anda. O deslocamento (+0x9FC = 80, -21.6 por quadro, somado em
 # +0xA08) e as interpolacoes (+0x2C0.., +0x48) ficam em 1/k.
 @replace 0x2367b8
-    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 3) + un5FpsFrameStep());
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 3) + (un5FpsMapSw(1) ? un5FpsFrameStep() : 1));
 @cond 0x2367c0
-    GPR_U64(ctx, 3) != GPR_U64(ctx, 0) || !un5FpsFrameStep()
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 0) || (un5FpsMapSw(1) && !un5FpsFrameStep())
 @replace 0x2369c8
-    SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 4) + un5FpsFrameStep());
+    SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 4) + (un5FpsMapSw(1) ? un5FpsFrameStep() : 1));
 @cond 0x2369d4
-    GPR_U64(ctx, 3) != GPR_U64(ctx, 0) || !un5FpsFrameStep()
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 0) || (un5FpsMapSw(1) && !un5FpsFrameStep())
 @replace 0x236c98
-    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 3) + un5FpsFrameStep());
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 3) + (un5FpsMapSw(1) ? un5FpsFrameStep() : 1));
 @cond 0x236ca0
-    GPR_U64(ctx, 3) != GPR_U64(ctx, 0) || !un5FpsFrameStep()
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 0) || (un5FpsMapSw(1) && !un5FpsFrameStep())
 @after 0x2368a0
-    ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+    if (un5FpsMapSw(2)) ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
 @replace 0x2368d4
-    ctx->f[0] = ctx->f[0] + ctx->f[1] / static_cast<float>(1 << g_un5FpsShift);
+    ctx->f[0] = ctx->f[0] + (un5FpsMapSw(2) ? ctx->f[1] / static_cast<float>(1 << g_un5FpsShift) : ctx->f[1]);
 @after 0x23673c
-    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+    if (un5FpsMapSw(4)) ctx->f[13] = un5FpsLerpK(ctx->f[13]);
 @after 0x236758
-    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+    if (un5FpsMapSw(4)) ctx->f[13] = un5FpsLerpK(ctx->f[13]);
 @after 0x236774
-    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+    if (un5FpsMapSw(4)) ctx->f[13] = un5FpsLerpK(ctx->f[13]);
 @after 0x236908
-    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+    if (un5FpsMapSw(4)) ctx->f[13] = un5FpsLerpK(ctx->f[13]);
 @after 0x236930
-    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+    if (un5FpsMapSw(4)) ctx->f[13] = un5FpsLerpK(ctx->f[13]);
 @after 0x236cf0
-    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+    if (un5FpsMapSw(4)) ctx->f[13] = un5FpsLerpK(ctx->f[13]);
 @after 0x236d2c
-    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+    if (un5FpsMapSw(4)) ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+
+# Chakra do personagem (0x22cc00 soma f12 em +0x70 do ator): a recarga passiva (0x22f890 e 0x23e920) soma um valor por
+# quadro; em 60/120 fps cada quadro soma 1/k para encher na mesma velocidade de 30 fps.
+@after 0x22fa60
+    ctx->f[12] *= un5FpsAdvScale();
+@after 0x23ea6c
+    ctx->f[20] *= un5FpsAdvScale();
