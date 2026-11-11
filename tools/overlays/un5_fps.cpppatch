@@ -369,3 +369,10 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
     GPR_S64(ctx, 2) <= 0 || !un5FpsFrameStep()
 @cond 0x30f63c
     GPR_S64(ctx, 2) <= 0 || !un5FpsFrameStep()
+
+# Tick de interface/efeitos por quadro exibido (0x313b60): 0x316600 (widgets, $gp-0xE8, com gates proprios) e 0x355730
+# (gerenciador de efeitos, $gp-0xD0: objetos de efeito vtable 0x5E9F10 dos awakenings de buff, que giram e sobem). O
+# gerenciador de efeitos so avanca num de cada k quadros do jogo em 60/120 fps.
+@cond 0x313b88
+    GPR_U64(ctx, 4) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
+
