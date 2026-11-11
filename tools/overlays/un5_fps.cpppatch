@@ -319,3 +319,38 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 # acao ja acabou; o golpe nao andava. No modo reserva aceita anterior <= N < atual (un5FpsMoveLate).
 @cond 0x221bf8
     GPR_U64(ctx, 2) == GPR_U64(ctx, 0) && !un5FpsMoveLate(rdram, GPR_U32(ctx, 16), GPR_U32(ctx, 17), (int32_t)GPR_U32(ctx, 18))
+
+# Troca de lado/mapa do RPG (0x236600, estado +0x9F2: 0 saida, 1 travessia, 2 chegada; contador +0x9F4 por quadro). Os
+# contadores (4 quadros na saida, 12 na travessia, o inicio no 0) so andam num de cada k quadros do jogo; o inicio do estado
+# (contador 0) e a troca no 12 so rodam num quadro que anda. O deslocamento (+0x9FC = 80, -21.6 por quadro, somado em
+# +0xA08) e as interpolacoes (+0x2C0.., +0x48) ficam em 1/k.
+@replace 0x2367b8
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 3) + un5FpsFrameStep());
+@cond 0x2367c0
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 0) || !un5FpsFrameStep()
+@replace 0x2369c8
+    SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 4) + un5FpsFrameStep());
+@cond 0x2369d4
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 0) || !un5FpsFrameStep()
+@replace 0x236c98
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 3) + un5FpsFrameStep());
+@cond 0x236ca0
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 0) || !un5FpsFrameStep()
+@after 0x2368a0
+    ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+@replace 0x2368d4
+    ctx->f[0] = ctx->f[0] + ctx->f[1] / static_cast<float>(1 << g_un5FpsShift);
+@after 0x23673c
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@after 0x236758
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@after 0x236774
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@after 0x236908
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@after 0x236930
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@after 0x236cf0
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@after 0x236d2c
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
