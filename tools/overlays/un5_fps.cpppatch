@@ -382,3 +382,26 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 @before 0x2a3d40
     if (g_un5FpsShift)
         ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+
+# Varredura dos moveset slots dos personagens (0x5AC8C0, ver tools/overlays/un5_char_tables.txt): funcoes que rodam a cada
+# chamada enquanto o golpe esta ativo e agem dentro de uma janela de quadros (0x218D30) fazem k vezes mais coisas em 60/120.
+# ID 0x4F (0x2EE510): o avanco +0x998 += [sp+0x70] por chamada (0x2EF644) vira 1/k, como o do Naruto TS.
+@before 0x2ef644
+    if (g_un5FpsShift)
+        ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+# IDs 0x41 (0x2C1714), 0x47 (0x2D4DE0), 0x48 (0x2D752C), 0x49 (0x2DB574), 0x4D (0x2E4624/0x2E497C/0x2E4A4C): criam um efeito
+# (0x342EC0 / 0x227880 / 0x355410) a cada chamada dentro da janela. So criam num de cada k quadros do jogo.
+@cond 0x2c171c
+    GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
+@cond 0x2d4de8
+    GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
+@cond 0x2d7534
+    GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
+@cond 0x2db57c
+    GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
+@cond 0x2e462c
+    GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
+@cond 0x2e4984
+    GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
+@cond 0x2e4a54
+    GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
