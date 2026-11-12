@@ -411,3 +411,48 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 # a animacao andava a 1/k^2 (metade em 60). O delta passa a vir inteiro (x k) para o 0x1BF9A0 dividir uma vez so.
 @before 0x2a6014
     SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+
+# Varredura de velocidade de animacao (+0x94 do motion, 8.8, 0x100 = 1 quadro; avanco central 0x1bf9a0 ja divide por k).
+# (1) Animais de tinta do Sai (ID 0x5C, BTL 0x73A6D0) e outros objetos que gravam +0x94 = velocidade * 1AC do dono: o 1AC (1/k)
+# somado a divisao do 0x1bf9a0 deixava a animacao a 1/k^2. O fator k volta na gravacao, como nos atores do BTL acima.
+@after BTL:0x73ab94
+    if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x7aa838
+    if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x7aa8fc
+    if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x7c5668
+    if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x7f4f90
+    if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+@after 0x273238
+    if (g_un5FpsShift) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+@after 0x2e6750
+    if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+@after 0x2e67b4
+    if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+# (2) Objetos que copiam o +0x94 do dono (0xE70($s)+0x94, ja 256/k em 60/120) e avancam com 0x1bf9a0(obj, +0x94), como as garras do Gaara TS:
+# o delta passa a vir x k para a divisao do 0x1bf9a0 valer uma vez so. IDs 0x04 (0x25E750), 0x10 (0x26A638), 0x2F (0x287FFC), 0x3C (0x2AC5F4),
+# 0x3E (0x2B7398, 0x2B7558), 0x3F (0x2BB7A4), 0x49 (0x2D90EC, 0x2D9D9C), 0x4E (0x2ED478), 0x52 (0x2F68E4).
+@before 0x25e750
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x26a638
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x287ffc
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2ac5f4
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2b7398
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2b7558
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2bb7a4
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2d90ec
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2d9d9c
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2ed478
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2f68e4
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
