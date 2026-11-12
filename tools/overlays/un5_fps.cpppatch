@@ -405,3 +405,9 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
     GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
 @cond 0x2e4a54
     GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
+
+# Garras de Areia do Gaara TS (ID 0x3B): 0x2A5B50 (chamada pelo slot 2 0x2A60A0) copia o +0x94 do dono para cada garra
+# (0x2A5FE4) e avanca com 0x1BF9A0(garra, +0x94). Em 60/120 fps o +0x94 do dono ja e 256/k e o 0x1BF9A0 divide por k de novo:
+# a animacao andava a 1/k^2 (metade em 60). O delta passa a vir inteiro (x k) para o 0x1BF9A0 dividir uma vez so.
+@before 0x2a6014
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
