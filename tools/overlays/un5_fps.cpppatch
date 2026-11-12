@@ -470,3 +470,11 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
     if (g_un5FpsShift) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
 @after 0x309cdc
     if (g_un5FpsShift) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+
+# Cobras do Orochimaru (ID 0x59, 0x2FEAF0, chamada pelos slots continuos 0x2FE440/0x2FE4F0): +0x94 da cobra = +0x94 do dono (ja 256/k) ou,
+# no estado 0x2A, 1.16*256*1AC com o 1AC aplicado duas vezes (0x2FEEBC); depois 0x1BF9A0(cobra, +0x94) divide por k de novo. A
+# segunda multiplicacao por 1AC perde o fator (x k) e o delta passa x k no 0x1BF9A0 (como as garras do Gaara TS).
+@after 0x2feebc
+    if (g_un5FpsShift) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+@before 0x2fef0c
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
