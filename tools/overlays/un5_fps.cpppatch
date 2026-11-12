@@ -376,3 +376,9 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 @cond 0x313b88
     GPR_U64(ctx, 4) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
 
+# Avanco do ar O O O do Naruto TS (0x2A2F00, chamado pelo slot do golpe 0x2A2380): enquanto a janela do golpe esta aberta cada
+# chamada faz +0x994 = max(+0x994, 36) e depois += 12 (0x2A3D40). A janela dura o mesmo tempo, mas em 60/120 fps tem k vezes
+# mais chamadas: a rampa (36 -> 48 -> .. 84 em 30 fps) ia a 132 e o Naruto andava demais. O passo vira 12/k.
+@before 0x2a3d40
+    if (g_un5FpsShift)
+        ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
