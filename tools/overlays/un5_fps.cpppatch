@@ -456,3 +456,17 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
     SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
 @before 0x2f68e4
     SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+
+# Hit do Sai (ID 0x5C, slot 0x309610, ex. dragao do O O Cima Bola): grava os multiplicadores da repulsao (+0x9A0/+0x9A8/+0x9AC do alvo)
+# como valor * 1AC do atacante, e compara quadros*2*1AC com 128. O 1AC e 1.0 em 30 fps mas 1/k em 60/120: a repulsao saia k vezes
+# menor e a comparacao escolhia outro ramo. O k volta nas cinco contas (1AC em unidades de 30 fps, como 0x23c854).
+@after 0x30989c
+    if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+@after 0x309c10
+    if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+@after 0x309c8c
+    if (g_un5FpsShift) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+@after 0x309cb4
+    if (g_un5FpsShift) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+@after 0x309cdc
+    if (g_un5FpsShift) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
