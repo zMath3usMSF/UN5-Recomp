@@ -1,5 +1,5 @@
 import struct,sys
-d=open(r"C:\Users\zMath3usMSF\Desktop\UN5Decomp\SLES_556.05","rb").read()
+d=open(__import__("sys").argv[1],"rb").read()  # path to your own SLES_556.05
 assert d[:4]==b'\x7fELF'
 phoff=struct.unpack_from('<I',d,0x1c)[0]; phnum=struct.unpack_from('<H',d,0x2c)[0]; phes=struct.unpack_from('<H',d,0x2a)[0]
 segs=[]

@@ -31,6 +31,8 @@ extern std::atomic<uint32_t> g_un5MpegSyncDropped;
 
 void ps2SetVideoModePal(bool pal); // EeScheduler.cpp
 void ps2NoteGameFrame();            // ps2_runtime.cpp (FPS do contador na tela)
+extern "C" __declspec(dllimport) short __stdcall GetAsyncKeyState(int vKey);
+#pragma comment(lib, "user32.lib")
 extern void (*g_un5DiagLog)(const char *line); // MPEG.cpp
 extern std::atomic<uint32_t> g_ps2VBlankPeriodUs; // EeScheduler.cpp
 
@@ -589,8 +591,34 @@ namespace
         }
     }
 
+    // [UN5 F9] Num quadro depois do F9, grava cada sceVu0MulMatrix (ra, ponteiros, a, b, resultado).
+    int g_un5CallLogFrames = 0;
+    bool g_un5ForceDump = false; // dump automatico (corredor no mesmo tempo do savestate camera2)
+    std::FILE *un5CallLog()
+    {
+        static std::FILE *f = std::fopen("un5_f9_calls.txt", "w");
+        return f;
+    }
+
+    void un5CallLogMatrix(uint8_t *rdram, PS2Runtime *runtime, const char *label, uint32_t a)
+    {
+        std::FILE *f = un5CallLog();
+        std::fprintf(f, "  %s@%x:", label, a);
+        for (uint32_t i = 0; i < 16u; ++i)
+            std::fprintf(f, "%s%.6g", (i % 4u) ? " " : " | ", guestF32Any(rdram, runtime, a + i * 4u));
+        std::fprintf(f, "\n");
+    }
+
     void loggedVu0MulMatrix(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
+        const bool f9Log = g_un5CallLogFrames > 0 && un5CallLog();
+        if (f9Log)
+        {
+            std::fprintf(un5CallLog(), "MulMatrix ra=0x%x dst=%x a1=%x a2=%x\n", getRegU32(ctx, 31), getRegU32(ctx, 4), getRegU32(ctx, 5), getRegU32(ctx, 6));
+            un5CallLogMatrix(rdram, runtime, "a1", getRegU32(ctx, 5));
+            un5CallLogMatrix(rdram, runtime, "a2", getRegU32(ctx, 6));
+        }
+        const uint32_t f9Dst = getRegU32(ctx, 4);
         ++g_vu0MulMatrixCalls;
         const uint32_t dst = getRegU32(ctx, 4);
         const uint32_t m0 = getRegU32(ctx, 5);
@@ -605,6 +633,8 @@ namespace
             std::fprintf(stderr, "\n");
         }
         g_origVu0MulMatrix(rdram, ctx, runtime);
+        if (f9Log)
+            un5CallLogMatrix(rdram, runtime, "out", f9Dst);
         static uint32_t s_meshMulCalls = 0u;
         if (ra == 0x00194694u && ((++s_meshMulCalls) <= 6u || (s_meshMulCalls % 3000u) == 0u))
         {
@@ -637,13 +667,21 @@ namespace
     void logPadObj(const char *tag, uint8_t *rdram, uint32_t obj, uint32_t ra, uint8_t before)
     {
         const uint8_t after = rdram[(obj + 0x43u) & PS2_RAM_MASK];
-        if (g_padLogCount >= 200u || (before == after && tag[0] == 's'))
+        if (g_padLogCount >= 2000u || (before == after && tag[0] == 's'))
             return;
         ++g_padLogCount;
         auto b = [&](uint32_t off) { return static_cast<unsigned>(rdram[(obj + off) & PS2_RAM_MASK]); };
         std::fprintf(stderr, "[UN5 pad] %s obj=0x%x porta=%u slot=%u estado 0x%02x->0x%02x modo(+42)=%u +41=%u data=%02x %02x %02x %02x botoes(+64)=0x%x terminou=%d\n",
                      tag, obj, b(0x47), b(0x48), before, after, b(0x42), b(0x41), b(8), b(9), b(10), b(11),
                      rdU32(rdram, obj + 0x64u), 1);
+        std::string raw;
+        char hx[8];
+        for (uint32_t i = 0; i < 0x80u; ++i)
+        {
+            std::snprintf(hx, sizeof(hx), "%s%02x", (i % 16u) ? "" : " |", b(i));
+            raw += hx;
+        }
+        un5SomTxt("PAD %s obj=0x%x ra=0x%x estado 0x%02x->0x%02x botoes(+64)=0x%x obj[0..7f]:%s", tag, obj, ra, before, after, rdU32(rdram, obj + 0x64u), raw.c_str());
         (void)ra;
     }
 
@@ -1558,10 +1596,139 @@ namespace
     }
 
     // Mede o ritmo do loop principal (0x108320 = troca de quadro do jogo).
+    void un5MathSelfTest(uint8_t *rdram, const R5900Context *liveCtx, PS2Runtime *runtime);
+    uint32_t g_un5Frame = 0u;
+    std::FILE *un5AxisFile()
+    {
+        static std::FILE *f = std::fopen("un5_axis.txt", "w");
+        return f;
+    }
+    void un5DumpAng(uint32_t frame);
+    void un5DumpMemHotkey(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+    void un5ReevalHotkey(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+    // [UN5 pilha] O jr $ra de 0x31b4e0 volta para 0xde6dd0 (ponteiro de objeto) no acerto do soco.
+    // Confere o quadro de 0x80 bytes do chamador antes/depois de 0x1bf9a0, 0x1bfeb0 e 0x31cc50
+    // quando chamadas de dentro de 0x31b4e0, e mostra o que mudou.
+    struct Un5StackWatch
+    {
+        uint32_t addr;
+        PS2Runtime::RecompiledFunction orig;
+    };
+    Un5StackWatch g_un5StackWatch[4] = {{0x001BF9A0u, nullptr}, {0x001BFEB0u, nullptr}, {0x0031CC50u, nullptr}, {0x0031B4E0u, nullptr}};
+
+    template <int I>
+    void un5StackWatched(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t ra = getRegU32(ctx, 31);
+        if (I == 3)
+        {
+            // 0x31b4e0: ra de entrada fora do codigo (main 0x100000-0x5fffff, overlays 0x6c6d00-0x93ffff)?
+            static std::atomic<unsigned> s_entryLogs{0u};
+            const bool bad = ra < 0x100000u || (ra >= 0x600000u && ra < 0x6C6D00u) || ra >= 0x940000u;
+            if (bad && s_entryLogs.fetch_add(1u) < 50u)
+                std::fprintf(stderr, "[UN5 pilha] 0x31b4e0 entrou com ra=0x%x a0=0x%x sp=0x%x pc=0x%x\n", ra, getRegU32(ctx, 4),
+                             getRegU32(ctx, 29), ctx->pc);
+            g_un5StackWatch[I].orig(rdram, ctx, runtime);
+            return;
+        }
+        const uint32_t sp = getRegU32(ctx, 29) & 0x1FFFFFFu;
+        const bool watch = ra >= 0x0031B4E0u && ra < 0x0031B6D0u && sp + 0x80u <= 0x2000000u;
+        uint32_t before[32];
+        if (watch)
+            std::memcpy(before, rdram + sp, sizeof(before));
+        const uint32_t a0 = getRegU32(ctx, 4);
+        g_un5StackWatch[I].orig(rdram, ctx, runtime);
+        if (!watch)
+            return;
+        static std::atomic<unsigned> s_logs{0u};
+        for (uint32_t i = 0; i < 32u; ++i)
+        {
+            uint32_t now;
+            std::memcpy(&now, rdram + sp + i * 4u, 4u);
+            if (now != before[i] && s_logs.fetch_add(1u) < 200u)
+                std::fprintf(stderr, "[UN5 pilha] func 0x%x (ra=0x%x a0=0x%x sp=0x%x) mudou quadro do chamador +0x%02x: %08x -> %08x\n",
+                             g_un5StackWatch[I].addr, ra, a0, sp, i * 4u, before[i], now);
+        }
+    }
+
+    // [UN5 ccs] PS2_UN5_CCSLOG=1: cada carga de .ccs (0x116fe0) e a carga dos arquivos comuns
+    // (0x1edd50: cw2/effect0x/gauge/particle/shade) vao para o stderr, com o retorno.
+    const bool g_un5CcsLog = [] { const char *e = std::getenv("PS2_UN5_CCSLOG"); return e && e[0] == '1'; }();
+    PS2Runtime::RecompiledFunction g_origCcsLoad = nullptr;
+    PS2Runtime::RecompiledFunction g_origCmnLoad = nullptr;
+    void un5CcsLoad(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t a0 = getRegU32(ctx, 4), a1 = getRegU32(ctx, 5), ra = getRegU32(ctx, 31);
+        const std::string name = guestString(rdram, a0);
+        g_origCcsLoad(rdram, ctx, runtime);
+        std::fprintf(stderr, "[UN5 ccs] quadro %u carga '%s' a1=%u ra=0x%x -> v0=0x%x\n", g_un5Frame, name.c_str(), a1, ra, getRegU32(ctx, 2));
+    }
+    void un5CmnLoad(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        std::fprintf(stderr, "[UN5 ccs] quadro %u arquivos comuns: inicio (ra=0x%x)\n", g_un5Frame, getRegU32(ctx, 31));
+        g_origCmnLoad(rdram, ctx, runtime);
+        std::fprintf(stderr, "[UN5 ccs] quadro %u arquivos comuns: fim\n", g_un5Frame);
+    }
+
+    // PS2_UN5_RAMDUMP_SECS=a,b: grava a RAM do EE em ps2_debug_dumps/un5_ee_<s>.bin nesses segundos.
+    void un5TimedRamDump(uint8_t *rdram)
+    {
+        static const std::vector<double> s_secs = []
+        {
+            std::vector<double> v;
+            for (const char *p = std::getenv("PS2_UN5_RAMDUMP_SECS"); p && *p;)
+            {
+                char *end = nullptr;
+                const double t = std::strtod(p, &end);
+                if (end == p)
+                    break;
+                v.push_back(t);
+                p = (*end == ',') ? end + 1 : end;
+            }
+            return v;
+        }();
+        static const auto s_t0 = std::chrono::steady_clock::now();
+        static size_t s_next = 0u;
+        if (s_next >= s_secs.size() ||
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - s_t0).count() < s_secs[s_next])
+            return;
+        char name[160];
+        std::snprintf(name, sizeof(name), "ps2_debug_dumps/un5_ee_%05.1f.bin", s_secs[s_next++]);
+        if (std::FILE *f = std::fopen(name, "wb"))
+        {
+            std::fwrite(rdram, 1, 32u * 1024u * 1024u, f);
+            std::fclose(f);
+            std::fprintf(stderr, "[UN5 dump] %s (quadro %u)\n", name, g_un5Frame);
+        }
+    }
+
     PS2Runtime::RecompiledFunction g_origFlip = nullptr;
     void loggedFlip(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         ps2NoteGameFrame();
+        un5TimedRamDump(rdram);
+        {
+            static uint32_t s_angFrame = 0u;
+            if ((++s_angFrame % 60u) == 0u)
+                un5DumpAng(s_angFrame);
+        }
+        if (g_un5CallLogFrames > 0)
+        {
+            --g_un5CallLogFrames;
+            if (un5CallLog())
+                std::fprintf(un5CallLog(), "----- fim do quadro\n"), std::fflush(un5CallLog());
+        }
+        un5DumpMemHotkey(rdram, ctx, runtime);
+        un5ReevalHotkey(rdram, ctx, runtime);
+        ++g_un5Frame;
+        if (un5AxisFile() && (g_un5Frame % 60u) == 0u)
+            std::fflush(un5AxisFile());
+        static bool s_mathTested = false;
+        if (!s_mathTested)
+        {
+            s_mathTested = true;
+            un5MathSelfTest(rdram, ctx, runtime);
+        }
         using clock = std::chrono::steady_clock;
         static clock::time_point last{};
         static uint64_t lastTick = 0u;
@@ -1604,6 +1771,32 @@ namespace
                          spanMs, static_cast<unsigned long long>(tick - lastTick), busyMs, shown, dropped);
             un5SomTxt("RITMO 60 quadros em %.0f ms vsyncs=%llu flip=%.0f ms video mostrados=%u descartados=%u", spanMs,
                       static_cast<unsigned long long>(tick - lastTick), busyMs, shown, dropped);
+            // [UN5 tex0] PS2_TEX0_SCAN=1: procura na RAM do EE os TEX0 das faiscas (sem os bits de CLD)
+            // e mostra onde estao, com 64 bytes antes e 32 depois.
+            static const bool s_tex0Scan = std::getenv("PS2_TEX0_SCAN") != nullptr;
+            if (s_tex0Scan)
+            {
+                static const uint64_t kVals[] = {0x0005958595b05f30ull, 0x000596c596c05da0ull, 0x0005900555b05480ull};
+                const uint64_t mask = 0x1FFFFFFFFFFFFFFFull;
+                unsigned hits = 0u;
+                for (uint32_t a = 0; a + 8u <= 0x2000000u && hits < 12u; a += 8u)
+                {
+                    uint64_t v;
+                    std::memcpy(&v, rdram + a, 8u);
+                    for (uint64_t k : kVals)
+                    {
+                        if ((v & mask) != k)
+                            continue;
+                        ++hits;
+                        std::fprintf(stderr, "[UN5 tex0] 0x%08x = %016llx |", a, static_cast<unsigned long long>(v));
+                        for (int o = -64; o < 32; o += 4)
+                            if (a + o < 0x2000000u)
+                                std::fprintf(stderr, "%s%08x", o == 0 ? " [" : " ", rdU32(rdram, a + o));
+                        std::fprintf(stderr, "\n");
+                    }
+                }
+                std::fprintf(stderr, "[UN5 tex0] varredura: %u ocorrencias\n", hits);
+            }
             {
                 const uint32_t q = rdU32(rdram, kUn5Gp - 0x3C8u);
                 const uint32_t movie = rdU32(rdram, kUn5Gp - 0x3B4u);
@@ -1672,6 +1865,13 @@ namespace
     PS2Runtime::RecompiledFunction g_origMovAudioReady = nullptr;
     PS2Runtime::RecompiledFunction g_origMovAudioCb = nullptr;
 
+    // ADXB_CopyExtraBufSte (0x127078)(buf, n, offR, cnt): o decodificador ADX da CRI escreve as
+    // amostras que passam do fim do anel de PCM (n amostras por canal) numa area extra logo depois
+    // e esta funcao copia de volta para o inicio do anel: L de buf+n para buf, R de buf+offR+n
+    // para buf+offR (memcpy2 0x127048, 16 bits). No recompilado a copia do R (o tail-call depois da
+    // primeira chamada) deixava o inicio do anel R com o pedaco antigo: a cada 8192 amostras
+    // (341 ms a 24 kHz) o canal direito tocava ~4 ms velhos = as pipocadas da tela de titulo.
+    // Aqui as duas copias sao feitas direto, sem chamada intermediaria.
     // ADXB_EndDecode (0x127108)(adxb): o anel de PCM do ADX (24 kHz) e [L: n][extra L][R: n][extra R],
     // R em buf+offR (offR = n + 96). Quem le o anel para mandar ao IOP le alem do fim do canal R
     // (as 96 amostras da area extra) em vez de voltar ao inicio; a area extra so e atualizada
@@ -1926,6 +2126,550 @@ namespace
         g_origResetGraph(rdram, ctx, runtime);
     }
 
+    // [UN5 teste] Roda uma vez as funcoes de matematica recompiladas do jogo com entradas
+    // conhecidas e compara com o host. Saida: linhas "[UN5 mat]" no stderr.
+    void un5MathSelfTest(uint8_t *rdram, const R5900Context *liveCtx, PS2Runtime *runtime)
+    {
+        std::FILE *matf = std::fopen("un5_mat.txt", "w");
+        if (!matf)
+            matf = stderr;
+        auto run = [&](uint32_t addr, R5900Context &c) -> bool {
+            PS2Runtime::RecompiledFunction fn = runtime->lookupFunction(addr);
+            if (!fn)
+                return false;
+            c.r[31] = _mm_set_epi64x(0, 0x00100008);
+            c.pc = addr;
+            fn(rdram, &c, runtime);
+            return true;
+        };
+        auto setD = [](R5900Context &c, int reg, double v) {
+            uint64_t raw;
+            std::memcpy(&raw, &v, 8);
+            c.r[reg] = _mm_set_epi64x(0, static_cast<int64_t>(raw));
+        };
+        auto getD = [](const R5900Context &c, int reg) {
+            const uint64_t raw = static_cast<uint64_t>(_mm_extract_epi64(c.r[reg], 0));
+            double v;
+            std::memcpy(&v, &raw, 8);
+            return v;
+        };
+        struct F1 { const char *name; uint32_t addr; float (*host)(float); };
+        const F1 f1[] = {
+            {"sinf", 0x001700A8u, [](float x) { return std::sin(x); }},
+            {"cosf", 0x0016FD78u, [](float x) { return std::cos(x); }},
+            {"tanf", 0x00170190u, [](float x) { return std::tan(x); }},
+            {"atanf", 0x0016FAA8u, [](float x) { return std::atan(x); }},
+            {"acosf", 0x0016C2A8u, [](float x) { return std::acos(x); }},
+            {"asinf", 0x0016C6D0u, [](float x) { return std::asin(x); }},
+            {"sqrtf", 0x0016D000u, [](float x) { return std::sqrt(x); }},
+            {"fabsf", 0x0016FE50u, [](float x) { return std::fabs(x); }},
+            {"floorf", 0x0016FE78u, [](float x) { return std::floor(x); }},
+        };
+        const float in1[] = {0.5f, -0.5f, 0.785398f, 2.0f, -2.5f, 0.1f};
+        for (const F1 &f : f1)
+            for (float x : in1)
+            {
+                R5900Context c = *liveCtx;
+                c.f[12] = x;
+                c.f[0] = -12345.0f;
+                if (!run(f.addr, c))
+                    continue;
+                const float want = f.host(x);
+                const bool ok = (std::isnan(want) && std::isnan(c.f[0])) || std::fabs(c.f[0] - want) <= 1e-4f * std::max(1.0f, std::fabs(want));
+                std::fprintf(matf, "[UN5 mat] %s %-6s(%g) = %.7g host %.7g\n", ok ? "ok  " : "ERRO", f.name, x, c.f[0], want);
+            }
+        const float yx[][2] = {{1.f, 1.f}, {1.f, -1.f}, {-1.f, -1.f}, {-1.f, 1.f}, {0.f, -1.f}, {0.5f, 2.f}, {-3.f, 0.25f}};
+        for (auto &p : yx)
+        {
+            R5900Context c = *liveCtx;
+            c.f[12] = p[0];
+            c.f[13] = p[1];
+            c.f[0] = -12345.0f;
+            if (run(0x0016CA70u, c))
+            {
+                const float want = std::atan2(p[0], p[1]);
+                std::fprintf(matf, "[UN5 mat] %s atan2f(%g,%g) = %.7g host %.7g\n", std::fabs(c.f[0] - want) < 1e-4f ? "ok  " : "ERRO", p[0], p[1], c.f[0], want);
+            }
+            c = *liveCtx;
+            setD(c, 4, p[0]);
+            setD(c, 5, p[1]);
+            if (run(0x0016B270u, c))
+            {
+                const double want = std::atan2(static_cast<double>(p[0]), static_cast<double>(p[1]));
+                std::fprintf(matf, "[UN5 mat] %s atan2(%g,%g) = %.10g host %.10g\n", std::fabs(getD(c, 2) - want) < 1e-9 ? "ok  " : "ERRO", p[0], p[1], getD(c, 2), want);
+            }
+        }
+        const double ind[] = {0.5, -0.5, 2.0, 3.5, -7.25, 10.0};
+        struct D1 { const char *name; uint32_t addr; double (*host)(double); };
+        const D1 d1[] = {
+            {"sin", 0x0016F970u, [](double x) { return std::sin(x); }},
+            {"cos", 0x0016F388u, [](double x) { return std::cos(x); }},
+            {"atan", 0x0016EE78u, [](double x) { return std::atan(x); }},
+            {"sqrt", 0x0016BF88u, [](double x) { return std::sqrt(x); }},
+            {"floor", 0x0016F4E8u, [](double x) { return std::floor(x); }},
+            {"fabs", 0x0016F4B0u, [](double x) { return std::fabs(x); }},
+        };
+        for (const D1 &f : d1)
+            for (double x : ind)
+            {
+                R5900Context c = *liveCtx;
+                setD(c, 4, x);
+                if (!run(f.addr, c))
+                    continue;
+                const double want = f.host(x);
+                const double got = getD(c, 2);
+                const bool ok = (std::isnan(want) && std::isnan(got)) || std::fabs(got - want) <= 1e-9 * std::max(1.0, std::fabs(want));
+                std::fprintf(matf, "[UN5 mat] %s %-6s(%g) = %.10g host %.10g\n", ok ? "ok  " : "ERRO", f.name, x, got, want);
+            }
+        // float <-> double do compilador (0x172108 = __extendsfdf2, 0x172cc0 = __truncdfsf2).
+        for (float x : in1)
+        {
+            R5900Context c = *liveCtx;
+            c.f[12] = x;
+            if (run(0x00172108u, c))
+                std::fprintf(matf, "[UN5 mat] %s extendsfdf2(%g) = %.10g\n", getD(c, 2) == static_cast<double>(x) ? "ok  " : "ERRO", x, getD(c, 2));
+            c = *liveCtx;
+            setD(c, 4, static_cast<double>(x) * 1.5);
+            if (run(0x00172CC0u, c))
+                std::fprintf(matf, "[UN5 mat] %s truncdfsf2(%g) = %.7g\n", c.f[0] == static_cast<float>(static_cast<double>(x) * 1.5) ? "ok  " : "ERRO", static_cast<double>(x) * 1.5, c.f[0]);
+        }
+        // atan2 double em faixas grandes de |y/x| e helpers de soft-float.
+        const double yx2[][2] = {{24.6, -1.0}, {1.0, -0.04}, {-24.6, -1.0}, {100.0, -1.0}, {24.6, 1.0}, {0.9857, -0.04}, {3.0, -0.5}, {1.0, -0.4}, {1.0, -0.3}, {1e-3, -1.0}};
+        for (auto &p : yx2)
+        {
+            R5900Context c = *liveCtx;
+            setD(c, 4, p[0]);
+            setD(c, 5, p[1]);
+            if (run(0x0016B270u, c))
+            {
+                const double want = std::atan2(p[0], p[1]);
+                std::fprintf(matf, "[UN5 mat] %s atan2(%g,%g) = %.10g host %.10g\n", std::fabs(getD(c, 2) - want) < 1e-9 ? "ok  " : "ERRO", p[0], p[1], getD(c, 2), want);
+            }
+        }
+        const double ab[][2] = {{3.141592653589793, 1.5306}, {1.5306, 1.2246e-16}, {2.0, 0.5}, {-1.5, 2.25}, {24.6, -1.0}, {1.0, 3.0}, {1e10, 1e-10}, {0.75, 0.75}};
+        struct D2 { const char *name; uint32_t addr; double (*host)(double, double); };
+        const D2 d2[] = {
+            {"sub172598", 0x00172598u, [](double a, double b) { return a - b; }},
+            {"add172540?", 0x00172540u, [](double a, double b) { return a + b; }},
+            {"div172888", 0x00172888u, [](double a, double b) { return a / b; }},
+        };
+        for (const D2 &f : d2)
+            for (auto &p : ab)
+            {
+                R5900Context c = *liveCtx;
+                setD(c, 4, p[0]);
+                setD(c, 5, p[1]);
+                if (!run(f.addr, c))
+                    continue;
+                const double want = f.host(p[0], p[1]);
+                const double got = getD(c, 2);
+                std::fprintf(matf, "[UN5 mat] %s %s(%g,%g) = %.17g host %.17g\n", std::fabs(got - want) <= 1e-12 * std::max(1.0, std::fabs(want)) ? "ok  " : "ERRO", f.name, p[0], p[1], got, want);
+            }
+        // dpmul / dpcmp / conversoes.
+        for (auto &p : ab)
+        {
+            R5900Context c = *liveCtx;
+            setD(c, 4, p[0]);
+            setD(c, 5, p[1]);
+            if (run(0x00172600u, c))
+                std::fprintf(matf, "[UN5 mat] %s dpmul(%g,%g) = %.17g host %.17g\n", getD(c, 2) == p[0] * p[1] ? "ok  " : "ERRO", p[0], p[1], getD(c, 2), p[0] * p[1]);
+            c = *liveCtx;
+            setD(c, 4, p[0]);
+            setD(c, 5, p[1]);
+            if (run(0x00172AE8u, c))
+            {
+                const int32_t got = static_cast<int32_t>(getRegU32(&c, 2));
+                const int want = (p[0] < p[1]) ? -1 : (p[0] > p[1] ? 1 : 0);
+                std::fprintf(matf, "[UN5 mat] %s dpcmp(%g,%g) = %d (v0 64=0x%llx) quer sinal %d\n", ((got < 0) == (want < 0) && (got > 0) == (want > 0)) ? "ok  " : "ERRO", p[0], p[1], got,
+                             static_cast<unsigned long long>(_mm_extract_epi64(c.r[2], 0)), want);
+            }
+        }
+        const double cv[] = {0.0, 1.0, -1.0, 128.0, 447.5, -3.75, 65536.0, 4294967296.0, 1e12, -1e12};
+        for (double x : cv)
+        {
+            R5900Context c = *liveCtx;
+            setD(c, 4, x);
+            if (run(0x00172BF0u, c))
+                std::fprintf(matf, "[UN5 mat] %s dptoli(%g) = %lld (v0 64=0x%llx)\n", static_cast<int64_t>(static_cast<int32_t>(getRegU32(&c, 2))) == static_cast<int64_t>(static_cast<int32_t>(x)) ? "ok  " : "ERRO?", x,
+                             static_cast<long long>(_mm_extract_epi64(c.r[2], 0)), static_cast<unsigned long long>(_mm_extract_epi64(c.r[2], 0)));
+            c = *liveCtx;
+            setD(c, 4, x);
+            if (run(0x00172D18u, c))
+                std::fprintf(matf, "[UN5 mat] info dptoul(%g) = 0x%llx\n", x, static_cast<unsigned long long>(_mm_extract_epi64(c.r[2], 0)));
+            c = *liveCtx;
+            c.r[4] = _mm_set_epi64x(0, static_cast<int64_t>(x));
+            if (run(0x00172B38u, c))
+                std::fprintf(matf, "[UN5 mat] %s litodp(%lld) = %.17g\n", getD(c, 2) == static_cast<double>(static_cast<int32_t>(static_cast<int64_t>(x))) ? "ok  " : "ERRO?", static_cast<long long>(x), getD(c, 2));
+            c = *liveCtx;
+            c.f[12] = static_cast<float>(x);
+            if (run(0x00171E58u, c))
+                std::fprintf(matf, "[UN5 mat] info fixunssfdi(%g) = 0x%llx\n", x, static_cast<unsigned long long>(_mm_extract_epi64(c.r[2], 0)));
+        }
+        if (matf != stderr)
+            std::fclose(matf);
+        std::fflush(stderr);
+    }
+
+    // [UN5 angulos] Quem chama as funcoes de rotacao/trigonometria e com qual angulo.
+    // Arquivo un5_ang.txt, um bloco a cada 60 trocas de quadro.
+    enum Un5ArgKind { kArgF12, kArgD0, kArgD01, kArgVecA2, kArgAnim, kArgObj };
+    struct Un5AngFn
+    {
+        const char *name;
+        uint32_t addr;
+        Un5ArgKind kind;
+        PS2Runtime::RecompiledFunction orig;
+    };
+    Un5AngFn g_un5Ang[] = {
+        {"RotZ", 0x00153170u, kArgF12, nullptr},
+        {"RotX", 0x00153218u, kArgF12, nullptr},
+        {"RotY", 0x001532C0u, kArgF12, nullptr},
+        {"RotXYZ", 0x00153368u, kArgVecA2, nullptr},
+        {"sinf", 0x001700A8u, kArgF12, nullptr},
+        {"cosf", 0x0016FD78u, kArgF12, nullptr},
+        {"tanf", 0x00170190u, kArgF12, nullptr},
+        {"atanf", 0x0016FAA8u, kArgF12, nullptr},
+        {"atan2f", 0x0016CA70u, kArgF12, nullptr},
+        {"acosf", 0x0016C2A8u, kArgF12, nullptr},
+        {"asinf", 0x0016C6D0u, kArgF12, nullptr},
+        {"sin", 0x0016F970u, kArgD0, nullptr},
+        {"cos", 0x0016F388u, kArgD0, nullptr},
+        {"atan", 0x0016EE78u, kArgD0, nullptr},
+        {"atan2", 0x0016B270u, kArgD01, nullptr},
+        {"dadd", 0x00172540u, kArgD01, nullptr},
+        {"dsub", 0x00172598u, kArgD01, nullptr},
+        {"ddiv", 0x00172888u, kArgD01, nullptr},
+        {"dmul", 0x00172600u, kArgD01, nullptr},
+        {"dcmp", 0x00172AE8u, kArgD01, nullptr},
+        {"fixunssfdi", 0x00171E58u, kArgF12, nullptr},
+        {"fixsfdi", 0x00171F80u, kArgF12, nullptr},
+        {"floatdisf", 0x00171BE0u, kArgF12, nullptr},
+        {"AnimRot", 0x001A7B70u, kArgAnim, nullptr},
+        {"AnimKey", 0x001A8280u, kArgAnim, nullptr},
+        {"ObjMtx", 0x001A0270u, kArgObj, nullptr},
+    };
+    constexpr size_t kUn5AngCount = sizeof(g_un5Ang) / sizeof(g_un5Ang[0]);
+    struct Un5AngSite
+    {
+        uint32_t fn, ra, calls;
+        float a[3];
+        float lo, hi;
+        float ret;
+    };
+    std::vector<Un5AngSite> g_un5AngSites;
+    std::mutex g_un5AngMutex;
+
+    double un5RegD(const R5900Context *ctx, int reg)
+    {
+        const uint64_t raw = static_cast<uint64_t>(_mm_extract_epi64(ctx->r[reg], 0));
+        double v;
+        std::memcpy(&v, &raw, sizeof(v));
+        return v;
+    }
+
+    template <size_t N>
+    void un5AngTraced(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const Un5AngFn &f = g_un5Ang[N];
+        const uint32_t ra = getRegU32(ctx, 31);
+        float a[3] = {};
+        switch (f.kind)
+        {
+        case kArgF12: a[0] = ctx->f[12]; a[1] = ctx->f[13]; break;
+        case kArgD0: a[0] = static_cast<float>(un5RegD(ctx, 4)); break;
+        case kArgD01: a[0] = static_cast<float>(un5RegD(ctx, 4)); a[1] = static_cast<float>(un5RegD(ctx, 5)); break;
+        case kArgVecA2: std::memcpy(a, rdram + (getRegU32(ctx, 6) & PS2_RAM_MASK), sizeof(a)); break;
+        case kArgAnim: a[0] = static_cast<float>(static_cast<int32_t>(getRegU32(ctx, 6))); a[1] = static_cast<float>(getRegU32(ctx, 7)); break;
+        case kArgObj: std::memcpy(a, rdram + (getRegU32(ctx, 6) & PS2_RAM_MASK), sizeof(a)); break;
+        }
+        const uint32_t outMtx = getRegU32(ctx, 4);
+        f.orig(rdram, ctx, runtime);
+        float ret = 0.0f;
+        if (f.kind == kArgD0 || f.kind == kArgD01)
+            ret = (f.addr == 0x00172AE8u) ? static_cast<float>(static_cast<int32_t>(getRegU32(ctx, 2))) : static_cast<float>(un5RegD(ctx, 2));
+        else if (f.kind == kArgAnim)
+        {
+            // Linha 0 e 1 da matriz de saida (rotacao) em a[2] e ret.
+            float m[8];
+            std::memcpy(m, rdram + (outMtx & PS2_RAM_MASK), sizeof(m));
+            a[2] = m[1];
+            ret = m[4];
+        }
+        else if (f.kind != kArgObj && N >= 4)
+            ret = ctx->f[0];
+        std::lock_guard<std::mutex> lock(g_un5AngMutex);
+        for (Un5AngSite &site : g_un5AngSites)
+        {
+            if (site.fn == N && site.ra == ra && (f.kind != kArgAnim || site.a[1] == a[1]))
+            {
+                ++site.calls;
+                std::memcpy(site.a, a, sizeof(a));
+                site.lo = std::min(site.lo, a[0]);
+                site.hi = std::max(site.hi, a[0]);
+                site.ret = ret;
+                return;
+            }
+        }
+        if (g_un5AngSites.size() < 512u)
+            g_un5AngSites.push_back({static_cast<uint32_t>(N), ra, 1u, {a[0], a[1], a[2]}, a[0], a[0], ret});
+    }
+
+    template <size_t... I>
+    void un5InstallAng(PS2Runtime &runtime, std::index_sequence<I...>)
+    {
+        ((g_un5Ang[I].orig = runtime.lookupFunction(g_un5Ang[I].addr),
+          g_un5Ang[I].orig ? (void)runtime.replaceFunction(g_un5Ang[I].addr, &un5AngTraced<I>) : (void)0),
+         ...);
+    }
+
+    void un5DumpAng(uint32_t frame)
+    {
+        static std::FILE *f = std::fopen("un5_ang.txt", "w");
+        if (!f)
+            return;
+        std::lock_guard<std::mutex> lock(g_un5AngMutex);
+        std::fprintf(f, "=== quadro %u (%zu locais)\n", frame, g_un5AngSites.size());
+        for (const Un5AngSite &s : g_un5AngSites)
+            std::fprintf(f, "%-7s ra=0x%06x n=%-6u ult=(%g %g %g) faixa=[%g, %g] ret=%g\n", g_un5Ang[s.fn].name, s.ra, s.calls,
+                         s.a[0], s.a[1], s.a[2], s.lo, s.hi, s.ret);
+        std::fflush(f);
+        g_un5AngSites.clear();
+    }
+
+    // [UN5 dump] F9 grava a memoria do EE (32 MB), scratchpad e VU0/VU1 para comparar com um
+    // savestate do PCSX2: un5_ee_<n>.bin, un5_spr_<n>.bin, un5_vu_<n>.bin (vu0 code/data, vu1 code/data)
+    // e un5_regs_<n>.txt.
+    void un5DumpMemHotkey(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static bool s_wasDown = false;
+        const bool down = (GetAsyncKeyState(0x78 /* VK_F9 */) & 0x8000) != 0;
+        const bool pressed = down && !s_wasDown;
+        s_wasDown = down;
+        if (!pressed && !g_un5ForceDump)
+            return;
+        static int s_n = 0;
+        ++s_n;
+        if (g_un5ForceDump)
+        {
+            g_un5ForceDump = false;
+            s_n = 99;
+        }
+        char name[64];
+        auto dump = [&](const char *prefix, const uint8_t *p, size_t n) {
+            std::snprintf(name, sizeof(name), "un5_%s_%d.bin", prefix, s_n);
+            if (std::FILE *f = std::fopen(name, "wb"))
+            {
+                if (p)
+                    std::fwrite(p, 1, n, f);
+                std::fclose(f);
+            }
+        };
+        auto &mem = runtime->memory();
+        dump("ee", rdram, 32u * 1024u * 1024u);
+        dump("spr", mem.getScratchpad(), 16u * 1024u);
+        std::snprintf(name, sizeof(name), "un5_vu_%d.bin", s_n);
+        if (std::FILE *f = std::fopen(name, "wb"))
+        {
+            const uint8_t *parts[4] = {mem.getVU0Code(), mem.getVU0Data(), mem.getVU1Code(), mem.getVU1Data()};
+            const size_t sizes[4] = {4096u, 4096u, 16384u, 16384u};
+            for (int i = 0; i < 4; ++i)
+            {
+                static const uint8_t zeros[16384] = {};
+                std::fwrite(parts[i] ? parts[i] : zeros, 1, sizes[i], f);
+            }
+            std::fclose(f);
+        }
+        std::snprintf(name, sizeof(name), "un5_regs_%d.txt", s_n);
+        if (std::FILE *f = std::fopen(name, "w"))
+        {
+            for (int i = 0; i < 32; ++i)
+                std::fprintf(f, "vf%02d %g %g %g %g\n", i, ctx->vu0_vf[i].m128_f32[0], ctx->vu0_vf[i].m128_f32[1],
+                             ctx->vu0_vf[i].m128_f32[2], ctx->vu0_vf[i].m128_f32[3]);
+            std::fprintf(f, "pc 0x%x ra 0x%x sp 0x%x gp 0x%x\n", ctx->pc, getRegU32(ctx, 31), getRegU32(ctx, 29), getRegU32(ctx, 28));
+            std::fclose(f);
+        }
+        std::fprintf(stderr, "[UN5 dump] memoria gravada (#%d)\n", s_n);
+        g_un5CallLogFrames = 2;
+        if (un5CallLog())
+            std::fprintf(un5CallLog(), "===== F9 #%d\n", s_n);
+    }
+
+    // [UN5 F10] Reavalia a animacao do pincel (0x1bf9a0 com delta 0) e grava a saida de cada
+    // avaliador de trilha (0x1a9720 / 0x1a7b70 / 0x1a93c0 / 0x1aa130) em un5_f10_tracks.txt.
+    struct Un5TrackFn
+    {
+        const char *name;
+        uint32_t addr;
+        PS2Runtime::RecompiledFunction orig;
+    };
+    Un5TrackFn g_un5TrackFns[] = {
+        {"trans", 0x001A9720u, nullptr},
+        {"rot", 0x001A7B70u, nullptr},
+        {"f93c0", 0x001A93C0u, nullptr},
+        {"faa130", 0x001AA130u, nullptr},
+        {"axisAng", 0x0010C160u, nullptr},
+        {"rotXYZ", 0x00153368u, nullptr},
+    };
+    bool g_un5TrackLog = false;
+    uint32_t g_un5BrushAnim[2] = {0u, 0u};
+    PS2Runtime::RecompiledFunction g_origClipPlay = nullptr;
+
+    std::FILE *un5TrackFile()
+    {
+        static std::FILE *f = std::fopen("un5_f10_tracks.txt", "w");
+        return f;
+    }
+
+    template <size_t N>
+    void un5TrackTraced(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        Un5TrackFn &fn = g_un5TrackFns[N];
+        const uint32_t a0 = getRegU32(ctx, 4), a1 = getRegU32(ctx, 5), a2 = getRegU32(ctx, 6), a3 = getRegU32(ctx, 7);
+        const uint32_t ra = getRegU32(ctx, 31);
+        float in[4] = {};
+        if (g_un5TrackLog && N >= 4)
+            std::memcpy(in, rdram + ((N == 4 ? a1 : a2) & PS2_RAM_MASK), sizeof(in));
+        uint32_t trackHdr = 0u;
+        if (g_un5TrackLog && N < 4)
+        {
+            const uint32_t pp = rdU32(rdram, a1);
+            trackHdr = rdU32(rdram, pp);
+        }
+        const float f12 = ctx->f[12];
+        float axisIn[4] = {};
+        const uint32_t st = getRegU32(ctx, 18); // $s2 = estado da trilha em 0x1a7b70
+        float accBefore[12] = {};
+        uint32_t stTime = 0u, stKey = 0u;
+        if (N == 4)
+        {
+            std::memcpy(axisIn, rdram + (a1 & PS2_RAM_MASK), sizeof(axisIn));
+            if (st >= 0x100000u && st < 0x2000000u)
+            {
+                std::memcpy(accBefore, rdram + st, sizeof(accBefore));
+                stTime = rdU32(rdram, st + 0x40u);
+                stKey = rdU32(rdram, st + 0x44u);
+            }
+        }
+        fn.orig(rdram, ctx, runtime);
+        if (N == 4 && un5AxisFile())
+        {
+            std::fprintf(un5AxisFile(), "q%u   s2=%x t=%u key=%x acc=(%.4f %.4f %.4f | %.4f %.4f %.4f | %.4f %.4f %.4f)\n", g_un5Frame, st, stTime, stKey,
+                         accBefore[0], accBefore[1], accBefore[2], accBefore[4], accBefore[5], accBefore[6], accBefore[8], accBefore[9], accBefore[10]);
+            float m[16];
+            for (uint32_t i = 0; i < 16u; ++i)
+                m[i] = guestF32Any(rdram, runtime, a0 + i * 4u);
+            std::fprintf(un5AxisFile(), "q%u axisAng ra=0x%x out=%x key=%x eixo=(%.6g %.6g %.6g) ang=%.6g -> r0=(%.4f %.4f %.4f) r1=(%.4f %.4f %.4f)\n",
+                         g_un5Frame, ra, a0, a1, axisIn[0], axisIn[1], axisIn[2], axisIn[3], m[0], m[1], m[2], m[4], m[5], m[6]);
+        }
+        if (!g_un5TrackLog || !un5TrackFile())
+            return;
+        std::FILE *f = un5TrackFile();
+        std::fprintf(f, "%s ra=0x%x a0=%x a1=%x a2=%x a3=%x f12=%g hdr=%x in=(%g %g %g %g) out:", fn.name, ra, a0, a1, a2, a3, f12, trackHdr,
+                     in[0], in[1], in[2], in[3]);
+        const uint32_t outAddr = a0;
+        for (uint32_t i = 0; i < 16u; ++i)
+            std::fprintf(f, "%s%.6g", (i % 4u) ? " " : " | ", guestF32Any(rdram, runtime, outAddr + i * 4u));
+        std::fprintf(f, "\n");
+    }
+
+    PS2Runtime::RecompiledFunction g_origAnimInit1 = nullptr, g_origAnimInit2 = nullptr;
+    void un5LogInit(const char *tag, uint8_t *rdram, R5900Context *ctx)
+    {
+        if (!un5AxisFile())
+            return;
+        std::fprintf(un5AxisFile(), "q%u INIT %s ra=0x%x a0=%x a1=%x a2=%x a3=%x\n", g_un5Frame, tag, getRegU32(ctx, 31), getRegU32(ctx, 4), getRegU32(ctx, 5),
+                     getRegU32(ctx, 6), getRegU32(ctx, 7));
+    }
+    void un5AnimInit1(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        un5LogInit("1a8280", rdram, ctx);
+        const uint32_t a0 = getRegU32(ctx, 4);
+        g_origAnimInit1(rdram, ctx, runtime);
+        if (un5AxisFile() && a0 >= 0x100000u && a0 < 0x2000000u)
+        {
+            float m[12];
+            std::memcpy(m, rdram + a0, sizeof(m));
+            std::fprintf(un5AxisFile(), "q%u   apos init a0: (%.4f %.4f %.4f | %.4f %.4f %.4f | %.4f %.4f %.4f) t=%u key=%x\n", g_un5Frame, m[0], m[1], m[2], m[4], m[5], m[6],
+                         m[8], m[9], m[10], rdU32(rdram, a0 + 0x40u), rdU32(rdram, a0 + 0x44u));
+        }
+    }
+    void un5AnimInit2(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        un5LogInit("1bc1f0", rdram, ctx);
+        g_origAnimInit2(rdram, ctx, runtime);
+    }
+
+    template <size_t... I>
+    void un5InstallTrack(PS2Runtime &runtime, std::index_sequence<I...>)
+    {
+        ((g_un5TrackFns[I].orig = runtime.lookupFunction(g_un5TrackFns[I].addr),
+          g_un5TrackFns[I].orig ? (void)runtime.replaceFunction(g_un5TrackFns[I].addr, &un5TrackTraced<I>) : (void)0),
+         ...);
+    }
+
+    // 0x1bf9a0(animObj, delta, flag): guarda os objetos de animacao tocados (ate 32) e quem chamou.
+    uint32_t g_un5AnimObjs[32] = {};
+    uint32_t g_un5AnimRas[32] = {};
+    uint32_t g_un5AnimCount = 0u;
+    void un5ClipPlay(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t obj = getRegU32(ctx, 4);
+        bool seen = false;
+        for (uint32_t i = 0; i < g_un5AnimCount; ++i)
+            seen = seen || g_un5AnimObjs[i] == obj;
+        if (!seen && g_un5AnimCount < 32u)
+        {
+            g_un5AnimRas[g_un5AnimCount] = getRegU32(ctx, 31);
+            g_un5AnimObjs[g_un5AnimCount++] = obj;
+        }
+        g_origClipPlay(rdram, ctx, runtime);
+        // Corredor (clipe de 57 trilhas): dump automatico quando o tempo passa de 14122,
+        // o mesmo tempo do savestate camera2 do PCSX2.
+        static bool s_corridorDumped = false;
+        const uint32_t clip = rdU32(rdram, obj + 0x90u);
+        if (!s_corridorDumped && clip >= 0x100000u && clip < 0x2000000u && rdU32(rdram, clip + 0x1Cu) == 57u &&
+            rdU32(rdram, obj + 0xF0u) >= 14122u)
+        {
+            s_corridorDumped = true;
+            g_un5ForceDump = true;
+            un5DumpMemHotkey(rdram, ctx, runtime);
+            if (std::FILE *f = std::fopen("un5_99_tempo.txt", "w"))
+            {
+                std::fprintf(f, "tempo=%u obj=%x clip=%x\n", rdU32(rdram, obj + 0xF0u), obj, clip);
+                std::fclose(f);
+            }
+        }
+    }
+
+    void un5ReevalHotkey(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static bool s_wasDown = false;
+        const bool down = (GetAsyncKeyState(0x79 /* VK_F10 */) & 0x8000) != 0;
+        const bool pressed = down && !s_wasDown;
+        s_wasDown = down;
+        if (!pressed || !g_origClipPlay || !un5TrackFile())
+            return;
+        std::fprintf(un5TrackFile(), "F10: %u objetos de animacao\n", g_un5AnimCount);
+        for (uint32_t k = 0; k < g_un5AnimCount; ++k)
+        {
+            const uint32_t obj = g_un5AnimObjs[k];
+            std::fprintf(un5TrackFile(), "===== F10 anim obj=%x ra=%x time=%u clip=%x\n", obj, g_un5AnimRas[k], rdU32(rdram, obj + 0xF0u), rdU32(rdram, obj + 0x90u));
+            const uint32_t clip = rdU32(rdram, obj + 0x90u), tracks = rdU32(rdram, obj + 0x100u);
+            if (clip < 0x100000u || clip >= 0x2000000u || tracks < 0x100000u || tracks >= 0x2000000u)
+                continue;
+            R5900Context c = *ctx;
+            c.r[4] = _mm_set_epi64x(0, obj);
+            c.r[5] = _mm_set_epi64x(0, 0);
+            c.r[6] = _mm_set_epi64x(0, 0);
+            c.r[31] = _mm_set_epi64x(0, 0x00100008);
+            g_un5TrackLog = true;
+            g_origClipPlay(rdram, &c, runtime);
+            g_un5TrackLog = false;
+        }
+        std::fflush(un5TrackFile());
+        std::fprintf(stderr, "[UN5 F10] animacao do pincel reavaliada\n");
+    }
+
     void applyUn5Overrides(PS2Runtime &runtime)
     {
         g_un5DiagLog = [](const char *line) { un5SomTxt("%s", line); };
@@ -1981,6 +2725,21 @@ namespace
         g_origMovYield = runtime.lookupFunction(0x001007D0u);
         if (g_origMovYield)
             runtime.replaceFunction(0x001007D0u, &un5MovYield);
+        if (std::getenv("PS2_UN5_STACKWATCH"))
+        {
+            g_un5StackWatch[0].orig = runtime.lookupFunction(g_un5StackWatch[0].addr);
+            g_un5StackWatch[1].orig = runtime.lookupFunction(g_un5StackWatch[1].addr);
+            g_un5StackWatch[2].orig = runtime.lookupFunction(g_un5StackWatch[2].addr);
+            if (g_un5StackWatch[0].orig)
+                runtime.replaceFunction(g_un5StackWatch[0].addr, &un5StackWatched<0>);
+            if (g_un5StackWatch[1].orig)
+                runtime.replaceFunction(g_un5StackWatch[1].addr, &un5StackWatched<1>);
+            if (g_un5StackWatch[2].orig)
+                runtime.replaceFunction(g_un5StackWatch[2].addr, &un5StackWatched<2>);
+            g_un5StackWatch[3].orig = runtime.lookupFunction(g_un5StackWatch[3].addr);
+            if (g_un5StackWatch[3].orig)
+                runtime.replaceFunction(g_un5StackWatch[3].addr, &un5StackWatched<3>);
+        }
         g_origFlip = runtime.lookupFunction(0x00108320u);
         if (g_origFlip)
             runtime.replaceFunction(0x00108320u, &loggedFlip);
@@ -2054,6 +2813,26 @@ namespace
         runtime.replaceFunction(0x00152DD8u, &loggedVu0MulMatrix);
 
         un5InstallProf(runtime, std::make_index_sequence<kUn5ProfCount>{});
+        un5InstallAng(runtime, std::make_index_sequence<kUn5AngCount>{});
+        un5InstallTrack(runtime, std::make_index_sequence<sizeof(g_un5TrackFns) / sizeof(g_un5TrackFns[0])>{});
+        g_origAnimInit1 = runtime.lookupFunction(0x001A8280u);
+        if (g_origAnimInit1)
+            runtime.replaceFunction(0x001A8280u, &un5AnimInit1);
+        g_origAnimInit2 = runtime.lookupFunction(0x001BC1F0u);
+        if (g_origAnimInit2)
+            runtime.replaceFunction(0x001BC1F0u, &un5AnimInit2);
+        g_origClipPlay = runtime.lookupFunction(0x001BF9A0u);
+        if (g_origClipPlay)
+            runtime.replaceFunction(0x001BF9A0u, &un5ClipPlay);
+        if (g_un5CcsLog)
+        {
+            g_origCcsLoad = runtime.lookupFunction(0x00116FE0u);
+            if (g_origCcsLoad)
+                runtime.replaceFunction(0x00116FE0u, &un5CcsLoad);
+            g_origCmnLoad = runtime.lookupFunction(0x001EDD50u);
+            if (g_origCmnLoad)
+                runtime.replaceFunction(0x001EDD50u, &un5CmnLoad);
+        }
     }
 }
 

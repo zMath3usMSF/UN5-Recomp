@@ -41,3 +41,27 @@ imgui.ini
 *.elf
 SLES_*
 SLUS_*
+
+# --- Publication hygiene: nothing derived from the game is committed (BYO disc, see games/un5/) ---
+# VU microcode dumps and the C++ generated from them (games/un5/vu1_programs.py rebuilds both from the user's disc)
+vumicro/
+games/*/work/
+ps2xRuntime/src/lib/vu/vu1_jit_gen.inc
+ps2xRuntime/src/lib/vu/vu1_jit_gen_*.cpp
+# Logic taken from the (private) UN5-Decomp project, i.e. decompiled game code
+ps2xRuntime/src/lib/un5_decomp_lang.inl
+# local scratch
+ee_dump_*.txt
+ee_trocas.txt
+gl_watch.txt
+gs_trace/
+logs_jogo/
+un5_uj*/
+*.tmp
+screenshot*.png
+scratch_*.log
+claude_*.md
+claude_*.txt
+jogar_*.bat
+*.pyc
+__pycache__/

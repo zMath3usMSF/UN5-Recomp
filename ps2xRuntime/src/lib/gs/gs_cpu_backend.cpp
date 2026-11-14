@@ -35,10 +35,16 @@ using namespace GSInternal;
 #define GS_PIXEL_INLINE inline __attribute__((always_inline))
 #endif
 
+#if defined(_WIN32)
+extern "C" __declspec(dllimport) short __stdcall GetAsyncKeyState(int vKey);
+#pragma comment(lib, "user32.lib")
+#endif
+
 namespace
 {
     // lotes do SubmitMany: [0]=trechos por faixas [1]=prims neles [2]=prims em sequencia [3]=ns por faixas [4]=ns em sequencia
     std::atomic<uint64_t> g_un5Batch[5];
+    int s_un5DumpPresentFb112 = 0; // depois de um dump da copia, grava o fb112 no proximo present
     float fabsQ(float q)
     {
         return (std::fabs(q) > 1.0e-8f) ? q : 1.0f;
@@ -915,8 +921,40 @@ namespace
         g_un5PrimStats.clear();
     }
 
-    // Diagnostico do fade das logos ja resolvido: desligado porque grava cada primitiva.
-    constexpr bool kUn5BigLogEnabled = false;
+    // Log de cada primitiva/transferencia/present em un5_gs_big.txt. Desligado; PS2_UN5_BIGLOG=<segundos>
+    // liga a partir desse tempo desde o inicio (ate 60000 linhas).
+    bool un5BigLogOn()
+    {
+        static const char *s_env = std::getenv("PS2_UN5_BIGLOG");
+        // PS2_UN5_BIGLOG=F8: comeca quando F8 for apertado (Windows).
+        if (s_env && (s_env[0] == 'F' || s_env[0] == 'f'))
+        {
+            static std::atomic<bool> s_on{false};
+            if (s_on.load(std::memory_order_relaxed))
+                return true;
+#if defined(_WIN32)
+            static std::atomic<int64_t> s_lastPoll{0};
+            const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                      std::chrono::steady_clock::now().time_since_epoch()).count();
+            if (nowMs - s_lastPoll.load(std::memory_order_relaxed) >= 50)
+            {
+                s_lastPoll.store(nowMs, std::memory_order_relaxed);
+                if (GetAsyncKeyState(0x77 /* VK_F8 */) & 0x8000)
+                {
+                    s_on.store(true, std::memory_order_relaxed);
+                    std::fprintf(stderr, "[UN5 biglog] F8: gravando un5_gs_big.txt\n");
+                }
+            }
+#endif
+            return s_on.load(std::memory_order_relaxed);
+        }
+        static const double s_start = s_env ? std::atof(s_env) : -1.0;
+        if (s_start < 0.0)
+            return false;
+        static const auto s_t0 = std::chrono::steady_clock::now();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - s_t0).count() >= s_start;
+    }
+#define kUn5BigLogEnabled un5BigLogOn()
 
     void un5BigLog(const char *fmt, ...)
     {
@@ -1142,6 +1180,60 @@ void GSCpuBackend::DrawPrimitive(const GSPrimitiveBatch &batch)
     }
     default:
         break;
+    }
+    if (kUn5BigLogEnabled && bandIsPrimary())
+    {
+        // Depois da ultima faixa da copia fb0 -> fb112 (sprite ctxt 1, x 448..512): compara o fb112 com o
+        // fb0 escalado (v = y * 448 / 512) e conta os pixels diferentes (RGB).
+        if (state.prim.type == GS_PRIM_SPRITE && ctx.frame.fbp == 112u && state.prim.tme && batch.vertices[1].x >= 511.0f)
+        {
+            uint32_t diff = 0u, total = 0u, fx = 0u, fy = 0u, fa = 0u, fb = 0u;
+            for (uint32_t y = 0; y < 512u; y += 4u)
+                for (uint32_t x = 0; x < 512u; x += 4u)
+                {
+                    const uint32_t a = ReadVramUnlocked(0u, 112u * 32u, 8u, x, y) & 0xFFFFFFu;
+                    const uint32_t b = ReadVramUnlocked(0u, 0u, 8u, x, (y * 448u) / 512u) & 0xFFFFFFu;
+                    ++total;
+                    if (a != b && diff++ == 0u)
+                    {
+                        fx = x; fy = y; fa = a; fb = b;
+                    }
+                }
+            static int s_copyDumps = 0;
+            const int un5CopyIdx = s_copyDumps++;
+            if (un5CopyIdx == 3 || un5CopyIdx == 60 || un5CopyIdx == 120)
+            {
+                auto dump = [&](const char *path, uint32_t base, uint32_t h)
+                {
+                    if (std::FILE *f = std::fopen(path, "wb"))
+                    {
+                        std::fprintf(f, "P6\n512 %u\n255\n", h);
+                        for (uint32_t y = 0; y < h; ++y)
+                            for (uint32_t x = 0; x < 512u; ++x)
+                            {
+                                const uint32_t c = ReadVramUnlocked(0u, base, 8u, x, y);
+                                const unsigned char rgb[3] = {static_cast<unsigned char>(c), static_cast<unsigned char>(c >> 8), static_cast<unsigned char>(c >> 16)};
+                                std::fwrite(rgb, 1, 3, f);
+                            }
+                        std::fclose(f);
+                    }
+                };
+                char p0[128], p1[128];
+                std::snprintf(p0, sizeof(p0), "ps2_debug_dumps/copy_fb0_%03d.ppm", un5CopyIdx);
+                std::snprintf(p1, sizeof(p1), "ps2_debug_dumps/copy_fb112_%03d.ppm", un5CopyIdx);
+                dump(p0, 0u, 448u);
+                dump(p1, 112u * 32u, 512u);
+                s_un5DumpPresentFb112 = 1;
+            }
+            un5BigLog("   copia: fb112 vs fb0 escalado: %u/%u diferentes, primeiro (%u,%u) fb112=%06x fb0=%06x | uv1=(%u,%u) tex0 tbp=%u tbw=%u psm=0x%x tw=%u th=%u\n",
+                      diff, total, fx, fy, fa, fb, static_cast<unsigned>(batch.vertices[1].u >> 4), static_cast<unsigned>(batch.vertices[1].v >> 4),
+                      static_cast<unsigned>(ctx.tex0.tbp0), static_cast<unsigned>(ctx.tex0.tbw), static_cast<unsigned>(ctx.tex0.psm),
+                      static_cast<unsigned>(ctx.tex0.tw), static_cast<unsigned>(ctx.tex0.th));
+        }
+        // pixel do titulo "Mode Select" (fb0, 100,40) e da barra de baixo (100,420) depois da primitiva
+        un5BigLog("   pix fb0(100,40)=%08x fb0(100,420)=%08x fb112(100,40)=%08x\n",
+                  ReadVramUnlocked(0u, 0u, 8u, 100u, 40u), ReadVramUnlocked(0u, 0u, 8u, 100u, 420u),
+                  ReadVramUnlocked(0u, 112u * 32u, 8u, 100u, 40u));
     }
 }
 
@@ -1613,6 +1705,83 @@ void GSCpuBackend::PrepareSampler(const GSDrawState &state, GSTexSampler &out)
     default:
         out.kind = kTexKindInvalid;
         break;
+    }
+
+    // PS2_GS_TEXDUMP=tbp[,tbp...]: grava a textura (cor ja pela paleta e o alpha) em
+    // ps2_debug_dumps/tex_<tbp>_<psm>_<n>.ppm na primeira vez de cada segundo em que e usada.
+    static const char *s_texDumpEnv = std::getenv("PS2_GS_TEXDUMP");
+    if (s_texDumpEnv && out.kind != kTexKindInvalid)
+    {
+        bool match = false;
+        for (const char *p = s_texDumpEnv; *p;)
+        {
+            char *end = nullptr;
+            const unsigned long v = std::strtoul(p, &end, 10);
+            if (end == p)
+                break;
+            if (v == tex.tbp0)
+                match = true;
+            p = (*end == ',') ? end + 1 : end;
+        }
+        static std::mutex s_texDumpMutex;
+        static std::atomic<uint32_t> s_texDumpCount{0u};
+        static std::chrono::steady_clock::time_point s_lastDump{};
+        if (match)
+        {
+            std::lock_guard<std::mutex> lock(s_texDumpMutex);
+            const auto now = std::chrono::steady_clock::now();
+            if (now - s_lastDump >= std::chrono::seconds(1) && s_texDumpCount.load() < 64u)
+            {
+                s_lastDump = now;
+                const uint32_t n = s_texDumpCount.fetch_add(1u);
+                const uint32_t w = out.texW, h = out.texH;
+                char name[160];
+                std::snprintf(name, sizeof(name), "ps2_debug_dumps/tex_%u_%02x_%u.ppm", static_cast<unsigned>(tex.tbp0), static_cast<unsigned>(tex.psm), n);
+                if (FILE *f = std::fopen(name, "wb"))
+                {
+                    // Cor a esquerda, alpha (escala de cinza) a direita.
+                    std::fprintf(f, "P6\n%u %u\n255\n", w * 2u, h);
+                    std::vector<uint8_t> row(w * 6u);
+                    uint32_t maxA = 0u, nonZero = 0u;
+                    for (uint32_t y = 0; y < h; ++y)
+                    {
+                        for (uint32_t x = 0; x < w; ++x)
+                        {
+                            const uint32_t c = SamplePoint(out, static_cast<int>(x), static_cast<int>(y));
+                            const uint8_t a = static_cast<uint8_t>(c >> 24);
+                            maxA = std::max<uint32_t>(maxA, a);
+                            nonZero += (c != 0u) ? 1u : 0u;
+                            row[x * 3u + 0u] = static_cast<uint8_t>(c);
+                            row[x * 3u + 1u] = static_cast<uint8_t>(c >> 8);
+                            row[x * 3u + 2u] = static_cast<uint8_t>(c >> 16);
+                            const uint8_t ga = static_cast<uint8_t>(std::min<uint32_t>(255u, a * 2u));
+                            row[(w + x) * 3u + 0u] = ga;
+                            row[(w + x) * 3u + 1u] = ga;
+                            row[(w + x) * 3u + 2u] = ga;
+                        }
+                        std::fwrite(row.data(), 1, row.size(), f);
+                    }
+                    std::fclose(f);
+                    if (out.palette)
+                    {
+                        uint32_t rawNonZero = 0u, rawWordNonZero = 0u, palNonZero = 0u;
+                        for (uint32_t y = 0; y < h; ++y)
+                            for (uint32_t x = 0; x < w; ++x)
+                            {
+                                rawNonZero += ReadTextureVramUnlocked(tex.psm, tex.tbp0, tex.tbw, x, y) != 0u ? 1u : 0u;
+                                rawWordNonZero += ReadVramUnlocked(GS_PSM_CT32, tex.tbp0, tex.tbw, x, y) != 0u ? 1u : 0u;
+                            }
+                        const uint32_t count = isFourBitIndexedPsm(tex.psm) ? 16u : 256u;
+                        for (uint32_t i = 0; i < count; ++i)
+                            palNonZero += out.palette[i] != 0u ? 1u : 0u;
+                        std::fprintf(stderr, "[GS texdump]   indices!=0: %u  palavras CT32!=0: %u  paleta!=0: %u/%u  pal[1]=%08x pal[last]=%08x\n",
+                                     rawNonZero, rawWordNonZero, palNonZero, count, out.palette[1], out.palette[count - 1]);
+                    }
+                    std::fprintf(stderr, "[GS texdump] %s %ux%u tbw=%u cbp=%u cpsm=0x%x maxA=%u texels!=0: %u\n", name, w, h,
+                                 static_cast<unsigned>(tex.tbw), static_cast<unsigned>(tex.cbp), static_cast<unsigned>(tex.cpsm), maxA, nonZero);
+                }
+            }
+        }
     }
 }
 
@@ -2916,6 +3085,39 @@ void GSCpuBackend::BeginTransfer(const GSTransferCommand &command)
                   static_cast<unsigned>(command.trxreg.rrh), static_cast<unsigned>(command.trxpos.dsax),
                   static_cast<unsigned>(command.trxpos.dsay), static_cast<unsigned>(command.trxpos.ssax),
                   static_cast<unsigned>(command.trxpos.ssay));
+    // PS2_GS_XFERLOG=1: toda transferencia (qualquer destino) em ps2_debug_dumps/xferlog.txt.
+    static std::FILE *s_xferLog = [] { const char *e = std::getenv("PS2_GS_XFERLOG"); return (e && e[0] == '1') ? std::fopen("ps2_debug_dumps/xferlog.txt", "w") : nullptr; }();
+    if (s_xferLog)
+    {
+        std::fprintf(s_xferLog, "f=%u dir=%u dbp=%u dbw=%u dpsm=0x%x sbp=%u sbw=%u spsm=0x%x rr=%ux%u dsa=(%u,%u) ssa=(%u,%u)\n",
+                     g_un5PresentCount.load(std::memory_order_relaxed), static_cast<unsigned>(command.direction),
+                     static_cast<unsigned>(command.bitbltbuf.dbp), static_cast<unsigned>(command.bitbltbuf.dbw),
+                     static_cast<unsigned>(command.bitbltbuf.dpsm), static_cast<unsigned>(command.bitbltbuf.sbp),
+                     static_cast<unsigned>(command.bitbltbuf.sbw), static_cast<unsigned>(command.bitbltbuf.spsm),
+                     static_cast<unsigned>(command.trxreg.rrw), static_cast<unsigned>(command.trxreg.rrh),
+                     static_cast<unsigned>(command.trxpos.dsax), static_cast<unsigned>(command.trxpos.dsay),
+                     static_cast<unsigned>(command.trxpos.ssax), static_cast<unsigned>(command.trxpos.ssay));
+        std::fflush(s_xferLog);
+    }
+    static const bool s_texDump = std::getenv("PS2_GS_TEXDUMP") != nullptr; // getenv por transferencia custava ~1% da thread da GS
+    if (s_texDump)
+    {
+        const uint32_t dbp = command.bitbltbuf.dbp;
+        // Fim aproximado em blocos (pagina inteira por linha de paginas), para pegar uploads
+        // grandes que comecam antes da faixa e a cobrem.
+        const uint32_t psmBits = 32u; // superestima (H-formats moram em paginas de 32 bits)
+        const uint32_t bytes = (static_cast<uint32_t>(command.trxpos.dsay) + command.trxreg.rrh + 63u) *
+                               std::max<uint32_t>(1u, command.bitbltbuf.dbw) * 64u * psmBits / 8u;
+        const uint32_t end = dbp + bytes / 256u;
+        const bool hits = dbp < 14000u && end >= 4800u;
+        if (hits)
+            std::fprintf(stderr, "[GS xferlog] f=%u dir=%u dbp=%u dbw=%u dpsm=0x%x sbp=%u spsm=0x%x rr=%ux%u dsa=(%u,%u)\n",
+                         g_un5PresentCount.load(std::memory_order_relaxed), static_cast<unsigned>(command.direction), dbp,
+                         static_cast<unsigned>(command.bitbltbuf.dbw), static_cast<unsigned>(command.bitbltbuf.dpsm),
+                         static_cast<unsigned>(command.bitbltbuf.sbp), static_cast<unsigned>(command.bitbltbuf.spsm),
+                         static_cast<unsigned>(command.trxreg.rrw), static_cast<unsigned>(command.trxreg.rrh),
+                         static_cast<unsigned>(command.trxpos.dsax), static_cast<unsigned>(command.trxpos.dsay));
+    }
     m_transferState.x = command.trxpos.dsax;
     m_transferState.y = command.trxpos.dsay;
     m_transferState.totalPixels = static_cast<uint32_t>(command.trxreg.rrw) * static_cast<uint32_t>(command.trxreg.rrh);
@@ -3653,6 +3855,37 @@ PresentationFrame GSCpuBackend::Present(const GSPresentationRequest &request)
         source = &snapshotCopy;
     }
     const GSCpuBackend &snapshotBackend = *source;
+    if (s_un5DumpPresentFb112)
+    {
+        s_un5DumpPresentFb112 = 0;
+        static int s_n = 0;
+        char path[128];
+        std::snprintf(path, sizeof(path), "ps2_debug_dumps/present_fb112_%d.ppm", s_n++);
+        if (std::FILE *f = std::fopen(path, "wb"))
+        {
+            std::fprintf(f, "P6\n512 512\n255\n");
+            for (uint32_t y = 0; y < 512u; ++y)
+                for (uint32_t x = 0; x < 512u; ++x)
+                {
+                    const uint32_t c = snapshotBackend.ReadVramUnlocked(0u, 112u * 32u, 8u, x, y);
+                    const unsigned char rgb[3] = {static_cast<unsigned char>(c), static_cast<unsigned char>(c >> 8), static_cast<unsigned char>(c >> 16)};
+                    std::fwrite(rgb, 1, 3, f);
+                }
+            std::fclose(f);
+        }
+        if (presented && presented.width)
+        {
+            std::snprintf(path, sizeof(path), "ps2_debug_dumps/present_out_%d.ppm", s_n - 1);
+            if (std::FILE *f = std::fopen(path, "wb"))
+            {
+                std::fprintf(f, "P6\n%u %u\n255\n", presented.width, presented.height);
+                for (uint32_t y = 0; y < presented.height; ++y)
+                    for (uint32_t x = 0; x < presented.width; ++x)
+                        std::fwrite(presented.pixels.data() + (size_t(y) * kHostFrameWidth + x) * 4u, 1, 3, f);
+                std::fclose(f);
+            }
+        }
+    }
 
     // [UN5 diag] Uma vez so (no present 300): salva fb0, fb112, a textura em 15360 (indices T8)
     // e a imagem apresentada em ps2_debug_dumps/*.ppm para ver onde a imagem some.
@@ -3744,19 +3977,32 @@ PresentationFrame GSCpuBackend::Present(const GSPresentationRequest &request)
         };
         char un5Fb0Path[160];
         if (s_un5NextDumpSec > 0u && !s_un5DumpSecs.empty())
-            std::snprintf(un5Fb0Path, sizeof(un5Fb0Path), "C:/Users/zMath3usMSF/PS2Recomp/ps2_debug_dumps/un5_fb0_%05.1f.ppm", s_un5DumpSecs[s_un5NextDumpSec - 1u]);
+        {
+            // VRAM inteira (4 MB, como a GS guarda) para comparar com o GS.bin de um savestate da PCSX2.
+            char vramPath[160];
+            std::snprintf(vramPath, sizeof(vramPath), "ps2_debug_dumps/un5_vram_%05.1f.bin", s_un5DumpSecs[s_un5NextDumpSec - 1u]);
+            std::vector<uint8_t> vram;
+            snapshotBackend.SnapshotVram(vram);
+            if (FILE *f = std::fopen(vramPath, "wb"))
+            {
+                std::fwrite(vram.data(), 1, vram.size(), f);
+                std::fclose(f);
+                std::fprintf(stderr, "[UN5 vram] salvo %s (present %d)\n", vramPath, s_un5PresentCount);
+            }
+            std::snprintf(un5Fb0Path, sizeof(un5Fb0Path), "ps2_debug_dumps/un5_fb0_%05.1f.ppm", s_un5DumpSecs[s_un5NextDumpSec - 1u]);
+        }
         else
-            std::snprintf(un5Fb0Path, sizeof(un5Fb0Path), "C:/Users/zMath3usMSF/PS2Recomp/ps2_debug_dumps/un5_fb0.ppm");
+            std::snprintf(un5Fb0Path, sizeof(un5Fb0Path), "ps2_debug_dumps/un5_fb0.ppm");
         writePpm(un5Fb0Path, 512u, 512u, [&](uint32_t x, uint32_t y)
                  { return snapshotBackend.ReadVram(0x00u, 0u * 32u, 8u, x, y); });
-        writePpm("C:/Users/zMath3usMSF/PS2Recomp/ps2_debug_dumps/un5_fb112.ppm", 512u, 512u, [&](uint32_t x, uint32_t y)
+        writePpm("ps2_debug_dumps/un5_fb112.ppm", 512u, 512u, [&](uint32_t x, uint32_t y)
                  { return snapshotBackend.ReadVram(0x00u, 112u * 32u, 8u, x, y); });
-        writePpm("C:/Users/zMath3usMSF/PS2Recomp/ps2_debug_dumps/un5_tex15360.ppm", 512u, 512u, [&](uint32_t x, uint32_t y)
+        writePpm("ps2_debug_dumps/un5_tex15360.ppm", 512u, 512u, [&](uint32_t x, uint32_t y)
                  { const uint32_t i = snapshotBackend.ReadVram(0x13u, 15360u, 8u, x, y) & 0xFFu; return i | (i << 8) | (i << 16); });
         if (presented && presented.width && presented.height && presented.pixels.size() >= size_t(presented.width) * presented.height * 4u)
         {
             const PresentationFrame &pf = presented;
-            writePpm("C:/Users/zMath3usMSF/PS2Recomp/ps2_debug_dumps/un5_present.ppm", pf.width, pf.height, [&](uint32_t x, uint32_t y)
+            writePpm("ps2_debug_dumps/un5_present.ppm", pf.width, pf.height, [&](uint32_t x, uint32_t y)
                      { const uint8_t *p = &pf.pixels[(size_t(y) * pf.width + x) * 4u]; return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16); });
         }
         std::fprintf(stderr, "[UN5 vram] present: fbp=%u src=%u %ux%u\n", presented.displayFbp, presented.sourceFbp, presented.width, presented.height);

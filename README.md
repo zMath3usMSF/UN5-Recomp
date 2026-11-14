@@ -1,3 +1,17 @@
+# UN5-PS2Recomp -- Naruto Shippuden: Ultimate Ninja 5 on PC
+
+A fork of [PS2Recomp](https://github.com/ran-j/PS2Recomp) that statically recompiles *Naruto Shippuden: Ultimate Ninja 5*
+(PS2, PAL SLES-55605) into a native PC build with its own GS renderer, VU1 recompiler, ADX/PSS audio-video playback,
+NTSC mode and 30/60/120 fps options.
+
+**This repository contains no game code, assets or media.** The game's MIPS code is translated to C++ at build time
+from **your own disc image**; the VU1 microcode tables are rebuilt from your own files too
+(see [`games/un5/README.md`](games/un5/README.md)). You need your own legally obtained copy of the game.
+Not affiliated with or endorsed by the rights holders. See [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and
+[`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+---
+
 ## PS2Recomp: PlayStation 2 Static Recompiler (Experimental)
 
 [![Discord](https://img.shields.io/badge/Discord-Join%20Server-5865F2?logo=discord&logoColor=white)](https://discord.gg/JQ8mawxUEf)

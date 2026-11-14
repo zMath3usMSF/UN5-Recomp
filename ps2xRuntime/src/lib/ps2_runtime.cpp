@@ -3299,4 +3299,7 @@ void PS2Runtime::run()
 }
 
 // [UN5] tela de idioma com a logica do decomp (PS2_UN5_DECOMP_LANG=1); incluido aqui para nao exigir novo arquivo no CMake.
+// Not part of the public tree (it follows the private UN5-Decomp project): optional.
+#if __has_include("un5_decomp_lang.inl")
 #include "un5_decomp_lang.inl"
+#endif

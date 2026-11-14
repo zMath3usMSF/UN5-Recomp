@@ -14,7 +14,7 @@ import os
 import struct
 import sys
 
-DEFAULT_GAME_DIR = "C:/Users/zMath3usMSF/Desktop/UN5Decomp"
+DEFAULT_GAME_DIR = os.environ.get("UN5_GAME_DIR", "game")
 JR_RA = 0x03E00008
 
 

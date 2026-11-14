@@ -51,7 +51,14 @@ namespace
         int (*fn)(VU1JitCtx &, uint32_t);
     };
 
+#if __has_include("vu1_jit_gen.inc")
 #include "vu1_jit_gen.inc"
+#else
+    // vu1_jit_gen.inc is generated from the user's own game files (games/un5/vu1_programs.py) and is not
+    // committed: without it the program tables are empty and the VU interpreter runs everything.
+    static const VU1JitProgram kVu1JitPrograms[] = {{0, nullptr}};
+    static const VU1JitProgram kVu0JitPrograms[] = {{0, nullptr}};
+#endif
 
     uint64_t vu1JitHash(const uint8_t *code, uint32_t size)
     {

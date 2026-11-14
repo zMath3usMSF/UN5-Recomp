@@ -14,8 +14,8 @@ import os
 import struct
 import sys
 
-DEFAULT_GAME_DIR = "C:/Users/zMath3usMSF/Desktop/UN5Decomp"
-DEFAULT_MAIN_CSV = "C:/Users/zMath3usMSF/Desktop/config.csv"
+DEFAULT_GAME_DIR = os.environ.get("UN5_GAME_DIR", "game")
+DEFAULT_MAIN_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "games", "un5", "functions.csv")
 JR_RA = 0x03E00008
 
 

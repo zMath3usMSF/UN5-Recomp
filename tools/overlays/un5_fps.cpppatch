@@ -370,11 +370,38 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 @cond 0x30f63c
     GPR_S64(ctx, 2) <= 0 || !un5FpsFrameStep()
 
-# Tick de interface/efeitos por quadro exibido (0x313b60): 0x316600 (widgets, $gp-0xE8, com gates proprios) e 0x355730
-# (gerenciador de efeitos, $gp-0xD0: objetos de efeito vtable 0x5E9F10 dos awakenings de buff, que giram e sobem). O
-# gerenciador de efeitos so avanca num de cada k quadros do jogo em 60/120 fps.
-@cond 0x313b88
-    GPR_U64(ctx, 4) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
+# Gerenciador de efeitos (0x355730: objetos de efeito vtable 0x5E9F10, awakenings de buff que giram e sobem, efeitos de
+# luta como o debuff de lentidao nos pes). Chamado por quadro exibido por 0x313b60 (tick de interface, $gp-0xD0) e por
+# 0x3bd960 (thunk de outro gerenciador); so avanca num de cada k quadros do jogo em 60/120 fps. O gate fica na entrada
+# da funcao (antes do prologo) para valer nos dois chamadores.
+@before 0x355730
+    if (!un5FpsFrameStep()) {
+        ctx->pc = GPR_U32(ctx, 31);
+        return;
+    }
+
+# Efeitos dos awakenings de personagem (fabrica 0x33c6f0, widgets atualizados pelo tick de widgets 0x316600, por quadro
+# exibido). (1) Elementos da classe vtable 0x5E9D20: o update 0x31b4e0 desconta o atraso +0x208 (-1 por chamada) e chama
+# 0x31cc50 (fade/escala por passos fixos). Em 60/120 fps so andam num de cada k quadros do jogo (a animacao do CCS ja e
+# 1/k em 0x1bf9a0).
+@cond 0x31cc54
+    GPR_U64(ctx, 5) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
+@cond 0x31b508
+    GPR_S64(ctx, 2) <= 0 || !un5FpsFrameStep()
+
+# (2) Widget vtable 0x5E8C40, update 0x33a450: os angulos +0xD0/+0xD4/+0xD8 somam a velocidade +0xF0/+0xF4/+0xF8 por
+# quadro e os contadores +0xBC (limite 0x14) e +0xC0 (0x1E) sobem 1 por quadro. Velocidade 1/k e contadores num de cada
+# k quadros.
+@replace 0x33a7a0
+    ctx->f[1] = FPU_ADD_S(ctx->f[0], ctx->f[1] / static_cast<float>(1 << g_un5FpsShift));
+@replace 0x33a820
+    ctx->f[1] = FPU_ADD_S(ctx->f[0], ctx->f[1] / static_cast<float>(1 << g_un5FpsShift));
+@replace 0x33a8a0
+    ctx->f[1] = FPU_ADD_S(ctx->f[0], ctx->f[1] / static_cast<float>(1 << g_un5FpsShift));
+@replace 0x33a92c
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 4), (uint32_t)un5FpsFrameStep()));
+@replace 0x33a97c
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 4), (uint32_t)un5FpsFrameStep()));
 
 # Avanco do ar O O O do Naruto TS (0x2A2F00, chamado pelo slot do golpe 0x2A2380): enquanto a janela do golpe esta aberta cada
 # chamada faz +0x994 = max(+0x994, 36) e depois += 12 (0x2A3D40). A janela dura o mesmo tempo, mas em 60/120 fps tem k vezes
@@ -406,11 +433,6 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 @cond 0x2e4a54
     GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
 
-# Garras de Areia do Gaara TS (ID 0x3B): 0x2A5B50 (chamada pelo slot 2 0x2A60A0) copia o +0x94 do dono para cada garra
-# (0x2A5FE4) e avanca com 0x1BF9A0(garra, +0x94). Em 60/120 fps o +0x94 do dono ja e 256/k e o 0x1BF9A0 divide por k de novo:
-# a animacao andava a 1/k^2 (metade em 60). O delta passa a vir inteiro (x k) para o 0x1BF9A0 dividir uma vez so.
-@before 0x2a6014
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
 
 # Varredura de velocidade de animacao (+0x94 do motion, 8.8, 0x100 = 1 quadro; avanco central 0x1bf9a0 ja divide por k).
 # (1) Animais de tinta do Sai (ID 0x5C, BTL 0x73A6D0) e outros objetos que gravam +0x94 = velocidade * 1AC do dono: o 1AC (1/k)
@@ -431,31 +453,6 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
     if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
 @after 0x2e67b4
     if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
-# (2) Objetos que copiam o +0x94 do dono (0xE70($s)+0x94, ja 256/k em 60/120) e avancam com 0x1bf9a0(obj, +0x94), como as garras do Gaara TS:
-# o delta passa a vir x k para a divisao do 0x1bf9a0 valer uma vez so. IDs 0x04 (0x25E750), 0x10 (0x26A638), 0x2F (0x287FFC), 0x3C (0x2AC5F4),
-# 0x3E (0x2B7398, 0x2B7558), 0x3F (0x2BB7A4), 0x49 (0x2D90EC, 0x2D9D9C), 0x4E (0x2ED478), 0x52 (0x2F68E4).
-@before 0x25e750
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
-@before 0x26a638
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
-@before 0x287ffc
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
-@before 0x2ac5f4
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
-@before 0x2b7398
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
-@before 0x2b7558
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
-@before 0x2bb7a4
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
-@before 0x2d90ec
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
-@before 0x2d9d9c
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
-@before 0x2ed478
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
-@before 0x2f68e4
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
 
 # Hit do Sai (ID 0x5C, slot 0x309610, ex. dragao do O O Cima Bola): grava os multiplicadores da repulsao (+0x9A0/+0x9A8/+0x9AC do alvo)
 # como valor * 1AC do atacante, e compara quadros*2*1AC com 128. O 1AC e 1.0 em 30 fps mas 1/k em 60/120: a repulsao saia k vezes
@@ -478,3 +475,46 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
     if (g_un5FpsShift) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
 @before 0x2fef0c
     SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+
+
+# Hit dos IDs 0x50 (0x2F19E0) e 0x5D (0x30C6E0), mesma conta do Sai: compara quadros*2*1AC com um limite para escolher os parametros
+# (+0x30/+0x32) do hit. O 1AC (1/k em 60/120) mudava o ramo; o k volta, em unidades de 30 fps.
+@after 0x2f220c
+    if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+@after 0x30cc14
+    if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+
+# Objetos que copiam o +0x94 do dono (0xE70($s)+0x94, que em 60/120 fps ja vale 256/k, como o dos jogadores: a janela do hitbox
+# 0x227240 le o +0x94 como o passo real por chamada) e avancam com 0x1bf9a0(obj, +0x94). O 0x1bf9a0 divide por k de novo (1/k^2: garras
+# do Gaara TS 0x3B, marionete do Sasori 0x3F e outros): o delta passa x k na chamada, como 0x255b40 nos jogadores (o +0x94 fica 256/k).
+# IDs 0x04 (0x25E750), 0x10 (0x26A638), 0x2F (0x287FFC), 0x3B (0x2A6014), 0x3C (0x2AC5F4), 0x3E (0x2B7398, 0x2B7558), 0x3F (0x2BB7A4,
+# 0x2BBDAC), 0x49 (0x2D90EC, 0x2D9D9C), 0x4E (0x2ED478), 0x52 (0x2F68E4).
+@before 0x25e750
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x26a638
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x287ffc
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2ac5f4
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2b7398
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2b7558
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2bb7a4
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2d90ec
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2d9d9c
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2ed478
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2f68e4
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2a6014
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@before 0x2bbdac
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+# Sasori, estado 0x20 (0x2BB768): o +0x94 vem de +0xB90 (0x100, sem dt) em vez do dono; na mesma convencao (256/k) para o hitbox e o avanco.
+@after 0x2bb768
+    SET_GPR_S32(ctx, 17, (int32_t)((GPR_U32(ctx, 17) >> g_un5FpsShift) & 0xFFFFu));
