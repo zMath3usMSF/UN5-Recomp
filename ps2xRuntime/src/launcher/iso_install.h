@@ -56,8 +56,27 @@ public:
         return false;
     }
 
+    // Uses a custom 2048-byte sector source (e.g. a CVM) instead of a file.
+    bool openSource(std::function<bool(uint32_t, uint8_t *)> src, std::string &err)
+    {
+        m_src = std::move(src);
+        uint8_t s[2048];
+        if (!readSector(16, s) || std::memcmp(s + 1, "CD001", 5) != 0)
+        {
+            err = "not an ISO9660 image";
+            return false;
+        }
+        m_pvd.assign(s, s + 2048);
+        return true;
+    }
+
+    // End (exclusive) of the last directory sector seen by listFiles().
+    uint32_t dirEnd() const { return m_dirEnd; }
+
     bool readSector(uint32_t lba, uint8_t *out2048)
     {
+        if (m_src)
+            return m_src(lba, out2048);
         m_f.clear();
         m_f.seekg(static_cast<std::streamoff>(lba) * m_stride + m_off, std::ios::beg);
         m_f.read(reinterpret_cast<char *>(out2048), 2048);
@@ -113,6 +132,7 @@ private:
             err = "read error in directory";
             return;
         }
+        m_dirEnd = (std::max)(m_dirEnd, lba + (size + 2047) / 2048);
         size_t i = 0;
         while (i < dir.size())
         {
@@ -153,6 +173,8 @@ private:
         }
     }
 
+    std::function<bool(uint32_t, uint8_t *)> m_src;
+    uint32_t m_dirEnd = 0;
     std::ifstream m_f;
     uint32_t m_stride = 2048, m_off = 0;
     std::vector<uint8_t> m_pvd;

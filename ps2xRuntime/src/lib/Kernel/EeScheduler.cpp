@@ -229,23 +229,37 @@ namespace
 // PS2_VIDEO_MODE=NTSC ou PAL forca o modo de video que o jogo pede ao GS (SetGsCrt /
 // sceGsResetGraph) e o vsync que segue dele; AUTO (ou ausente) usa o que o jogo pedir.
 // Devolve 2 (NTSC), 3 (PAL) ou 0 (sem forcar). Configurado no .vs/launch.vs.json.
+namespace
+{
+std::atomic<int32_t> g_forcedVideoMode{-1}; // -1 = ainda nao lido
+}
+
+// Modo de video padrao de um jogo conhecido (o UN5 roda em NTSC), usado quando PS2_VIDEO_MODE nao esta definido.
+// Pode ser chamado depois da primeira leitura (os globais estaticos ja consultaram ps2ForcedVideoMode).
+void ps2DefaultVideoMode(uint32_t mode)
+{
+    if (!std::getenv("PS2_VIDEO_MODE"))
+        g_forcedVideoMode.store(static_cast<int32_t>(mode), std::memory_order_relaxed);
+}
+
 uint32_t ps2ForcedVideoMode()
 {
-    static const uint32_t s_mode = []
+    const int32_t cached = g_forcedVideoMode.load(std::memory_order_relaxed);
+    if (cached >= 0)
+        return static_cast<uint32_t>(cached);
+    uint32_t mode = 0u;
+    if (const char *e = std::getenv("PS2_VIDEO_MODE"))
     {
-        const char *e = std::getenv("PS2_VIDEO_MODE");
-        if (!e)
-            return 0u;
         std::string v(e);
         for (char &c : v)
             c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
         if (v == "NTSC" || v == "60")
-            return 2u;
-        if (v == "PAL" || v == "50")
-            return 3u;
-        return 0u;
-    }();
-    return s_mode;
+            mode = 2u;
+        else if (v == "PAL" || v == "50")
+            mode = 3u;
+    }
+    g_forcedVideoMode.store(static_cast<int32_t>(mode), std::memory_order_relaxed);
+    return mode;
 }
 
 // Troca o modo pedido pelo jogo (2 = NTSC, 3 = PAL) pelo forcado, se houver.

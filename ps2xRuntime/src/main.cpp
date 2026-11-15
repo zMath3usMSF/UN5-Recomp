@@ -14,6 +14,7 @@
 #include <exception>
 #include <algorithm>
 #include <cstdlib>
+void ps2DefaultVideoMode(uint32_t mode); // EeScheduler.cpp
 
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -195,6 +196,9 @@ int main(int argc, char *argv[])
 
         if (elfName == "SLES_556.05")
             windowTitle = "Naruto Shippuden: Ultimate Ninja 5 Recomp";
+        // O UN5 roda em NTSC (60 Hz, 30/60/120 fps) por padrao; PS2_VIDEO_MODE=PAL (o launcher) escolhe PAL.
+        if (elfName == "SLES_556.05")
+            ps2DefaultVideoMode(2u); // NTSC, salvo PS2_VIDEO_MODE
 
         PS2Runtime runtime;
 #if defined(PS2X_ENABLE_DEBUG_UI) && !defined(PLATFORM_VITA)

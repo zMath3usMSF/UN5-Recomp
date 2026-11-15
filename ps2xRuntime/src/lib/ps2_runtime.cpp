@@ -1538,6 +1538,23 @@ Ps2VideoSettings &ps2VideoSettings()
     return s_settings;
 }
 
+// Instalacao em arquivos soltos (o launcher extrai o DATA.CVM em DATA\ROFS): o patch de HostFS do jogo
+// (tools/overlays/hostfs.pnach) so liga com essa pasta; sem ela o jogo le o DATA.CVM como no disco.
+bool ps2HostFsLayout()
+{
+    static const bool s_on = []
+    {
+        const char *e = std::getenv("PS2_HOSTFS");
+        if (e && e[0] == '0')
+            return false;
+        std::error_code ec;
+        const bool dir = std::filesystem::is_directory(runtimeIoPaths().elfDirectory / "DATA" / "ROFS", ec);
+        std::fprintf(stderr, "[hostfs] %s\n", dir ? "DATA/ROFS encontrada: o jogo le arquivos soltos (host0:)" : "sem DATA/ROFS: o jogo le o DATA.CVM");
+        return dir;
+    }();
+    return s_on;
+}
+
 static std::string buildSettingsIni()
 {
     const Ps2VideoSettings &s = ps2VideoSettings();

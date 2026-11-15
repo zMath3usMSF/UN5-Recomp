@@ -28,6 +28,77 @@ MAX_GAP = 0x4000
 NS = "ps2main_extra"
 
 
+def is_terminator(x):
+    """jr (qualquer registrador) ou j: o delay slot vem logo depois e a funcao acaba ali."""
+    return (x & 0xFC1FFFFF) == 0x00000008 or (x >> 26) == 2
+
+
+def follows_terminator(w, t):
+    """Antes de t (pulando nops de alinhamento) ha um jr/j com o delay slot."""
+    k = t - 4
+    while k > TEXT_LO and w(k) == 0:
+        k -= 4
+    return k - 4 >= TEXT_LO and is_terminator(w(k - 4))
+
+
+def crossed_by_branch(w, s0, e0, t):
+    """Algum branch do bloco liga o lado de antes de t ao lado de depois (a divisao quebraria a funcao)."""
+    for a in range(s0, e0, 4):
+        tg = fg.branch_target(a, w(a))
+        if tg is not None and s0 <= tg < e0 and (a < t) != (tg < t):
+            return True
+    return False
+
+
+def split_at_entry_points(w, found, vaddr, filesz):
+    """Um bloco dos vaos pode ter varias funcoes coladas (a varredura so corta num 'jr ra' sem branches
+    pendentes). Alvos de 'jal' e ponteiros no segmento de dados que caem dentro de um bloco, logo depois de um
+    terminador + delay slot, sao inicios de funcao (ex.: 0x1448c0, chamado por ponteiro: missing-target)."""
+    targets = set()
+    for a in range(TEXT_LO, TEXT_HI, 4):
+        x = w(a)
+        if (x >> 26) == 3:
+            t = (x & 0x03FFFFFF) << 2
+            if TEXT_LO <= t < TEXT_HI:
+                targets.add(t)
+    for a in range(TEXT_HI, vaddr + filesz - 3, 4):
+        x = w(a)
+        if TEXT_LO <= x < TEXT_HI and not x & 7:
+            targets.add(x)
+    # enderecos montados com lui + addiu/ori (ponteiros de funcao em constantes, ex.: lista de construtores)
+    for a in range(TEXT_LO, TEXT_HI, 4):
+        x = w(a)
+        if (x >> 26) != 0x0F:
+            continue
+        rt, hi16 = (x >> 16) & 31, x & 0xFFFF
+        if hi16 not in range(TEXT_LO >> 16, ((TEXT_HI - 1) >> 16) + 1):
+            continue
+        for k in range(1, 8):
+            y = w(a + 4 * k)
+            if (y >> 26) in (0x09, 0x0D) and ((y >> 21) & 31) == rt:
+                lo = y & 0xFFFF
+                if (y >> 26) == 0x09 and lo & 0x8000:
+                    lo -= 0x10000
+                v = ((hi16 << 16) + lo) & 0xFFFFFFFF
+                if TEXT_LO <= v < TEXT_HI and not v & 7:
+                    targets.add(v)
+                break
+    out = []
+    for s0, e0 in found:
+        cuts = [s0]
+        cands = set(t for t in targets if s0 < t < e0)
+        for t in range(s0 + 8, e0, 8):  # prologo (addiu sp,sp,-N) logo apos um terminador: inicio de funcao
+            x = w(t)
+            if (x >> 16) == 0x27BD and x & 0x8000:
+                cands.add(t)
+        for t in sorted(cands):
+            if not t & 7 and follows_terminator(w, t) and t - cuts[-1] >= 8 and not crossed_by_branch(w, s0, e0, t):
+                cuts.append(t)
+        cuts.append(e0)
+        out += list(zip(cuts, cuts[1:]))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--elf", default=os.path.join(bo.DEFAULT_GAME_DIR, "SLES_556.05"))
@@ -53,6 +124,7 @@ def main():
     for (_, e0), (s1, _) in zip(rows, rows[1:]):
         if 0 < s1 - e0 <= MAX_GAP:
             found += fg.split_gap(w, e0, s1, TEXT_LO, TEXT_HI)
+    found = split_at_entry_points(w, found, vaddr, filesz)
     for s, e in found:
         print("  0x%x - 0x%x (%d bytes)" % (s, e, e - s))
     print("%d funcoes nos vaos" % len(found))
@@ -80,8 +152,18 @@ def main():
         sys.exit("ps2_recomp falhou (%d)" % r.returncode)
 
     dest = os.path.join(bo.REPO, "ps2xRuntime", "src", "overlays", "MAIN_EXTRAS")
-    shutil.rmtree(dest, ignore_errors=True)
-    os.makedirs(dest)
+    os.makedirs(dest, exist_ok=True)
+    keep = set()
+
+    def put(name, text):
+        """so reescreve o que mudou (o build nao recompila o resto)."""
+        keep.add(name)
+        path = os.path.join(dest, name)
+        if os.path.exists(path) and open(path).read() == text:
+            return
+        with open(path, "w") as f:
+            f.write(text)
+
     header = NS + "_functions.h"
     decls, entries = [], []
     with open(os.path.join(stage, "ps2_recompiled_functions.h")) as f:
@@ -91,9 +173,8 @@ def main():
             m = bo.TABLE_RE.search(line)
             if m:
                 entries.append((int(m.group(2), 16), m.group(1)))
-    with open(os.path.join(dest, header), "w") as f:
-        f.write("// Gerado por tools/overlays/build_main_extras.py\n#pragma once\n#include <cstdint>\n"
-                "struct R5900Context;\nclass PS2Runtime;\nnamespace %s {\n%s\n}\n" % (NS, "\n".join(decls)))
+    put(header, "// Gerado por tools/overlays/build_main_extras.py\n#pragma once\n#include <cstdint>\n"
+        "struct R5900Context;\nclass PS2Runtime;\nnamespace %s {\n%s\n}\n" % (NS, "\n".join(decls)))
     count = 0
     for fn in os.listdir(stage):
         if not fn.endswith(".cpp") or fn == "register_functions.cpp":
@@ -109,8 +190,7 @@ def main():
             out.append(line)
         if opened:
             out.append("} // namespace " + NS)
-            with open(os.path.join(dest, fn), "w") as f:
-                f.write("\n".join(out) + "\n")
+            put(fn, "\n".join(out) + "\n")
             count += 1
     base, end = 0x100008, 0x5e6814  # g_ps2RecompiledFunctionTableBase/End
     t = ['// Gerado por tools/overlays/build_main_extras.py\n#include "ps2_runtime.h"\n#include "%s"\n\n' % header,
@@ -121,8 +201,10 @@ def main():
             t.append("        if (!g_ps2RecompiledFunctionTable[%d]) g_ps2RecompiledFunctionTable[%d] = %s::%s; // 0x%x\n"
                      % ((addr - base) >> 2, (addr - base) >> 2, NS, fn, addr))
     t.append("    }\n};\nstatic const MainExtrasInitializer s_initializer;\n}\n")
-    with open(os.path.join(dest, NS + "_table.cpp"), "w") as f:
-        f.write("".join(t))
+    put(NS + "_table.cpp", "".join(t))
+    for fn in os.listdir(dest):
+        if fn not in keep:
+            os.remove(os.path.join(dest, fn))
     print("instalado em %s: %d funcoes" % (dest, count))
 
 

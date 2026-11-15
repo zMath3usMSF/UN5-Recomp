@@ -79,6 +79,8 @@ namespace ps2_stubs
     {
         const int32_t cmd = static_cast<int32_t>(getRegU32(ctx, 5));
         const uint32_t argAddr = getRegU32(ctx, 6);
+        if (std::getenv("PS2_FIO_LOG"))
+            std::fprintf(stderr, "[fio] ioctl fd=%d cmd=%d arg=0x%x (ra=0x%x)\n", static_cast<int>(getRegU32(ctx, 4)), cmd, argAddr, getRegU32(ctx, 31));
 
         // HTCI wait paths poll sceIoctl(fd, 1, &state) and expect state to move
         // away from 1 once host-side I/O is no longer busy.

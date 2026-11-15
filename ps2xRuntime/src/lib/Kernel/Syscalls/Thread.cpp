@@ -1,5 +1,7 @@
 #include "Common.h"
 #include "Thread.h"
+#include <cstdio>
+#include <cstdlib>
 #include "runtime/ee_scheduler.h"
 
 namespace ps2_syscalls
@@ -134,6 +136,9 @@ namespace ps2_syscalls
         {
             EeScheduler &ee = scheduler(rdram, ctx, runtime);
             const int result = ee.wakeupThread(static_cast<int>(getRegU32(ctx, 4)), interruptSafe);
+            if (std::getenv("PS2_SLEEP_LOG"))
+                std::fprintf(stderr, "[sleep] %sWakeupThread(%d) by tid %d -> %d (ra=0x%x)\n", interruptSafe ? "i" : "",
+                             static_cast<int>(getRegU32(ctx, 4)), ee.currentThreadId(), result, getRegU32(ctx, 31));
             setReturnS32(ctx, result);
             ee.transferIfRequested(interruptSafe);
         }
@@ -375,6 +380,8 @@ namespace ps2_syscalls
     void SleepThread(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         EeScheduler &ee = scheduler(rdram, ctx, runtime);
+        if (std::getenv("PS2_SLEEP_LOG"))
+            std::fprintf(stderr, "[sleep] SleepThread tid %d (ra=0x%x)\n", ee.currentThreadId(), getRegU32(ctx, 31));
         ee.sleepCurrent();
         setReturnS32(ctx, KE_OK);
     }

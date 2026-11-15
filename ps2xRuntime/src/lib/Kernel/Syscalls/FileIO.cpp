@@ -1,5 +1,7 @@
 #include "Common.h"
 #include "FileIO.h"
+#include <cstdio>
+#include <cstdlib>
 
 namespace ps2_syscalls
 {
@@ -17,6 +19,12 @@ namespace ps2_syscalls
     static std::unordered_map<int, VagAccumEntry> g_vagAccum;
     static std::mutex g_vagAccumMutex;
     static constexpr size_t kVagAccumMaxBytes = 16 * 1024 * 1024;
+
+    static bool fioLogOn()
+    {
+        static const bool on = std::getenv("PS2_FIO_LOG") != nullptr;
+        return on;
+    }
 
     void fioOpen(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
@@ -38,12 +46,16 @@ namespace ps2_syscalls
         }
 
         const int32_t descriptor = runtime->vfs().open(ps2Path, static_cast<uint32_t>(flags), currentVfsMounts(), runtime->romDevice());
+        if (fioLogOn())
+            std::fprintf(stderr, "[fio] open '%s' flags=0x%x -> %d (ra=0x%x)\n", ps2Path, flags, descriptor, getRegU32(ctx, 31));
         setReturnS32(ctx, descriptor);
     }
 
     void fioClose(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         int ps2Fd = (int)getRegU32(ctx, 4);
+        if (fioLogOn())
+            std::fprintf(stderr, "[fio] close fd=%d (ra=0x%x)\n", ps2Fd, getRegU32(ctx, 31));
 
         if (!runtime)
         {
@@ -115,6 +127,8 @@ namespace ps2_syscalls
         }
 
         const int64_t readResult = runtime->vfs().read(ps2Fd, hostBuf, size);
+        if (fioLogOn())
+            std::fprintf(stderr, "[fio] read fd=%d size=%zu -> %lld (ra=0x%x)\n", ps2Fd, size, static_cast<long long>(readResult), getRegU32(ctx, 31));
         if (readResult < 0)
         {
             setReturnS32(ctx, -1);
@@ -199,6 +213,8 @@ namespace ps2_syscalls
         int ps2Fd = (int)getRegU32(ctx, 4);  // $a0
         int32_t offset = getRegU32(ctx, 5);  // $a1 (PS2 seems to use 32-bit offset here commonly)
         int whence = (int)getRegU32(ctx, 6); // $a2 (PS2 FIO_SEEK constants)
+        if (fioLogOn())
+            std::fprintf(stderr, "[fio] lseek fd=%d off=%d whence=%d (ra=0x%x)\n", ps2Fd, offset, whence, getRegU32(ctx, 31));
 
         if (!runtime)
         {

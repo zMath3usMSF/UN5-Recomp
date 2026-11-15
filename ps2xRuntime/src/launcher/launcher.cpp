@@ -16,7 +16,7 @@
 #include <string>
 #include <thread>
 
-#include "iso_install.h"
+#include "hostfs_install.h"
 
 #pragma comment(lib, "comdlg32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -314,17 +314,29 @@ void installWorker(fs::path iso)
         return;
     }
     PostMessageW(g_wnd, WM_APP_PROGRESS, 0, 2);
-    const bool ok = extractAll(
-        img, files, g_gameDir,
-        [](uint64_t d, uint64_t t) {
-            PostMessageW(g_wnd, WM_APP_PROGRESS, static_cast<WPARAM>(t ? d * 100 / t : 100), 2);
-            return !g_cancelReq.load();
-        },
-        err);
+    InstallProgress prog;
+    prog.cb = [](int phase, uint64_t d, uint64_t t) {
+        PostMessageW(g_wnd, WM_APP_PROGRESS, static_cast<WPARAM>(t ? d * 100 / t : 100), phase + 1);
+        return !g_cancelReq.load();
+    };
+    // HostFS (DATA.CVM extraido em DATA\ROFS) e opcional ate o jogo terminar o boot nesse modo: [install] hostfs=1.
+    const bool hostfs = GetPrivateProfileIntW(L"install", L"hostfs", 0, g_iniPath.c_str()) != 0;
+    const bool ok = hostfs ? installHostFs(img, files, g_gameDir, prog, err)
+                           : extractAll(img, files, g_gameDir, [&](uint64_t d, uint64_t t) { return prog.cb(2, d, t); }, err);
     if (!ok)
         post(false, (g_pt ? L"Falha na instalacao: " : L"Installation failed: ") + widen(err));
     else
         post(true, T(L"Installation complete. Press Play.", L"Instalacao concluida. Aperte Jogar."));
+}
+
+const wchar_t *phaseText(int phase)
+{
+    switch (phase)
+    {
+    case 1: return T(L"Step 1/3: verifying every file of the disc...", L"Etapa 1/3: verificando todos os arquivos do disco...");
+    case 2: return T(L"Step 2/3: copying the disc files...", L"Etapa 2/3: copiando os arquivos do disco...");
+    default: return T(L"Step 3/3: extracting DATA.CVM and decompressing the .ccs files...", L"Etapa 3/3: extraindo o DATA.CVM e descomprimindo os .ccs...");
+    }
 }
 
 void onInstall()
@@ -347,7 +359,7 @@ void onInstall()
     g_percent = 0;
     g_cancelReq = false;
     refreshUi();
-    setStatus(T(L"Step 1/2: verifying every file of the disc...", L"Etapa 1/2: verificando todos os arquivos do disco..."));
+    setStatus(phaseText(1));
     g_worker = std::thread(installWorker, fs::path(file));
 }
 
@@ -455,8 +467,7 @@ LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (g_busy && l && static_cast<int>(l) != g_phase)
         {
             g_phase = static_cast<int>(l);
-            setStatus(g_phase == 1 ? T(L"Step 1/2: verifying every file of the disc...", L"Etapa 1/2: verificando todos os arquivos do disco...")
-                                   : T(L"Step 2/2: installing...", L"Etapa 2/2: instalando..."));
+            setStatus(phaseText(g_phase));
         }
         InvalidateRect(h, nullptr, FALSE);
         return 0;

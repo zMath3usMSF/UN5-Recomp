@@ -10,7 +10,8 @@ Um .pnach escreve na RAM do EE. No recomp o codigo ja virou C++, entao:
 dependem de um valor do runtime (ex. o ritmo de quadros do UN5, tools/overlays/un5_fps.cpppatch). Formato no arquivo.
 
 O modulo entra como override do jogo (PS2_REGISTER_GAME_OVERRIDE) e so liga na condicao dada (--when):
-  ntsc   = com PS2_VIDEO_MODE=NTSC (o modo forcado);  pal = com PS2_VIDEO_MODE=PAL;  always = sempre.
+  ntsc   = com PS2_VIDEO_MODE=NTSC (o modo forcado);  pal = com PS2_VIDEO_MODE=PAL;  always = sempre;
+  hostfs = quando a pasta do jogo tem DATA\ROFS (instalacao em arquivos soltos).
 
 Uso (na raiz do repo):
   python tools/overlays/build_pnach.py C:/caminho/NTSCMode.pnach --name NTSC --when ntsc
@@ -30,7 +31,8 @@ import build_overlay as bo  # noqa: E402
 
 PATCH_RE = re.compile(r"^\s*patch\s*=\s*(\d+)\s*,\s*EE\s*,\s*([0-9A-Fa-f]{1,8})\s*,\s*(\w+)\s*,\s*([0-9A-Fa-f]{1,8})")
 ADDR_RE = re.compile(r"// Address: 0x([0-9a-f]+) - 0x([0-9a-f]+)")
-WHEN = {"ntsc": "ps2ForcedVideoMode() == 2u", "pal": "ps2ForcedVideoMode() == 3u", "always": "true"}
+WHEN = {"ntsc": "ps2ForcedVideoMode() == 2u", "pal": "ps2ForcedVideoMode() == 3u", "always": "true",
+        "hostfs": "ps2HostFsLayout()"}
 
 
 def parse_pnach(path):
@@ -330,7 +332,7 @@ def main():
         t.append('#include "%s"\n' % header)
     for oh in sorted({e[3] for e in ovl_entries}):
         t.append('#include "%s"\n' % oh)
-    t.append("\nuint32_t ps2ForcedVideoMode(); // EeScheduler.cpp: 2 = NTSC, 3 = PAL, 0 = o que o jogo pedir\n\nnamespace\n{\n")
+    t.append("\nuint32_t ps2ForcedVideoMode(); // EeScheduler.cpp: 2 = NTSC, 3 = PAL, 0 = o que o jogo pedir\nbool ps2HostFsLayout();       // ps2_runtime.cpp: DATA\\ROFS existe (arquivos soltos)\n\nnamespace\n{\n")
     t.append("    // endereco, valor, bytes, so na partida, base do overlay (0 = sempre)\n")
     t.append("    const ps2_game_overrides::PnachWrite kWrites[] = {\n")
     for a, v, size, once, ob in writes:
