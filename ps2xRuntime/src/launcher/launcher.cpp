@@ -54,6 +54,7 @@ std::atomic<bool> g_busy{false}, g_cancelReq{false};
 std::thread g_worker;
 bool g_pt = false;
 int g_phase = 0, g_percent = 0;
+std::atomic<bool> g_hostfsInstall{true}; // a instalacao em curso extrai o DATA.CVM (usado so no calculo da barra)
 bool g_pal = false, g_error = false;
 std::wstring g_status;
 float g_scale = 1.0f;
@@ -321,6 +322,7 @@ void installWorker(fs::path iso)
     };
     // HostFS (DATA.CVM extraido em DATA\ROFS) e o padrao (arquivos soltos, como no cheat de HostFS); [install] hostfs=0 instala o DATA.CVM como no disco.
     const bool hostfs = GetPrivateProfileIntW(L"install", L"hostfs", 1, g_iniPath.c_str()) != 0;
+    g_hostfsInstall = hostfs;
     const bool ok = hostfs ? installHostFs(img, files, g_gameDir, prog, err)
                            : extractAll(img, files, g_gameDir, [&](uint64_t d, uint64_t t) { return prog.cb(2, d, t); }, err);
     if (!ok)
@@ -331,12 +333,10 @@ void installWorker(fs::path iso)
 
 const wchar_t *phaseText(int phase)
 {
-    switch (phase)
-    {
-    case 1: return T(L"Step 1/3: verifying every file of the disc...", L"Etapa 1/3: verificando todos os arquivos do disco...");
-    case 2: return T(L"Step 2/3: copying the disc files...", L"Etapa 2/3: copiando os arquivos do disco...");
-    default: return T(L"Step 3/3: extracting DATA.CVM and decompressing the .ccs files...", L"Etapa 3/3: extraindo o DATA.CVM e descomprimindo os .ccs...");
-    }
+    // etapa 1 = verificar o disco; as fases 2 (arquivos do disco) e 3 (DATA.CVM) formam uma etapa so: instalando
+    if (phase == 1)
+        return T(L"Step 1/2: verifying every file of the disc...", L"Etapa 1/2: verificando todos os arquivos do disco...");
+    return T(L"Step 2/2: installing the game...", L"Etapa 2/2: instalando o jogo...");
 }
 
 void onInstall()
@@ -463,11 +463,21 @@ LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         break;
     case WM_APP_PROGRESS:
-        g_percent = static_cast<int>(w);
-        if (g_busy && l && static_cast<int>(l) != g_phase)
         {
-            g_phase = static_cast<int>(l);
-            setStatus(phaseText(g_phase));
+            const int phase = static_cast<int>(l), pct = static_cast<int>(w);
+            // Instalando: os arquivos do disco (~26% dos bytes) e o DATA.CVM (~74%) numa barra continua; sem HostFS so ha a fase 2.
+            if (phase == 2)
+                g_percent = g_hostfsInstall ? pct * 26 / 100 : pct;
+            else if (phase == 3)
+                g_percent = 26 + pct * 74 / 100;
+            else
+                g_percent = pct;
+            const int step = phase == 1 ? 1 : 2;
+            if (g_busy && l && step != g_phase)
+            {
+                g_phase = step;
+                setStatus(phaseText(phase));
+            }
         }
         InvalidateRect(h, nullptr, FALSE);
         return 0;
