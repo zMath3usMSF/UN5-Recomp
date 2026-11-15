@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+#include "iso_manifest.h"
+
 namespace un5install
 {
 constexpr uint32_t kElfCrc = 0xC071D4C1u;
@@ -208,6 +210,84 @@ inline VerifyResult verifyIso(IsoImage &iso, const std::filesystem::path &p, std
     }
     r.error = std::string(kElfName) + " not found in the image";
     return r;
+}
+
+inline uint32_t crc32Update(uint32_t crc, const uint8_t *d, size_t n)
+{
+    static const auto table = [] {
+        std::vector<uint32_t> t(256);
+        for (uint32_t i = 0; i < 256; ++i)
+        {
+            uint32_t c = i;
+            for (int k = 0; k < 8; ++k)
+                c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            t[i] = c;
+        }
+        return t;
+    }();
+    crc = ~crc;
+    for (size_t i = 0; i < n; ++i)
+        crc = table[(crc ^ d[i]) & 0xFF] ^ (crc >> 8);
+    return ~crc;
+}
+
+// Checks the whole disc: the file set must equal the manifest and every file's size and CRC32 must match.
+// progress(done, total) in bytes; returns false to cancel. On failure `err` names the file.
+inline bool verifyAll(IsoImage &iso, const std::vector<IsoEntry> &files, const std::function<bool(uint64_t, uint64_t)> &progress,
+                      std::string &err)
+{
+    constexpr size_t n = sizeof(kManifest) / sizeof(kManifest[0]);
+    if (files.size() != n)
+    {
+        err = "the disc has " + std::to_string(files.size()) + " files, expected " + std::to_string(n);
+        return false;
+    }
+    uint64_t total = 0;
+    for (const IsoEntry &e : files)
+        total += e.size;
+    uint64_t done = 0;
+    std::vector<uint8_t> buf(1u << 20);
+    for (const ManifestFile &m : kManifest)
+    {
+        const IsoEntry *found = nullptr;
+        for (const IsoEntry &e : files)
+            if (iequals(e.path, m.path))
+                found = &e;
+        if (!found)
+        {
+            err = std::string("missing file: ") + m.path;
+            return false;
+        }
+        if (found->size != m.size)
+        {
+            err = std::string("wrong size: ") + m.path;
+            return false;
+        }
+        uint32_t crc = 0;
+        for (uint64_t pos = 0; pos < m.size;)
+        {
+            const uint32_t c = static_cast<uint32_t>(std::min<uint64_t>(buf.size(), m.size - pos));
+            if (!iso.readInto(found->lba, pos, c, buf.data()))
+            {
+                err = std::string("read error in ") + m.path;
+                return false;
+            }
+            crc = crc32Update(crc, buf.data(), c);
+            pos += c;
+            done += c;
+            if (!progress(done, total))
+            {
+                err = "cancelled";
+                return false;
+            }
+        }
+        if (crc != m.crc)
+        {
+            err = std::string("corrupted or modified file: ") + m.path;
+            return false;
+        }
+    }
+    return true;
 }
 
 // Extracts every file under `dest`. progress(done, total) in bytes; returns false to cancel.

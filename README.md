@@ -15,7 +15,7 @@ Not affiliated with or endorsed by the rights holders. See [`THIRD-PARTY-NOTICES
 ## Install and run (Windows)
 
 Run `UN5Launcher.exe` (next to `ps2EntryRunner.exe`), pick your own ISO of the European PAL release (SLES-55605). The
-launcher checks the game executable's CRC (`C071D4C1`), extracts the disc into `game\` and starts the game. Choose
+launcher checks the executable CRC (`C071D4C1`) and then the size and CRC32 of every file of the disc, extracts the disc into `game\` and starts the game. Choose
 NTSC (30/60/120 fps, F1 in game) or PAL. Source: `ps2xRuntime/src/launcher/`.
 
 

@@ -36,6 +36,7 @@ constexpr UINT WM_APP_DONE = WM_APP + 2;     // wParam = 1 ok / 0 fail, lParam =
 
 HWND g_wnd, g_status, g_progress, g_install, g_play, g_mode, g_cancel;
 fs::path g_exeDir, g_gameDir, g_iniPath;
+int g_phase = 0;
 std::atomic<bool> g_busy{false}, g_cancelReq{false};
 std::thread g_worker;
 bool g_pt = false;
@@ -116,10 +117,23 @@ void installWorker(fs::path iso)
         return;
     }
     std::string err;
+    PostMessageW(g_wnd, WM_APP_PROGRESS, 0, 1);
+    if (!verifyAll(
+            img, files,
+            [](uint64_t d, uint64_t t) {
+                PostMessageW(g_wnd, WM_APP_PROGRESS, static_cast<WPARAM>(t ? d * 100 / t : 100), 1);
+                return !g_cancelReq.load();
+            },
+            err))
+    {
+        post(false, (g_pt ? L"A ISO nao esta integra: " : L"The ISO is not intact: ") + widen(err));
+        return;
+    }
+    PostMessageW(g_wnd, WM_APP_PROGRESS, 0, 2);
     const bool ok = extractAll(
         img, files, g_gameDir,
         [](uint64_t d, uint64_t t) {
-            PostMessageW(g_wnd, WM_APP_PROGRESS, static_cast<WPARAM>(t ? d * 100 / t : 100), 0);
+            PostMessageW(g_wnd, WM_APP_PROGRESS, static_cast<WPARAM>(t ? d * 100 / t : 100), 2);
             return !g_cancelReq.load();
         },
         err);
@@ -145,6 +159,7 @@ void onInstall()
     if (g_worker.joinable())
         g_worker.join();
     g_busy = true;
+    g_phase = 0;
     g_cancelReq = false;
     refreshUi();
     setStatus(T(L"Checking the disc and installing...", L"Verificando o disco e instalando..."));
@@ -184,6 +199,12 @@ LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         break;
     case WM_APP_PROGRESS:
         SendMessageW(g_progress, PBM_SETPOS, w, 0);
+        if (g_busy && l && static_cast<int>(l) != g_phase)
+        {
+            g_phase = static_cast<int>(l);
+            setStatus(g_phase == 1 ? T(L"Step 1/2: verifying every file of the disc...", L"Etapa 1/2: verificando todos os arquivos do disco...")
+                                   : T(L"Step 2/2: installing...", L"Etapa 2/2: instalando..."));
+        }
         return 0;
     case WM_APP_DONE:
     {
