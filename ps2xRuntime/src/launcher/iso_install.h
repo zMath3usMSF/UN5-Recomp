@@ -82,7 +82,7 @@ public:
             if (!readSector(lba + static_cast<uint32_t>(at / 2048), sec))
                 return false;
             const uint32_t o = static_cast<uint32_t>(at % 2048);
-            const uint32_t c = std::min<uint32_t>(2048 - o, n - done);
+            const uint32_t c = (std::min<uint32_t>)(2048 - o, n - done);
             std::memcpy(dst + done, sec + o, c);
             done += c;
         }
