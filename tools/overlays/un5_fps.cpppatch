@@ -363,6 +363,19 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 @after 0x23ea6c
     ctx->f[20] *= un5FpsAdvScale();
 
+# Barra de suporte (+0x74 do bloco do jogador, limitada a 0..1): 0x240540 chama por quadro a descida (0x240720, -0.004) e a
+# subida (0x240600, +0.00265 x taxa +0x78). 0x240970 e 0x240840 somam um delta por quadro (valor/contagem do golpe, 0x21ee30,
+# 0x230560, 0x23c4a0, 0x22c790). Em 60/120 fps cada quadro soma/subtrai 1/k para a barra encher e esvaziar na mesma velocidade
+# de 30 fps. Em 0x22c7a4 o delta e escalado na entrada de 0x22c790 porque ele tambem desconta +0x6C com o mesmo valor.
+@replace 0x240634
+    ctx->f[20] = FPU_ADD_S(ctx->f_acc, FPU_MUL_S(FPU_MUL_S(ctx->f[1], ctx->f[2]), un5FpsAdvScale()));
+@replace 0x240748
+    ctx->f[20] = FPU_SUB_S(ctx->f[1], FPU_MUL_S(ctx->f[0], un5FpsAdvScale()));
+@after 0x240980
+    ctx->f[20] *= un5FpsAdvScale();
+@after 0x22c7a4
+    ctx->f[20] *= un5FpsAdvScale();
+
 # Awakening (0x30f5a0, $a0 = bloco com +0x4 = tempo restante, +0x0 = estado): -1 por quadro (0x30f5d0) e o desconto extra
 # por contagem de bits (0x30f648). Em 60/120 fps so descontam num de cada k quadros do jogo, senao acaba mais rapido.
 @cond 0x30f5c8
