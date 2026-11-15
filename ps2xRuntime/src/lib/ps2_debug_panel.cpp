@@ -2291,7 +2291,7 @@ static void drawControlsTab()
                 const bool capPad = cap.active && cap.player == p && cap.kind == 2 && cap.index == i;
                 if (ImGui::Button(capPad ? "Pressione um botao..." : ps2GamepadButtonName(c.padButton[i]).c_str(), ImVec2(-1.0f, 0.0f)))
                 {
-                    while (GetGamepadButtonPressed() > 0) {}
+                    // (borda de subida: nada para limpar)
                     cap = {true, p, 2, i};
                 }
                 ImGui::PopID();
@@ -2334,7 +2334,10 @@ static void drawControlsTab()
             int value = 0;
             if (cap.kind == 2)
             {
-                const int b = GetGamepadButtonPressed();
+                int b = 0; // so conta um botao que ACABOU de ser apertado (GetGamepadButtonPressed devolve o botao enquanto segurado)
+                for (int g = 0; g < 4 && !b; ++g)
+                    for (int bt = 1; bt <= 17 && IsGamepadAvailable(g); ++bt)
+                        if (IsGamepadButtonPressed(g, bt)) { b = bt; break; }
                 if (IsKeyPressed(KEY_ESCAPE))
                     done = true, value = c.padButton[cap.index];
                 else if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressed(KEY_DELETE))
