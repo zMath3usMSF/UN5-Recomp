@@ -37,6 +37,8 @@ extern void (*g_un5DiagLog)(const char *line); // MPEG.cpp
 extern std::atomic<uint32_t> g_ps2VBlankPeriodUs; // EeScheduler.cpp
 extern std::atomic<bool> g_ps2Widescreen;     // ps2_runtime.cpp (F1 > Video)
 uint32_t g_un5ScreenObj = 0;                 // objeto de tela registrado pelo setter 0x10eed0 (patch em un5_fps.cpppatch)
+int un5WideOn() { return g_ps2Widescreen.load(std::memory_order_relaxed) ? 1 : 0; } // patches de widescreen (un5_fps.cpppatch)
+int g_un5BloomFix = 0;                       // a chamada atual de 0x10bd20 e uma das do widescreen: raio X do bloom +0.3418
 
 namespace
 {

@@ -10,6 +10,8 @@
 # delay slot dele); "@after" depois; "@cond" troca a condicao de um desvio. Linhas seguintes (indentadas) = C++.
 
 %prelude
+int un5WideOn();                                                                // src/runner/un5_overrides.cpp: widescreen ligado (F1 > Video)
+extern int g_un5BloomFix;                                                       // src/runner/un5_overrides.cpp
 extern uint32_t g_un5ScreenObj;                                                // src/runner/un5_overrides.cpp: objeto de tela (escala em +0x274/+0x278)
 extern int g_un5FpsShift;                                                // src/runner/un5_fps.cpp
 extern int g_un5FpsActorDt;                                              // src/runner/un5_fps.cpp
@@ -537,3 +539,319 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 # Guarda o objeto: o widescreen (F1) grava a escala X nele a cada quadro (0,75 = 4:3 -> 16:9).
 @before 0x10eed0
     g_un5ScreenObj = GPR_U32(ctx, 4);
+
+# ==== WIDESCREEN (gerado por tools/overlays/gen_wide_patch.py) ====
+# O widescreen do mod do usuario: a escala X da tela (0.75) fica em un5_overrides.cpp; aqui o resto do motor.
+# Constantes do motor (so com o widescreen ligado): 0x10deb0 largura 512 -> 688, 0x10e110 2.0 -> 2.3125,
+# 0x10f08c 512 -> 672 (projecao); o blur do passe de 0x1a4374 fica desligado.
+@replace 0x10deb0
+    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x442Cu : 0x4400u) << 16));
+@replace 0x10e110
+    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4014u : 0x4000u) << 16));
+@replace 0x10f08c
+    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4428u : 0x4400u) << 16));
+@before 0x10a6b0
+    if (un5WideOn() && GPR_U32(ctx, 31) == 0x1A437Cu) { ctx->pc = GPR_U32(ctx, 31); return; }
+
+# Bloom: so as chamadas de 0x10bd20 do mod (nao todas) somam 0.3418 ao raio X (+0x10).
+@replace 0x10bd6c
+    { float v = ctx->f[0] + (g_un5BloomFix ? 0.341796875f : 0.0f); g_un5BloomFix = 0; uint32_t bits; std::memcpy(&bits, &v, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 16), bits); }
+@before 0x1a4ecc
+    g_un5BloomFix = un5WideOn();
+@before 0x21b374
+    g_un5BloomFix = un5WideOn();
+@before 0x2590e0
+    g_un5BloomFix = un5WideOn();
+@before 0x3187e4
+    g_un5BloomFix = un5WideOn();
+@before BTL:0x7d2e10
+    g_un5BloomFix = un5WideOn();
+@before BTL:0x82204c
+    g_un5BloomFix = un5WideOn();
+
+# Retangulo dos efeitos de tela cheia: depois de cada 'mtc1 rX,f14' do bloco de 3 instrucoes.
+@after 0x10575c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x1e18a4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x1e1934
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x1e1a4c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x1e1af8
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x1e5494
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x1f17e4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x1f1870
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x1f1900
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x1f4d60
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x1f6514
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x1f90c0
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x211508
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x2129cc
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x28185c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x29306c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x298be4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x29d114
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x29d2b4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x29e640
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x3158a8
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x315a14
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x342888
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x342948
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x350f9c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x3953f4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x395eb8
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x39626c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x396d24
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x3970c4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x39ca34
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x39d1f4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x39d270
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x39d2c0
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x39d87c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x39d8d8
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x39d934
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x39ff6c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x3a1618
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x3a1714
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x3a194c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x3a1a44
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x3a1ccc
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x3a3b84
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x3a47dc
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x3a6768
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x3cd0fc
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x3ce7b4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x3cef1c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after 0x3cf95c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6d38f4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6d3d38
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6d3e34
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6f25a0
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6f26c4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6f27d4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6f2900
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6f2ae8
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6f2c14
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6f2ce4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6f3004
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6f30f4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6f325c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6f32f4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6f35bc
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6f4d68
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x6fa668
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7001d8
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x702218
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x70328c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x703934
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x72a1a0
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x72a3d0
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x72a424
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x72a658
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x72d78c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x730304
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7822ac
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x784e78
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x784ef0
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x792a74
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7a1fa0
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7ad43c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7b8504
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7bcaa8
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7bd688
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7bd9a4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7c2c6c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7c8308
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7c90c4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7c9c28
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7cbea0
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7d35cc
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7e15bc
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7e1720
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7e70a8
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7e8684
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7eb1d4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7f1754
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7f2544
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7f33fc
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7f39f4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7f6fb8
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7fbc60
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7fcf90
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7fd708
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7fdbf8
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7fe2b0
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7fe8cc
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7ff130
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7ffc80
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x7ffcf0
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x804ea0
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x8055d0
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x808a3c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x808f80
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x814d5c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x816d44
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x8196a8
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x8210bc
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x8241f4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x827854
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x82a7c8
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x82acf0
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x834d94
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x8479f8
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x851a50
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x852c1c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x852fbc
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x8552d4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x856670
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x8697b4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x86a934
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x8852d4
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x88bc08
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x88bd74
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x88c420
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x899198
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x899554
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x8995a8
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x89d32c
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+@after BTL:0x89f220
+    if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+# ==== /WIDESCREEN ====
