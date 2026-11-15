@@ -498,6 +498,14 @@ else()
     )
 endif()
 
+# Windows launcher: asks for the game's ISO, checks the executable CRC, extracts it and starts ps2EntryRunner.
+if(WIN32)
+    add_executable(UN5Launcher WIN32 src/launcher/launcher.cpp)
+    target_compile_features(UN5Launcher PRIVATE cxx_std_20)
+    target_compile_definitions(UN5Launcher PRIVATE UNICODE _UNICODE)
+    set_target_properties(UN5Launcher PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:ps2EntryRunner>")
+endif()
+
 if(PS2X_ENABLE_RUNNER_UNITY_BUILD)
     set_target_properties(ps2EntryRunner PROPERTIES
         UNITY_BUILD ON

@@ -1,0 +1,264 @@
+// ISO9660 reader + game-file installer for the UN5 launcher. Header-only, standard C++ only (no UI).
+// The disc is validated by the PCSX2-style ELF CRC (XOR of the 32-bit words of SLES_556.05) = C071D4C1.
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace un5install
+{
+constexpr uint32_t kElfCrc = 0xC071D4C1u;
+constexpr const char *kElfName = "SLES_556.05";
+
+struct IsoEntry
+{
+    std::string path; // relative, '/' separated, no version suffix
+    uint32_t lba = 0;
+    uint32_t size = 0;
+    bool dir = false;
+};
+
+class IsoImage
+{
+public:
+    bool open(const std::filesystem::path &p, std::string &err)
+    {
+        m_f.open(p, std::ios::binary);
+        if (!m_f)
+        {
+            err = "cannot open file";
+            return false;
+        }
+        // 2048 (plain .iso), 2352 raw mode1 (data at +16) or mode2/form1 (data at +24)
+        struct Layout { uint32_t stride, off; };
+        const Layout layouts[] = {{2048, 0}, {2352, 16}, {2352, 24}};
+        for (const Layout &l : layouts)
+        {
+            m_stride = l.stride;
+            m_off = l.off;
+            uint8_t s[2048];
+            if (readSector(16, s) && std::memcmp(s + 1, "CD001", 5) == 0)
+            {
+                m_pvd.assign(s, s + 2048);
+                return true;
+            }
+        }
+        err = "not an ISO9660 image";
+        return false;
+    }
+
+    bool readSector(uint32_t lba, uint8_t *out2048)
+    {
+        m_f.clear();
+        m_f.seekg(static_cast<std::streamoff>(lba) * m_stride + m_off, std::ios::beg);
+        m_f.read(reinterpret_cast<char *>(out2048), 2048);
+        return m_f.gcount() == 2048;
+    }
+
+    // Reads `size` bytes starting at `lba` (contiguous file data).
+    bool readBytes(uint32_t lba, uint32_t size, std::vector<uint8_t> &out)
+    {
+        out.resize(size);
+        return readInto(lba, 0, size, out.data());
+    }
+
+    // Reads `n` bytes at byte offset `pos` of the file that starts at `lba`.
+    bool readInto(uint32_t lba, uint64_t pos, uint32_t n, uint8_t *dst)
+    {
+        uint8_t sec[2048];
+        uint32_t done = 0;
+        while (done < n)
+        {
+            const uint64_t at = pos + done;
+            if (!readSector(lba + static_cast<uint32_t>(at / 2048), sec))
+                return false;
+            const uint32_t o = static_cast<uint32_t>(at % 2048);
+            const uint32_t c = std::min<uint32_t>(2048 - o, n - done);
+            std::memcpy(dst + done, sec + o, c);
+            done += c;
+        }
+        return true;
+    }
+
+    // Lists every file (recursively) under the root directory.
+    bool listFiles(std::vector<IsoEntry> &files, std::string &err)
+    {
+        const uint8_t *root = m_pvd.data() + 156;
+        walk(rd32(root + 2), rd32(root + 10), "", files, 0, err);
+        return err.empty();
+    }
+
+private:
+    static uint32_t rd32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<uint32_t>(p[3]) << 24); }
+
+    void walk(uint32_t lba, uint32_t size, const std::string &prefix, std::vector<IsoEntry> &out, int depth, std::string &err)
+    {
+        if (depth > 16 || size > 64u * 1024 * 1024)
+        {
+            err = "directory tree too deep or too large";
+            return;
+        }
+        std::vector<uint8_t> dir;
+        if (!readBytes(lba, size, dir))
+        {
+            err = "read error in directory";
+            return;
+        }
+        size_t i = 0;
+        while (i < dir.size())
+        {
+            const uint8_t len = dir[i];
+            if (len == 0)
+            {
+                i = (i / 2048 + 1) * 2048; // records do not cross sector boundaries
+                continue;
+            }
+            if (i + len > dir.size() || len < 34)
+                break;
+            const uint8_t *r = &dir[i];
+            const uint8_t nl = r[32];
+            if (!(nl == 1 && (r[33] == 0 || r[33] == 1)) && 33u + nl <= len)
+            {
+                std::string name(reinterpret_cast<const char *>(r + 33), nl);
+                const size_t semi = name.find(';');
+                if (semi != std::string::npos)
+                    name.resize(semi);
+                while (!name.empty() && name.back() == '.')
+                    name.pop_back();
+                if (!name.empty() && name.find_first_of("/\\:") == std::string::npos && name != "..")
+                {
+                    IsoEntry e;
+                    e.path = prefix + name;
+                    e.lba = rd32(r + 2);
+                    e.size = rd32(r + 10);
+                    e.dir = (r[25] & 2) != 0;
+                    if (e.dir)
+                        walk(e.lba, e.size, e.path + "/", out, depth + 1, err);
+                    else
+                        out.push_back(e);
+                    if (!err.empty())
+                        return;
+                }
+            }
+            i += len;
+        }
+    }
+
+    std::ifstream m_f;
+    uint32_t m_stride = 2048, m_off = 0;
+    std::vector<uint8_t> m_pvd;
+};
+
+inline uint32_t elfCrc(const std::vector<uint8_t> &d)
+{
+    uint32_t x = 0;
+    for (size_t i = 0; i + 4 <= d.size(); i += 4)
+        x ^= d[i] | (d[i + 1] << 8) | (d[i + 2] << 16) | (static_cast<uint32_t>(d[i + 3]) << 24);
+    return x;
+}
+
+inline bool iequals(const std::string &a, const std::string &b)
+{
+    if (a.size() != b.size())
+        return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
+            return false;
+    return true;
+}
+
+struct VerifyResult
+{
+    bool ok = false;
+    uint32_t crc = 0;
+    std::string error;
+};
+
+// Opens the ISO, finds SLES_556.05 in the root and checks its CRC.
+inline VerifyResult verifyIso(IsoImage &iso, const std::filesystem::path &p, std::vector<IsoEntry> &files)
+{
+    VerifyResult r;
+    if (!iso.open(p, r.error))
+        return r;
+    if (!iso.listFiles(files, r.error))
+        return r;
+    for (const IsoEntry &e : files)
+    {
+        if (iequals(e.path, kElfName))
+        {
+            std::vector<uint8_t> elf;
+            if (e.size < 0x1000 || e.size > 64u * 1024 * 1024 || !iso.readBytes(e.lba, e.size, elf))
+            {
+                r.error = "cannot read the game executable";
+                return r;
+            }
+            r.crc = elfCrc(elf);
+            r.ok = r.crc == kElfCrc;
+            if (!r.ok)
+                r.error = "wrong disc (executable CRC differs)";
+            return r;
+        }
+    }
+    r.error = std::string(kElfName) + " not found in the image";
+    return r;
+}
+
+// Extracts every file under `dest`. progress(done, total) in bytes; returns false to cancel.
+inline bool extractAll(IsoImage &iso, const std::vector<IsoEntry> &files, const std::filesystem::path &dest,
+                       const std::function<bool(uint64_t, uint64_t)> &progress, std::string &err)
+{
+    namespace fs = std::filesystem;
+    uint64_t total = 0;
+    for (const IsoEntry &e : files)
+        total += e.size;
+    uint64_t done = 0;
+    std::vector<uint8_t> buf(1u << 20);
+    std::error_code ec;
+    for (const IsoEntry &e : files)
+    {
+        const fs::path out = dest / fs::path(e.path);
+        fs::create_directories(out.parent_path(), ec);
+        if (ec)
+        {
+            err = "cannot create " + out.parent_path().string();
+            return false;
+        }
+        std::ofstream o(out, std::ios::binary | std::ios::trunc);
+        if (!o)
+        {
+            err = "cannot write " + out.string();
+            return false;
+        }
+        for (uint64_t pos = 0; pos < e.size;)
+        {
+            const uint32_t n = static_cast<uint32_t>(std::min<uint64_t>(buf.size(), e.size - pos));
+            if (!iso.readInto(e.lba, pos, n, buf.data()))
+            {
+                err = "read error in " + e.path;
+                return false;
+            }
+            o.write(reinterpret_cast<const char *>(buf.data()), n);
+            if (!o)
+            {
+                err = "disk full or write error in " + out.string();
+                return false;
+            }
+            pos += n;
+            done += n;
+            if (!progress(done, total))
+            {
+                err = "cancelled";
+                return false;
+            }
+        }
+    }
+    return true;
+}
+} // namespace un5install
