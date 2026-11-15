@@ -193,6 +193,9 @@ int main(int argc, char *argv[])
             windowTitle += elfName;
         }
 
+        if (elfName == "SLES_556.05")
+            windowTitle = "Naruto Shippuden: Ultimate Ninja 5 Recomp";
+
         PS2Runtime runtime;
 #if defined(PS2X_ENABLE_DEBUG_UI) && !defined(PLATFORM_VITA)
         // This hook is to prevent leak rlimgui deps to recompiler etc

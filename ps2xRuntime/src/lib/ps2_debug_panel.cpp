@@ -31,6 +31,8 @@
 #include <string>
 #include <vector>
 
+extern std::atomic<bool> g_ps2ShowFps; // ps2_runtime.cpp
+
 namespace
 {
 #if defined(PS2X_ENABLE_DEBUG_UI) && !defined(PLATFORM_VITA)
@@ -2221,6 +2223,9 @@ void PS2DebugPanel::drawSettings()
                 bool linear = s.linearFilter.load();
                 if (ImGui::Checkbox("Suavizar ao ampliar (bilinear)", &linear))
                     s.linearFilter = linear;
+                bool showFps = g_ps2ShowFps.load();
+                if (ImGui::Checkbox("Mostrar FPS na tela (F3)", &showFps))
+                    g_ps2ShowFps = showFps;
 
                 ImGui::SeparatorText("Resolucao interna");
                 // como no PCSX2: multiplos da nativa, com o tamanho de um quadro de 512x448 e a classe de tela

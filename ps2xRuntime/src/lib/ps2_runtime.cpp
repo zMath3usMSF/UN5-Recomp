@@ -815,15 +815,22 @@ static void DrawPauseOverlay()
     DrawText(hint, x + (w - hw) / 2, y + 20 + big, small, Color{210, 210, 210, 255});
 }
 
+// Contador de FPS ligado: F3 ou a caixa "Mostrar FPS" no F1; gravado em ps2recomp_settings.ini (show_fps).
+std::atomic<bool> g_ps2ShowFps{true};
+
 static void DrawPerfOverlay(PS2Runtime *rt)
 {
-    static bool s_on = []
+    static const bool s_init = []
     {
         const char *e = std::getenv("PS2_FPS_OVERLAY");
-        return !(e && e[0] == '0');
+        if (e && e[0] == '0')
+            g_ps2ShowFps = false;
+        return true;
     }();
+    (void)s_init;
     if (IsKeyPressed(KEY_F3))
-        s_on = !s_on;
+        g_ps2ShowFps = !g_ps2ShowFps.load();
+    const bool s_on = g_ps2ShowFps.load();
 
     using clock = std::chrono::steady_clock;
     static clock::time_point s_start = clock::now();
@@ -1508,6 +1515,8 @@ namespace
                 s.linearFilter = value != "nearest";
             else if (key == "render_scale")
                 s.renderScale = std::clamp(std::atoi(value.c_str()), 1, kPs2MaxRenderScale);
+            else if (key == "show_fps")
+                g_ps2ShowFps = value != "0";
             else if (key == "fps")
             {
                 const int f = std::atoi(value.c_str());
