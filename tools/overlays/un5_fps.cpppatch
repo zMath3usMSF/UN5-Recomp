@@ -10,6 +10,7 @@
 # delay slot dele); "@after" depois; "@cond" troca a condicao de um desvio. Linhas seguintes (indentadas) = C++.
 
 %prelude
+extern uint32_t g_un5DispObj;                                                // src/runner/un5_overrides.cpp: estrutura de display (Disp_Init a0)
 extern uint32_t g_un5ScreenObj;                                                // src/runner/un5_overrides.cpp: objeto de tela (escala em +0x274/+0x278)
 extern int g_un5FpsShift;                                                // src/runner/un5_fps.cpp
 extern int g_un5FpsActorDt;                                              // src/runner/un5_fps.cpp
@@ -537,3 +538,7 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 # Guarda o objeto: o widescreen (F1) grava a escala X nele a cada quadro (0,75 = 4:3 -> 16:9).
 @before 0x10eed0
     g_un5ScreenObj = GPR_U32(ctx, 4);
+
+# Estrutura de display (Disp_Init, 0x1066e0, a0): o mod do usuario guarda nela largura/altura (+0x8/+0xA) e a proporcao (+0x10).
+@before 0x1066e0
+    g_un5DispObj = GPR_U32(ctx, 4);

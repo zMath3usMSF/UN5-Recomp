@@ -37,6 +37,7 @@ extern void (*g_un5DiagLog)(const char *line); // MPEG.cpp
 extern std::atomic<uint32_t> g_ps2VBlankPeriodUs; // EeScheduler.cpp
 extern std::atomic<bool> g_ps2Widescreen;     // ps2_runtime.cpp (F1 > Video)
 uint32_t g_un5ScreenObj = 0;                 // objeto de tela registrado pelo setter 0x10eed0 (patch em un5_fps.cpppatch)
+uint32_t g_un5DispObj = 0;                   // estrutura de display (Disp_Init a0), ver un5_fps.cpppatch
 
 namespace
 {
@@ -1778,6 +1779,15 @@ namespace
             const unsigned dropped = g_un5MpegSyncDropped.exchange(0u, std::memory_order_relaxed);
             std::fprintf(stderr, "[UN5 ritmo] 60 quadros em %.0f ms, vsyncs=%llu, dentro do flip=%.0f ms, video mostrados=%u descartados=%u\n",
                          spanMs, static_cast<unsigned long long>(tick - lastTick), busyMs, shown, dropped);
+            if (std::getenv("PS2_PEEK_DISP") && g_un5DispObj)
+            {
+                uint32_t w[8];
+                std::memcpy(w, rdram + ((g_un5DispObj + 0x0u) & PS2_RAM_MASK), sizeof(w));
+                uint32_t h[4];
+                std::memcpy(h, rdram + ((g_un5DispObj + 0x2A8u) & PS2_RAM_MASK), sizeof(h));
+                std::fprintf(stderr, "[disp] obj=%08x +0..1c: %08x %08x %08x %08x %08x %08x %08x %08x | +2a8: %08x %08x %08x %08x\n", g_un5DispObj,
+                             w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], h[0], h[1], h[2], h[3]);
+            }
             // [diag] PS2_PEEK=endereco,bytes (hex): imprime as palavras da RAM do EE; PS2_PEEK_FIND=a,b (hex): acha
             // pares de palavras seguidas (a,b) na RAM (ex.: 3f400000,3f800000 = o par do widescreen).
             if (const char *pk = std::getenv("PS2_PEEK"))
