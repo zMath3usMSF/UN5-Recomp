@@ -1,5 +1,6 @@
 #include "ps2_debug_panel.h"
 #include "ps2_video_settings.h"
+#include "ps2_pad_config.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "ps2_log.h"
@@ -32,6 +33,7 @@
 #include <vector>
 
 extern std::atomic<bool> g_ps2ShowFps; // ps2_runtime.cpp
+const char *ps2VideoSettingsAutoSave(); // ps2_runtime.cpp: grava o .ini se algo mudou (nullptr = nada novo)
 
 namespace
 {
@@ -2203,6 +2205,171 @@ void PS2DebugPanel::shutdown()
 
 // Janela de configuracoes (F1), estilo BT3-Recomp: as opcoes de imagem valem na hora; "Salvar" grava em
 // <pasta do ELF>/ps2recomp_settings.ini (ps2_video_settings.h). Texto sem acento: a fonte padrao do ImGui e so ASCII.
+#if defined(PS2X_ENABLE_DEBUG_UI) && !defined(PLATFORM_VITA)
+// Aba "Controles" do F1: dispositivo, zona morta e teclas/botoes de cada jogador, com teste ao vivo.
+static void drawControlsTab()
+{
+    struct Capture
+    {
+        bool active = false;
+        int player = 0;
+        int kind = 0; // 0 tecla, 1 tecla de analogico, 2 botao de controle
+        int index = 0;
+    };
+    static Capture cap;
+    static const uint16_t masks[kPadButtonCount] = {1u << 4, 1u << 6, 1u << 7, 1u << 5, 1u << 14, 1u << 13, 1u << 15, 1u << 12,
+                                                    1u << 10, 1u << 11, 1u << 8, 1u << 9, 1u << 1, 1u << 2, 1u << 0, 1u << 3};
+
+    if (!ImGui::BeginTabBar("pad-players"))
+        return;
+    for (int p = 0; p < kPadPlayers; ++p)
+    {
+        char tab[16];
+        std::snprintf(tab, sizeof(tab), "Jogador %d", p + 1);
+        if (!ImGui::BeginTabItem(tab))
+            continue;
+        Ps2PadPlayerConfig &c = ps2PadConfig(p);
+        ImGui::PushID(p);
+
+        ImGui::SeparatorText("Dispositivo");
+        ImGui::Checkbox("Usar teclado", &c.useKeyboard);
+        const char *preview = "Nenhum";
+        char previewBuf[96];
+        if (c.gamepad >= 0)
+        {
+            std::snprintf(previewBuf, sizeof(previewBuf), "Controle %d - %s", c.gamepad + 1,
+                          IsGamepadAvailable(c.gamepad) ? GetGamepadName(c.gamepad) : "(desconectado)");
+            preview = previewBuf;
+        }
+        if (ImGui::BeginCombo("Controle", preview))
+        {
+            if (ImGui::Selectable("Nenhum", c.gamepad < 0))
+                c.gamepad = -1;
+            for (int i = 0; i < 4; ++i)
+            {
+                char item[96];
+                std::snprintf(item, sizeof(item), "Controle %d - %s", i + 1, IsGamepadAvailable(i) ? GetGamepadName(i) : "(desconectado)");
+                if (ImGui::Selectable(item, c.gamepad == i))
+                    c.gamepad = i;
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SliderFloat("Zona morta dos analogicos", &c.deadzone, 0.0f, 0.5f, "%.2f");
+
+        ImGui::SeparatorText("Teste ao vivo");
+        const Ps2PadSample live = ps2PadConfigPoll(p, true);
+        std::string pressed;
+        for (int i = 0; i < kPadButtonCount; ++i)
+            if (!(live.buttons & masks[i]))
+                pressed += std::string(ps2PadButtonName(i)) + "  ";
+        ImGui::Text("Botoes: %s", pressed.empty() ? "-" : pressed.c_str());
+        ImGui::Text("Analogico esq.: %3d %3d    dir.: %3d %3d", live.lx, live.ly, live.rx, live.ry);
+
+        ImGui::SeparatorText("Botoes");
+        ImGui::TextDisabled("Clique e aperte a tecla/botao novo. Esc cancela, Backspace/Delete remove.");
+        if (ImGui::BeginTable("binds", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV))
+        {
+            ImGui::TableSetupColumn("PS2", ImGuiTableColumnFlags_WidthFixed, 130.0f);
+            ImGui::TableSetupColumn("Teclado");
+            ImGui::TableSetupColumn("Controle");
+            ImGui::TableHeadersRow();
+            for (int i = 0; i < kPadButtonCount; ++i)
+            {
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                ImGui::TextUnformatted(ps2PadButtonName(i));
+                ImGui::TableSetColumnIndex(1);
+                ImGui::PushID(i);
+                const bool capKey = cap.active && cap.player == p && cap.kind == 0 && cap.index == i;
+                if (ImGui::Button(capKey ? "Pressione uma tecla..." : ps2KeyName(c.key[i]).c_str(), ImVec2(-1.0f, 0.0f)))
+                {
+                    while (GetKeyPressed()) {}
+                    cap = {true, p, 0, i};
+                }
+                ImGui::TableSetColumnIndex(2);
+                ImGui::PushID(1000);
+                const bool capPad = cap.active && cap.player == p && cap.kind == 2 && cap.index == i;
+                if (ImGui::Button(capPad ? "Pressione um botao..." : ps2GamepadButtonName(c.padButton[i]).c_str(), ImVec2(-1.0f, 0.0f)))
+                {
+                    while (GetGamepadButtonPressed() > 0) {}
+                    cap = {true, p, 2, i};
+                }
+                ImGui::PopID();
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+
+        ImGui::SeparatorText("Analogicos pelo teclado");
+        if (ImGui::BeginTable("sticks", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV))
+        {
+            for (int i = 0; i < kStickKeyCount; ++i)
+            {
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                ImGui::TextUnformatted(ps2PadStickKeyName(i));
+                ImGui::TableSetColumnIndex(1);
+                ImGui::PushID(2000 + i);
+                const bool capStick = cap.active && cap.player == p && cap.kind == 1 && cap.index == i;
+                if (ImGui::Button(capStick ? "Pressione uma tecla..." : ps2KeyName(c.stickKey[i]).c_str(), ImVec2(-1.0f, 0.0f)))
+                {
+                    while (GetKeyPressed()) {}
+                    cap = {true, p, 1, i};
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+
+        if (ImGui::Button("Restaurar padrao deste jogador"))
+        {
+            ps2PadConfigReset(p);
+            cap.active = false;
+        }
+
+        // captura da proxima tecla/botao
+        if (cap.active && cap.player == p)
+        {
+            bool done = false;
+            int value = 0;
+            if (cap.kind == 2)
+            {
+                const int b = GetGamepadButtonPressed();
+                if (IsKeyPressed(KEY_ESCAPE))
+                    done = true, value = c.padButton[cap.index];
+                else if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressed(KEY_DELETE))
+                    done = true, value = 0;
+                else if (b > 0)
+                    done = true, value = b;
+            }
+            else
+            {
+                const int k = GetKeyPressed();
+                if (k == KEY_ESCAPE)
+                    done = true, value = cap.kind == 0 ? c.key[cap.index] : c.stickKey[cap.index];
+                else if (k == KEY_BACKSPACE || k == KEY_DELETE)
+                    done = true, value = 0;
+                else if (k > 0)
+                    done = true, value = k;
+            }
+            if (done)
+            {
+                if (cap.kind == 0)
+                    c.key[cap.index] = value;
+                else if (cap.kind == 1)
+                    c.stickKey[cap.index] = value;
+                else
+                    c.padButton[cap.index] = value;
+                cap.active = false;
+            }
+        }
+        ImGui::PopID();
+        ImGui::EndTabItem();
+    }
+    ImGui::EndTabBar();
+}
+#endif
+
 void PS2DebugPanel::drawSettings()
 {
 #if defined(PS2X_ENABLE_DEBUG_UI) && !defined(PLATFORM_VITA)
@@ -2274,21 +2441,26 @@ void PS2DebugPanel::drawSettings()
                         ImGui::TextDisabled("muda na hora; nos Ultimate Jutsu fica sempre 25 (PAL)");
                 }
 
-                ImGui::Separator();
-                if (ImGui::Button("Salvar"))
-                    m_settingsSaved = ps2VideoSettingsSave();
-                if (m_settingsSaved)
-                {
-                    ImGui::SameLine();
-                    if (*m_settingsSaved)
-                        ImGui::TextDisabled("salvo em %s", m_settingsSaved);
-                    else
-                        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "nao consegui gravar o arquivo");
-                }
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Controles"))
+            {
+                drawControlsTab();
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();
         }
+        // grava sozinho quando algo muda (sem esperar o botao do mouse ser solto num slider)
+        if (!ImGui::IsAnyItemActive())
+        {
+            if (const char *saved = ps2VideoSettingsAutoSave())
+                m_settingsSaved = saved;
+        }
+        ImGui::Separator();
+        if (m_settingsSaved && !*m_settingsSaved)
+            ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "nao consegui gravar o arquivo de configuracoes");
+        else
+            ImGui::TextDisabled("As configuracoes sao salvas sozinhas%s%s", m_settingsSaved ? " em " : "", m_settingsSaved ? m_settingsSaved : "");
     }
     ImGui::End();
 #endif

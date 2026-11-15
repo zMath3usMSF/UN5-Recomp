@@ -1,5 +1,6 @@
 #include "Common.h"
 #include "Pad.h"
+#include "ps2_pad_config.h"
 
 #include <chrono>
 
@@ -367,8 +368,12 @@ namespace ps2_stubs
                 }
                 else
                 {
-                    applyGamepadState(state);
-                    applyKeyboardState(state, portState.analogMode);
+                    const Ps2PadSample sample = ps2PadConfigPoll(port, portState.analogMode);
+                    state.buttons = sample.buttons;
+                    state.lx = sample.lx;
+                    state.ly = sample.ly;
+                    state.rx = sample.rx;
+                    state.ry = sample.ry;
                 }
             }
 

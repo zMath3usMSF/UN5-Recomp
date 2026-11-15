@@ -18,6 +18,7 @@
 #include "gs/gs_parallel_backend.h"
 #endif
 #include "ps2_video_settings.h"
+#include "ps2_pad_config.h"
 #include <mutex>
 
 #include <iostream>
@@ -1517,6 +1518,9 @@ namespace
                 s.renderScale = std::clamp(std::atoi(value.c_str()), 1, kPs2MaxRenderScale);
             else if (key == "show_fps")
                 g_ps2ShowFps = value != "0";
+            else if (ps2PadConfigLoadKey(key, value))
+            {
+            }
             else if (key == "fps")
             {
                 const int f = std::atoi(value.c_str());
@@ -1534,21 +1538,53 @@ Ps2VideoSettings &ps2VideoSettings()
     return s_settings;
 }
 
-const char *ps2VideoSettingsSave()
+static std::string buildSettingsIni()
 {
-    static std::string s_path;
     const Ps2VideoSettings &s = ps2VideoSettings();
-    s_path = videoSettingsPath().string();
-    std::ofstream out(videoSettingsPath());
-    if (!out)
-        return "";
+    std::ostringstream out;
     const int aspect = s.aspect.load();
-    out << "# PS2Recomp: configuracoes (janela do F1)\n[video]\n";
+    out << "# PS2Recomp: configuracoes (janela do F1, gravadas sozinhas)\n[video]\n";
     out << "aspect=" << (aspect == kPs2Aspect16x9 ? "16:9" : aspect == kPs2AspectStretch ? "stretch" : "4:3") << "\n";
     out << "filter=" << (s.linearFilter.load() ? "linear" : "nearest") << "\n";
     out << "render_scale=" << s.renderScale.load() << "\n";
     out << "fps=" << s.fps.load() << "\n";
+    out << "show_fps=" << (g_ps2ShowFps.load() ? 1 : 0) << "\n";
+    ps2PadConfigWrite(out);
+    return out.str();
+}
+
+const char *ps2VideoSettingsSave()
+{
+    static std::string s_path;
+    s_path = videoSettingsPath().string();
+    std::ofstream out(videoSettingsPath(), std::ios::binary);
+    if (!out)
+        return "";
+    out << buildSettingsIni();
     return s_path.c_str();
+}
+
+// Grava o .ini so quando algo mudou desde a ultima gravacao (chamado pelo F1 a cada quadro). Devolve o caminho
+// (vazio se nao conseguiu gravar).
+const char *ps2VideoSettingsAutoSave()
+{
+    static std::string s_last;
+    static bool s_primed = false;
+    if (!s_primed)
+    {
+        std::ifstream in(videoSettingsPath(), std::ios::binary);
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        s_last = ss.str();
+        s_primed = true;
+    }
+    const std::string now = buildSettingsIni();
+    if (now == s_last)
+        return nullptr;
+    const char *path = ps2VideoSettingsSave();
+    if (*path)
+        s_last = now;
+    return path;
 }
 
 void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
