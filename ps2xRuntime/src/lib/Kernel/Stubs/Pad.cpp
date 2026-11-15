@@ -356,25 +356,14 @@ namespace ps2_stubs
             bool usedBackend = false;
             if (!useOverride)
             {
-                uint8_t backendData[32]{};
-                if (runtime && runtime->padBackend().readState(port, slot, backendData, sizeof(backendData)))
-                {
-                    state.buttons = static_cast<uint16_t>(backendData[2] | (backendData[3] << 8));
-                    state.rx = backendData[4];
-                    state.ry = backendData[5];
-                    state.lx = backendData[6];
-                    state.ly = backendData[7];
-                    usedBackend = true;
-                }
-                else
-                {
-                    const Ps2PadSample sample = ps2PadConfigPoll(port, portState.analogMode);
-                    state.buttons = sample.buttons;
-                    state.lx = sample.lx;
-                    state.ly = sample.ly;
-                    state.rx = sample.rx;
-                    state.ry = sample.ry;
-                }
+                // Entrada por jogador (aba Controles do F1). O PSPadBackend antigo ignorava a porta e lia sempre o
+                // controle 0 com teclas fixas: os dois jogadores recebiam a mesma entrada.
+                const Ps2PadSample sample = ps2PadConfigPoll(port, portState.analogMode);
+                state.buttons = sample.buttons;
+                state.lx = sample.lx;
+                state.ly = sample.ly;
+                state.rx = sample.rx;
+                state.ry = sample.ry;
             }
 
             applyAutoPad(state);
