@@ -35,6 +35,8 @@ extern "C" __declspec(dllimport) short __stdcall GetAsyncKeyState(int vKey);
 #pragma comment(lib, "user32.lib")
 extern void (*g_un5DiagLog)(const char *line); // MPEG.cpp
 extern std::atomic<uint32_t> g_ps2VBlankPeriodUs; // EeScheduler.cpp
+extern std::atomic<bool> g_ps2Widescreen;     // ps2_runtime.cpp (F1 > Video)
+uint32_t g_un5ScreenObj = 0;                 // objeto de tela registrado pelo setter 0x10eed0 (patch em un5_fps.cpppatch)
 
 namespace
 {
@@ -1758,6 +1760,13 @@ namespace
             lastTick = runtime->eeScheduler().currentVSyncTick();
         }
         g_origFlip(rdram, ctx, runtime);
+        // Widescreen 16:9 (F1): escala X da tela do jogo em 0,75 (a Y fica em 1,0), como o hack de widescreen do PCSX2,
+        // so que no objeto que o setter 0x10eed0 registrou (nao num endereco fixo). A imagem 4:3 sai esticada para 16:9.
+        if (g_un5ScreenObj)
+        {
+            const float scaleX = g_ps2Widescreen.load(std::memory_order_relaxed) ? 0.75f : 1.0f;
+            std::memcpy(rdram + ((g_un5ScreenObj + 0x274u) & PS2_RAM_MASK), &scaleX, sizeof(scaleX));
+        }
         busyMs += std::chrono::duration<double, std::milli>(clock::now() - t0).count();
         if (++count % 60u == 0u && logs < 2000u)
         {
@@ -1769,6 +1778,44 @@ namespace
             const unsigned dropped = g_un5MpegSyncDropped.exchange(0u, std::memory_order_relaxed);
             std::fprintf(stderr, "[UN5 ritmo] 60 quadros em %.0f ms, vsyncs=%llu, dentro do flip=%.0f ms, video mostrados=%u descartados=%u\n",
                          spanMs, static_cast<unsigned long long>(tick - lastTick), busyMs, shown, dropped);
+            // [diag] PS2_PEEK=endereco,bytes (hex): imprime as palavras da RAM do EE; PS2_PEEK_FIND=a,b (hex): acha
+            // pares de palavras seguidas (a,b) na RAM (ex.: 3f400000,3f800000 = o par do widescreen).
+            if (const char *pk = std::getenv("PS2_PEEK"))
+            {
+                unsigned a = 0, n = 0;
+                if (std::sscanf(pk, "%x,%u", &a, &n) == 2)
+                {
+                    std::fprintf(stderr, "[peek] %08x:", a);
+                    for (unsigned o = 0; o < n && o < 256; o += 4)
+                    {
+                        uint32_t w;
+                        std::memcpy(&w, rdram + ((a + o) & PS2_RAM_MASK), 4);
+                        std::fprintf(stderr, " %08x", w);
+                    }
+                    std::fprintf(stderr, "\n");
+                }
+            }
+            if (const char *pf = std::getenv("PS2_PEEK_FIND"))
+            {
+                unsigned va = 0, vb = 0;
+                if (std::sscanf(pf, "%x,%x", &va, &vb) == 2)
+                {
+                    unsigned found = 0;
+                    for (uint32_t a = 0x700000u; a + 8 <= 0x2000000u && found < 24; a += 4)
+                    {
+                        uint32_t w0, w1;
+                        std::memcpy(&w0, rdram + a, 4);
+                        if (w0 != va)
+                            continue;
+                        std::memcpy(&w1, rdram + a + 4, 4);
+                        if (w1 == vb)
+                        {
+                            std::fprintf(stderr, "[peek] par %08x,%08x em %08x\n", va, vb, a);
+                            ++found;
+                        }
+                    }
+                }
+            }
             un5SomTxt("RITMO 60 quadros em %.0f ms vsyncs=%llu flip=%.0f ms video mostrados=%u descartados=%u", spanMs,
                       static_cast<unsigned long long>(tick - lastTick), busyMs, shown, dropped);
             // [UN5 tex0] PS2_TEX0_SCAN=1: procura na RAM do EE os TEX0 das faiscas (sem os bits de CLD)

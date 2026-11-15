@@ -818,6 +818,8 @@ static void DrawPauseOverlay()
 
 // Contador de FPS ligado: F3 ou a caixa "Mostrar FPS" no F1; gravado em ps2recomp_settings.ini (show_fps).
 std::atomic<bool> g_ps2ShowFps{true};
+// Widescreen 16:9 (camera do jogo, aplicado pelo override do UN5): F1 > Video; gravado como widescreen=1.
+std::atomic<bool> g_ps2Widescreen{false};
 
 static void DrawPerfOverlay(PS2Runtime *rt)
 {
@@ -1518,6 +1520,8 @@ namespace
                 s.renderScale = std::clamp(std::atoi(value.c_str()), 1, kPs2MaxRenderScale);
             else if (key == "show_fps")
                 g_ps2ShowFps = value != "0";
+            else if (key == "widescreen")
+                g_ps2Widescreen = value != "0";
             else if (ps2PadConfigLoadKey(key, value))
             {
             }
@@ -1566,6 +1570,7 @@ static std::string buildSettingsIni()
     out << "render_scale=" << s.renderScale.load() << "\n";
     out << "fps=" << s.fps.load() << "\n";
     out << "show_fps=" << (g_ps2ShowFps.load() ? 1 : 0) << "\n";
+    out << "widescreen=" << (g_ps2Widescreen.load() ? 1 : 0) << "\n";
     ps2PadConfigWrite(out);
     return out.str();
 }

@@ -10,6 +10,7 @@
 # delay slot dele); "@after" depois; "@cond" troca a condicao de um desvio. Linhas seguintes (indentadas) = C++.
 
 %prelude
+extern uint32_t g_un5ScreenObj;                                                // src/runner/un5_overrides.cpp: objeto de tela (escala em +0x274/+0x278)
 extern int g_un5FpsShift;                                                // src/runner/un5_fps.cpp
 extern int g_un5FpsActorDt;                                              // src/runner/un5_fps.cpp
 uint32_t un5FpsActorDtBits(uint32_t bits);                               // src/runner/un5_fps.cpp
@@ -531,3 +532,8 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 # Sasori, estado 0x20 (0x2BB768): o +0x94 vem de +0xB90 (0x100, sem dt) em vez do dono; na mesma convencao (256/k) para o hitbox e o avanco.
 @after 0x2bb768
     SET_GPR_S32(ctx, 17, (int32_t)((GPR_U32(ctx, 17) >> g_un5FpsShift) & 0xFFFFu));
+
+# Escala X/Y da tela (setter 0x10eed0: obj+0x274 = f12, obj+0x278 = f13; unico chamador: o init em 0x10ee40, com 1.0/1.0).
+# Guarda o objeto: o widescreen (F1) grava a escala X nele a cada quadro (0,75 = 4:3 -> 16:9).
+@before 0x10eed0
+    g_un5ScreenObj = GPR_U32(ctx, 4);
