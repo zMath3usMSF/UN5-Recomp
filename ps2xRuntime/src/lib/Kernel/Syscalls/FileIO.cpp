@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+void ps2CallTraceArm(const char *openedPath); // ps2_runtime.cpp
+
 namespace ps2_syscalls
 {
     static PS2VfsMounts currentVfsMounts()
@@ -48,6 +50,7 @@ namespace ps2_syscalls
         const int32_t descriptor = runtime->vfs().open(ps2Path, static_cast<uint32_t>(flags), currentVfsMounts(), runtime->romDevice());
         if (fioLogOn())
             std::fprintf(stderr, "[fio] open '%s' flags=0x%x -> %d (ra=0x%x)\n", ps2Path, flags, descriptor, getRegU32(ctx, 31));
+        ::ps2CallTraceArm(ps2Path);
         setReturnS32(ctx, descriptor);
     }
 

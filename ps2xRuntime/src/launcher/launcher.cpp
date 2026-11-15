@@ -319,8 +319,8 @@ void installWorker(fs::path iso)
         PostMessageW(g_wnd, WM_APP_PROGRESS, static_cast<WPARAM>(t ? d * 100 / t : 100), phase + 1);
         return !g_cancelReq.load();
     };
-    // HostFS (DATA.CVM extraido em DATA\ROFS) e opcional ate o jogo terminar o boot nesse modo: [install] hostfs=1.
-    const bool hostfs = GetPrivateProfileIntW(L"install", L"hostfs", 0, g_iniPath.c_str()) != 0;
+    // HostFS (DATA.CVM extraido em DATA\ROFS) e o padrao (arquivos soltos, como no cheat de HostFS); [install] hostfs=0 instala o DATA.CVM como no disco.
+    const bool hostfs = GetPrivateProfileIntW(L"install", L"hostfs", 1, g_iniPath.c_str()) != 0;
     const bool ok = hostfs ? installHostFs(img, files, g_gameDir, prog, err)
                            : extractAll(img, files, g_gameDir, [&](uint64_t d, uint64_t t) { return prog.cb(2, d, t); }, err);
     if (!ok)

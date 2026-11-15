@@ -198,9 +198,11 @@ int32_t PS2Vfs::open(std::string_view path, uint32_t flags, const PS2VfsMounts &
     }
 
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_nextDescriptor < 3)
-        m_nextDescriptor = 3;
-    const int32_t descriptor = m_nextDescriptor++;
+    // Como o ioman do IOP: o menor descritor livre a partir de 3 (nao um contador crescente). O UN5 trata o
+    // descritor 19 (0x13) como erro depois de um open, o que so acontecia aqui porque nenhum fechado era reusado.
+    int32_t descriptor = 3;
+    while (m_descriptors.find(descriptor) != m_descriptors.end())
+        ++descriptor;
     m_descriptors.emplace(descriptor, OpenDescriptor{std::move(file), parsed.deviceName, std::string(path)});
     return descriptor;
 }

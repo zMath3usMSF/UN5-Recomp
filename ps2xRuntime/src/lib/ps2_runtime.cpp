@@ -2049,6 +2049,28 @@ static void ps2CallOrderRecord(uint32_t target, uint32_t source)
     std::fflush(ps2CallOrderFile());
 }
 
+// [diag] PS2_CALL_TRACE=lo-hi (hex) + PS2_CALL_TRACE_AFTER=texto: depois de um open() cujo caminho contem o texto,
+// registra as proximas chamadas (JAL/JALR) para enderecos dentro da faixa (ate 400), com o ra e a thread.
+static std::atomic<int> g_ps2CallTraceLeft{0};
+void ps2CallTraceArm(const char *openedPath)
+{
+    static const char *after = std::getenv("PS2_CALL_TRACE_AFTER");
+    if (after && openedPath && std::strstr(openedPath, after))
+        g_ps2CallTraceLeft.store(400);
+}
+static bool ps2CallTraceRange(uint32_t &lo, uint32_t &hi)
+{
+    static uint32_t s_lo = 0, s_hi = 0;
+    static const bool ok = []
+    {
+        const char *e = std::getenv("PS2_CALL_TRACE");
+        return e && std::sscanf(e, "%x-%x", &s_lo, &s_hi) == 2;
+    }();
+    lo = s_lo;
+    hi = s_hi;
+    return ok;
+}
+
 bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                                      R5900Context *ctx,
                                      uint32_t targetPc,
@@ -2059,6 +2081,13 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
 {
     ctx->pc = targetPc;
     const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
+    if (g_ps2CallTraceLeft.load(std::memory_order_relaxed) > 0 && isCall)
+    {
+        uint32_t lo, hi;
+        if (ps2CallTraceRange(lo, hi) && targetPc >= lo && targetPc < hi &&
+            g_ps2CallTraceLeft.fetch_sub(1, std::memory_order_relaxed) > 0)
+            std::fprintf(stderr, "[call] tid %d -> 0x%x from 0x%x\n", m_eeScheduler ? m_eeScheduler->currentThreadId() : -1, targetPc, sourcePc);
+    }
     if (g_ps2FlowRingOn)
         ps2FlowRecord(isCall ? 'C' : 'J', targetPc, sourcePc, ctx);
     if (ps2CallOrderFile())
