@@ -10,6 +10,7 @@
 # delay slot dele); "@after" depois; "@cond" troca a condicao de um desvio. Linhas seguintes (indentadas) = C++.
 
 %prelude
+int un5WideOn();                                                                // src/runner/un5_overrides.cpp: widescreen ligado (F1 > Video)
 extern uint32_t g_un5ScreenObj;                                                // src/runner/un5_overrides.cpp: objeto de tela (escala em +0x274/+0x278)
 extern int g_un5FpsShift;                                                // src/runner/un5_fps.cpp
 extern int g_un5FpsActorDt;                                              // src/runner/un5_fps.cpp
@@ -537,3 +538,49 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 # Guarda o objeto: o widescreen (F1) grava a escala X nele a cada quadro (0,75 = 4:3 -> 16:9).
 @before 0x10eed0
     g_un5ScreenObj = GPR_U32(ctx, 4);
+
+# ===== Widescreen 16:9 (F1 > Video; un5WideOn()) =====================================================================
+# A escala X da tela (0.75, un5_overrides.cpp) estreita a imagem; a HUD tem posicoes X absolutas que precisam ir para as
+# bordas novas. Valores do ccWideFix.clps2c do usuario, sem code caves: cada 'lui' troca o imediato so com o widescreen ligado.
+# nome do golpe
+@replace BTL:0x73e458
+    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43ABu : 0x4396u) << 16));
+# nome do golpe
+@replace BTL:0x73e9e0
+    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43ABu : 0x4396u) << 16));
+# nome do golpe
+@replace BTL:0x73e8b8
+    SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x43ACu : 0x4397u) << 16));
+# nome do golpe
+@replace BTL:0x73e944
+    SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x43A7u : 0x4393u) << 16));
+# contador de hits P1
+@replace BTL:0x6ca244
+    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x40C0u : 0x42C0u) << 16));
+# contador de hits P2
+@replace BTL:0x6ca26c
+    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43E8u : 0x43D0u) << 16));
+# item P1
+@replace BTL:0x724f90
+    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC184u : 0x4284u) << 16));
+# item P2
+@replace BTL:0x724fa0
+    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4404u : 0x43DFu) << 16));
+# suporte P1
+@replace BTL:0x732bd0
+    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41F0u : 0x42F0u) << 16));
+# suporte P2
+@replace BTL:0x732c28
+    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43F0u : 0x43C4u) << 16));
+
+# Post-FX do Ultimate Jutsu (0x37acf0): o retangulo do efeito de tela (x em +0 e +8 da entrada) sai deslocado: x < 512 -> -128,
+# senao +768 (o 'Fix UJ Post FX' do cheat). Depois de cada lwc1 f0 (o delay slot do jal que o cheat trocava).
+@after 0x37ad64
+    if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
+@after 0x37ad9c
+    if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
+
+# Bloom (0x10bd20, efeito de tela global): o raio X (+0x10) = f12 + 0.3418 (~4/3, compensa a escala X 0.75), como no
+# fixGlobalScrenFx do Widescreen.c do UN6 Online; sem widescreen grava f12 como antes.
+@replace 0x10bd6c
+    { float v = ctx->f[0] + (un5WideOn() ? 0.341796875f : 0.0f); uint32_t bits; std::memcpy(&bits, &v, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 16), bits); }
