@@ -1932,6 +1932,22 @@ namespace
         }
     }
 
+    // [diag] PS2_WIDE_LOG: cada tela criada por 0x10e670 (objeto, quem chamou, escala +0x274/+0x278 no fim)
+    PS2Runtime::RecompiledFunction g_origScreenInit = nullptr;
+    void un5ScreenInitLogged(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t obj = getRegU32(ctx, 4), ra = getRegU32(ctx, 31);
+        g_origScreenInit(rdram, ctx, runtime);
+        static const bool on = std::getenv("PS2_WIDE_LOG") != nullptr;
+        if (on)
+        {
+            uint32_t sx, sy;
+            std::memcpy(&sx, rdram + ((obj + 0x274u) & PS2_RAM_MASK), 4);
+            std::memcpy(&sy, rdram + ((obj + 0x278u) & PS2_RAM_MASK), 4);
+            std::fprintf(stderr, "[UN5 tela] 0x10e670 obj=0x%x chamador=0x%x +0x274=%08x +0x278=%08x\n", obj, ra - 8u, sx, sy);
+        }
+    }
+
     PS2Runtime::RecompiledFunction g_origFlip = nullptr;
     void loggedFlip(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
@@ -2013,6 +2029,9 @@ namespace
             if (g_un5ScreenObj != s_obj)
             {
                 s_obj = g_un5ScreenObj;
+                static const bool wideLog = std::getenv("PS2_WIDE_LOG") != nullptr;
+                if (wideLog)
+                    std::fprintf(stderr, "[UN5 tela] flip: escala 0.75 agora no obj=0x%x\n", s_obj);
                 if (s_obj)
                     std::memcpy(&s_scaleY, rdram + ((s_obj + 0x278u) & PS2_RAM_MASK), sizeof(s_scaleY));
             }
@@ -3056,6 +3075,9 @@ namespace
             if (g_un5StackWatch[3].orig)
                 runtime.replaceFunction(g_un5StackWatch[3].addr, &un5StackWatched<3>);
         }
+        g_origScreenInit = runtime.lookupFunction(0x0010E670u);
+        if (g_origScreenInit)
+            runtime.replaceFunction(0x0010E670u, &un5ScreenInitLogged);
         g_origFlip = runtime.lookupFunction(0x00108320u);
         if (g_origFlip)
             runtime.replaceFunction(0x00108320u, &loggedFlip);
