@@ -96,8 +96,9 @@ class Gen:
         if kind in ("replace", "after") and is_branch(self.o[ov].w(a - 4)):
             sys.exit("%s 0x%x esta num delay slot (%s)" % (ov, a, kind))
         line = "@%s %s0x%x" % (kind, self.pfx(ov), a)
+        hit = "un5WideHit(%d, 0x%Xu); " % (len(self.used) - 1, ({"ELF": 0, "BTL": 1, "ADV": 2}[ov] << 28) | a)
         self.out.append(line)
-        self.out.append("    " + code + ((" // " + comment) if comment else ""))
+        self.out.append("    " + hit + code + ((" // " + comment) if comment else ""))
 
     def check(self, ov, a, orig=None, mod=None):
         wo, wm = self.o[ov].w(a), self.m[ov].w(a)
@@ -225,6 +226,13 @@ def build(g, linker):
     g.emit("before", "ELF", 0x10EEE0, "un5WideScreenSetupBegin(ctx);")
     g.check("ELF", 0x10F190, orig=0xDFBF0010)
     g.emit("before", "ELF", 0x10F190, "un5WideScreenSetupEnd(rdram);")
+    g.text("# A escala X 0.75 de 0x10f5f8 vai para obj+0x274 da camera criada por 0x10f4f0 -> 0x10f640 -> setter 0x10eed0;",
+           "# essas cameras ficam guardadas para a troca 0.75 <-> 1.0 em tempo real.")
+    g.check("ELF", 0x10F60C, orig=0x0C043D90)   # jal 0x10f640
+    g.emit("before", "ELF", 0x10F60C, "g_un5CamWideScale = 1;")
+    g.emit("before", "ELF", 0x10F614, "g_un5CamWideScale = 0;")
+    g.check("ELF", 0x10EED4, orig=0xE48D0278)
+    g.emit("after", "ELF", 0x10EED4, "un5WideCamScaleSet(GPR_U32(ctx, 4));")
 
     g.text("", "# Bloom/efeito global (0x10bd20): no mod o fim da funcao pula para 0x941820 (f0 += 0.3418 antes de gravar o raio X",
            "# em +0x10), em TODAS as chamadas; o fixGlobalScrenFx do linker.asm e a mesma conta para os chamadores dele.")
@@ -393,10 +401,15 @@ def main():
     decl = ("int un5WideOn();                                                                // src/runner/un5_overrides.cpp: widescreen ligado (F1 > Video)\n"
             "extern float g_un5AdvBandX;                                                     // src/runner/un5_overrides.cpp: x das faixas do ADV (o f28 do mod)\n"
             "void un5WideScreenSetupBegin(R5900Context *ctx);                                // src/runner/un5_overrides.cpp: guarda as chamadas de Cam_ScreenSetup\n"
-            "void un5WideScreenSetupEnd(const uint8_t *rdram);\n")
+            "void un5WideScreenSetupEnd(const uint8_t *rdram);\n"
+            "extern int g_un5CamWideScale;                                                   // src/runner/un5_overrides.cpp: cameras com a escala 0.75\n"
+            "void un5WideCamScaleSet(uint32_t obj);\n"
+            "extern unsigned g_un5WideHits[];                                                // [diag] PS2_WIDE_LOG: execucoes por ponto\n"
+            "extern uint32_t g_un5WideHitAddr[];\n"
+            "#define un5WideHit(n, a) (++g_un5WideHits[n], g_un5WideHitAddr[n] = (a))\n")
     pre = text.index("%prelude\n") + len("%prelude\n")
     body = text[pre:]
-    body = re.sub(r"^(int un5WideOn\(\);|extern int g_un5BloomFix;|extern float g_un5AdvBandX;|void un5WideScreenSetup(?:Begin|End)\().*\n", "", body, flags=re.M)
+    body = re.sub(r"^(int un5WideOn\(\);|extern int g_un5BloomFix;|extern float g_un5AdvBandX;|void un5WideScreenSetup(?:Begin|End)\(|extern int g_un5CamWideScale;|void un5WideCamScaleSet\(|extern unsigned g_un5WideHits|extern uint32_t g_un5WideHitAddr|static inline void un5WideHit\(|#define un5WideHit\().*\n", "", body, flags=re.M)
     text = text[:pre] + decl + body
     text += "\n" + "\n".join(g.out) + "\n"
     open(a.patch, "w", encoding="utf-8", newline="").write(text.replace("\n", nl))

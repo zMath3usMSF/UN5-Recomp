@@ -96,10 +96,71 @@ void un5WideScreenSetupEnd(const uint8_t *rdram)
     g_un5ScreenSetups[i] = p;
 }
 
+// Escala X das cameras (obj+0x274, setter 0x10eed0) que vem do 0.75 do widescreen (0x10f5f8, via 0x10f4f0 -> 0x10f640):
+// guardadas para trocar 0.75 <-> 1.0 quando o widescreen muda.
+int g_un5CamWideScale = 0;                   // 1 durante a chamada 0x10f4f0 -> 0x10f640 (un5_fps.cpppatch)
+unsigned g_un5WideHits[1024];                // [diag] execucoes de cada ponto do widescreen (un5_fps.cpppatch)
+uint32_t g_un5WideHitAddr[1024];
 namespace
 {
+    uint32_t g_un5WideCams[32];
+    unsigned g_un5WideCamCount = 0u;
+}
+
+void un5WideCamScaleSet(uint32_t obj)
+{
+    if (!g_un5CamWideScale || obj == 0u)
+        return;
+    for (unsigned i = 0; i < g_un5WideCamCount; ++i)
+        if (g_un5WideCams[i] == obj)
+            return;
+    if (g_un5WideCamCount == 32u)
+    {
+        std::memmove(&g_un5WideCams[0], &g_un5WideCams[1], sizeof(g_un5WideCams[0]) * 31u);
+        g_un5WideCamCount = 31u;
+    }
+    g_un5WideCams[g_un5WideCamCount++] = obj;
+}
+
+namespace
+{
+    void un5WideRefreshCams(uint8_t *rdram, bool wide)
+    {
+        const float from = wide ? 1.0f : 0.75f, to = wide ? 0.75f : 1.0f;
+        for (unsigned i = 0; i < g_un5WideCamCount; ++i)
+        {
+            uint8_t *p = rdram + ((g_un5WideCams[i] + 0x274u) & PS2_RAM_MASK);
+            float v;
+            std::memcpy(&v, p, sizeof(v));
+            if (v == from) // senao o objeto ja nao e a camera (ou o jogo trocou a escala)
+                std::memcpy(p, &to, sizeof(to));
+        }
+    }
+
+    // [diag] PS2_WIDE_LOG: a cada troca do widescreen, quantas vezes cada ponto rodou desde a troca anterior
+    // (un5_wide_hits.txt na pasta do jogo). Ponto que so roda na criacao de algo nao muda em tempo real.
+    void un5WideDumpHits(unsigned flips, bool wide)
+    {
+        static const bool on = std::getenv("PS2_WIDE_LOG") != nullptr;
+        if (!on)
+            return;
+        if (FILE *f = std::fopen("un5_wide_hits.txt", "a"))
+        {
+            std::fprintf(f, "== troca para %s, %u flips desde a anterior\n", wide ? "ligado" : "desligado", flips);
+            for (unsigned i = 0; i < 1024u; ++i)
+                if (g_un5WideHits[i])
+                {
+                    const uint32_t a = g_un5WideHitAddr[i];
+                    std::fprintf(f, "%u %s:0x%x %u\n", i, (a >> 28) == 1u ? "BTL" : (a >> 28) == 2u ? "ADV" : "ELF", a & 0x0FFFFFFFu, g_un5WideHits[i]);
+                }
+            std::fclose(f);
+        }
+        std::memset(g_un5WideHits, 0, sizeof(g_un5WideHits));
+    }
+
     void un5WideRefreshScreens(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, bool wide)
     {
+        un5WideRefreshCams(rdram, wide);
         if (!runtime->hasFunction(0x0010EEE0u))
             return;
         unsigned redone = 0u;
@@ -1858,9 +1919,15 @@ namespace
         // so que no objeto que o setter 0x10eed0 registrou (nao num endereco fixo). O aspecto da imagem nao muda.
         {
             static int s_wideApplied = -1;
+            static unsigned s_wideFlips = 0u;
             const int wideNow = un5WideOn();
+            ++s_wideFlips;
             if (s_wideApplied >= 0 && wideNow != s_wideApplied)
+            {
+                un5WideDumpHits(s_wideFlips, wideNow != 0);
+                s_wideFlips = 0u;
                 un5WideRefreshScreens(rdram, ctx, runtime, wideNow != 0);
+            }
             s_wideApplied = wideNow;
         }
         if (g_un5ScreenObj)
