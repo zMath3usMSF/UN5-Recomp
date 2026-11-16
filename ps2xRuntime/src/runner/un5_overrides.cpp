@@ -151,7 +151,7 @@ namespace
                 if (g_un5WideHits[i])
                 {
                     const uint32_t a = g_un5WideHitAddr[i];
-                    std::fprintf(f, "%u %s:0x%x %u\n", i, (a >> 28) == 1u ? "BTL" : (a >> 28) == 2u ? "ADV" : "ELF", a & 0x0FFFFFFFu, g_un5WideHits[i]);
+                    std::fprintf(f, "%u %s:0x%x %u\n", i, (a >> 28) == 1u ? "BTL" : (a >> 28) == 2u ? "ADV" : (a >> 28) == 3u ? "ETC" : "ELF", a & 0x0FFFFFFFu, g_un5WideHits[i]);
                 }
             std::fclose(f);
         }

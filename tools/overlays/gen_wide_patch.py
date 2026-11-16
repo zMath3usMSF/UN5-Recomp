@@ -96,7 +96,7 @@ class Gen:
         if kind in ("replace", "after") and is_branch(self.o[ov].w(a - 4)):
             sys.exit("%s 0x%x esta num delay slot (%s)" % (ov, a, kind))
         line = "@%s %s0x%x" % (kind, self.pfx(ov), a)
-        hit = "un5WideHit(%d, 0x%Xu); " % (len(self.used) - 1, ({"ELF": 0, "BTL": 1, "ADV": 2}[ov] << 28) | a)
+        hit = "un5WideHit(%d, 0x%Xu); " % (len(self.used) - 1, ({"ELF": 0, "BTL": 1, "ADV": 2, "ETC": 3}[ov] << 28) | a)
         self.out.append(line)
         self.out.append("    " + hit + code + ((" // " + comment) if comment else ""))
 
@@ -189,6 +189,22 @@ ADV_E0_HOOKS = {0x7B61E0: 0x949950, 0x7B62A0: 0x949960, 0x7B62F4: 0x949970, 0x7B
 ADV_DATA = {0x855A60: None, 0x862310: None, 0x862320: None, 0x862330: None, 0x862334: None, 0x862340: None}
 
 
+FADE_FUNCS = {0x184E60, 0x184D20, 0x184DC0, 0x314620, 0x35F410}
+
+
+def writes_f12(w):
+    op = w >> 26
+    if op == 0x31 and ((w >> 16) & 31) == 12:          # lwc1 f12
+        return True
+    if op == 0x11:
+        fmt = (w >> 21) & 31
+        if fmt == 4 and ((w >> 11) & 31) == 12:        # mtc1 f12
+            return True
+        if fmt in (16, 20) and ((w >> 6) & 31) == 12:  # aritmetica com fd = f12
+            return True
+    return False
+
+
 def j_to(w, target):
     return (w >> 26) in (2, 3) and ((w & 0x3FFFFFF) << 2) == target
 
@@ -268,6 +284,42 @@ def build(g, linker):
         g.text("# %s: %d pontos" % (ov, len(sites)))
         for a in sites:
             g.emit("replace", ov, a, "ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];")
+
+    # --- fades que o mod nao corrigiu: todo bloco de tela cheia cuja proxima chamada e uma funcao de fade
+    g.text("", "# Fades que o mod nao corrigiu (ADV e ETC): mesmo bloco, seguido de chamada a uma funcao de fade",
+           "# (0x184e60/0x184d20/0x184dc0/0x314620/0x35f410); os blocos que vao para 0x10e670 sao viewports e ficam.")
+    for ov in ("ELF", "BTL", "ADV", "ETC"):
+        im = g.o[ov]
+        n = 0
+        for x in range(im.lo + 0x40, im.hi - 12, 4):
+            if x in blocks.get(ov, ()):
+                continue
+            w1 = im.w(x + 4)
+            if not (im.w(x) == MTC1_ZERO_F12 and is_lui(w1) and (w1 & 0xFFFF) == 0x4400):
+                continue
+            g.scren_block(ov, x)
+            call, movs = None, None
+            for k in range(3, 40):
+                b = x + 4 * k
+                w = im.w(b)
+                if w == MOVS_F13_F12 and movs is None:
+                    movs = b
+                if w >> 26 == 3 or (w >> 26 == 0 and (w & 0x3F) == 9):
+                    call = ((w & 0x3FFFFFF) << 2) if w >> 26 == 3 else None
+                    break
+                if movs is None and writes_f12(w):
+                    break
+            if call not in FADE_FUNCS:
+                continue
+            g.emit("after", ov, x + 8, "if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }")
+            if movs is not None:
+                g.emit("replace", ov, movs, "ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];")
+            n += 1
+        g.text("# %s: %d fades" % (ov, n))
+    g.text("# Fades de tela cheia com o x vindo de antes (largura 512 no f14): troca no mov.s f13,f12 antes da chamada.")
+    for ov, a in (("ADV", 0x772C08), ("ADV", 0x78F078), ("ETC", 0x6D41BC)):
+        g.check(ov, a, orig=MOVS_F13_F12)
+        g.emit("replace", ov, a, "if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f) { ctx->f[13] = 0.0f; ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; } else ctx->f[13] = ctx->f[12];")
 
     # --- ELF: outros retangulos
     g.text("", "# ELF 0x37acf0: cantos da cortina (x < 512 -> x - 128, senao x + 768; codigo antigo 0x93bcd0/0x93bd30).")
@@ -385,8 +437,10 @@ def main():
 
     orig = {"ELF": Img(os.path.join(a.game, "SLES_556.05"), "ELF"),
             "BTL": Img(os.path.join(a.game, "PRG", "BTL.BIN"), "BTL"),
-            "ADV": Img(os.path.join(a.game, "PRG", "ADV.BIN"), "ADV")}
-    mod = {"ELF": Img(os.path.join(a.mod, "data", "SLUS_556.06.ELF"), "ELF"),
+            "ADV": Img(os.path.join(a.game, "PRG", "ADV.BIN"), "ADV"),
+            "ETC": Img(os.path.join(a.game, "PRG", "ETC.BIN"), "ETC")}
+    mod = {"ETC": orig["ETC"],   # o mod nao mexe no ETC
+           "ELF": Img(os.path.join(a.mod, "data", "SLUS_556.06.ELF"), "ELF"),
            "BTL": Img(os.path.join(a.mod, "data", "PRG", "BTL.bin"), "BTL"),
            "ADV": Img(os.path.join(a.mod, "data", "PRG", "ADV.bin"), "ADV")}
     g = Gen(orig, mod)
