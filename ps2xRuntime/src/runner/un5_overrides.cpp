@@ -101,6 +101,46 @@ void un5WideScreenSetupEnd(const uint8_t *rdram)
 int g_un5CamWideScale = 0;                   // 1 durante a chamada 0x10f4f0 -> 0x10f640 (un5_fps.cpppatch)
 unsigned g_un5WideHits[1024];                // [diag] execucoes de cada ponto do widescreen (un5_fps.cpppatch)
 uint32_t g_un5WideHitAddr[1024];
+// [diag] PS2_WIDE_LOG: com o widescreen ligado, grava em un5_wide_rects.txt (uma vez por chamador e valores) os sprites
+// 2D largos (ccSprite::MakePacketStr 0x1d14d0: x +0x50, y +0x54, largura +0x58, altura +0x5c) e os efeitos de tela
+// (0x184e60 e cia., retangulo f12..f15) que ainda chegam com largura 512: o que falta corrigir.
+void un5WideDiag(uint32_t func, const uint8_t *rdram, R5900Context *ctx)
+{
+    static const bool on = std::getenv("PS2_WIDE_LOG") != nullptr;
+    if (!on || !un5WideOn())
+        return;
+    float r[4];
+    uint32_t caller = getRegU32(ctx, 31);
+    if (func == 0x001D14D0u)
+    {
+        const uint32_t obj = getRegU32(ctx, 4);
+        std::memcpy(r, rdram + ((obj + 0x50u) & PS2_RAM_MASK), sizeof(r));
+        if (!(r[2] >= 256.0f && r[2] <= 4096.0f))
+            return;
+        if (caller == 0x001D14B4u) // via MakePacket: o chamador de verdade esta no quadro dele
+            caller = getRegU32(ctx, 29) ? *reinterpret_cast<const uint32_t *>(rdram + (getRegU32(ctx, 29) & PS2_RAM_MASK)) : caller;
+    }
+    else
+    {
+        for (int i = 0; i < 4; ++i)
+            r[i] = ctx->f[12 + i];
+        if (r[2] != 512.0f)
+            return;
+    }
+    static std::mutex m;
+    static std::vector<uint64_t> seen;
+    const uint64_t key = (static_cast<uint64_t>(caller) << 32) ^ (static_cast<uint64_t>(static_cast<int32_t>(r[0])) << 16) ^ static_cast<uint64_t>(static_cast<int32_t>(r[2])) ^ func;
+    std::lock_guard<std::mutex> lk(m);
+    if (std::find(seen.begin(), seen.end(), key) != seen.end() || seen.size() > 4000u)
+        return;
+    seen.push_back(key);
+    if (FILE *f = std::fopen("un5_wide_rects.txt", "a"))
+    {
+        std::fprintf(f, "%s 0x%06x chamador 0x%06x x=%g y=%g w=%g h=%g\n", func == 0x001D14D0u ? "sprite" : "efeito", func, caller, r[0], r[1], r[2], r[3]);
+        std::fclose(f);
+    }
+}
+
 namespace
 {
     uint32_t g_un5WideCams[32];

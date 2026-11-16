@@ -244,6 +244,9 @@ def build(g, linker):
     g.emit("before", "ELF", 0x10F190, "un5WideScreenSetupEnd(rdram);")
     g.text("# A escala X 0.75 de 0x10f5f8 vai para obj+0x274 da camera criada por 0x10f4f0 -> 0x10f640 -> setter 0x10eed0;",
            "# essas cameras ficam guardadas para a troca 0.75 <-> 1.0 em tempo real.")
+    g.text("# [diag] PS2_WIDE_LOG: sprites largos e efeitos de tela ainda com largura 512 -> un5_wide_rects.txt")
+    for f in (0x1D14D0, 0x184E60, 0x184D20, 0x184DC0, 0x314620, 0x35F410):
+        g.emit("before", "ELF", f, "un5WideDiag(0x%Xu, rdram, ctx);" % f)
     g.check("ELF", 0x10F60C, orig=0x0C043D90)   # jal 0x10f640
     g.emit("before", "ELF", 0x10F60C, "g_un5CamWideScale = 1;")
     g.emit("before", "ELF", 0x10F614, "g_un5CamWideScale = 0;")
@@ -458,12 +461,13 @@ def main():
             "void un5WideScreenSetupEnd(const uint8_t *rdram);\n"
             "extern int g_un5CamWideScale;                                                   // src/runner/un5_overrides.cpp: cameras com a escala 0.75\n"
             "void un5WideCamScaleSet(uint32_t obj);\n"
+            "void un5WideDiag(uint32_t func, const uint8_t *rdram, R5900Context *ctx);       // [diag] PS2_WIDE_LOG: un5_wide_rects.txt\n"
             "extern unsigned g_un5WideHits[];                                                // [diag] PS2_WIDE_LOG: execucoes por ponto\n"
             "extern uint32_t g_un5WideHitAddr[];\n"
             "#define un5WideHit(n, a) (++g_un5WideHits[n], g_un5WideHitAddr[n] = (a))\n")
     pre = text.index("%prelude\n") + len("%prelude\n")
     body = text[pre:]
-    body = re.sub(r"^(int un5WideOn\(\);|extern int g_un5BloomFix;|extern float g_un5AdvBandX;|void un5WideScreenSetup(?:Begin|End)\(|extern int g_un5CamWideScale;|void un5WideCamScaleSet\(|extern unsigned g_un5WideHits|extern uint32_t g_un5WideHitAddr|static inline void un5WideHit\(|#define un5WideHit\().*\n", "", body, flags=re.M)
+    body = re.sub(r"^(int un5WideOn\(\);|extern int g_un5BloomFix;|extern float g_un5AdvBandX;|void un5WideScreenSetup(?:Begin|End)\(|extern int g_un5CamWideScale;|void un5WideCamScaleSet\(|void un5WideDiag\(|extern unsigned g_un5WideHits|extern uint32_t g_un5WideHitAddr|static inline void un5WideHit\(|#define un5WideHit\().*\n", "", body, flags=re.M)
     text = text[:pre] + decl + body
     text += "\n" + "\n".join(g.out) + "\n"
     open(a.patch, "w", encoding="utf-8", newline="").write(text.replace("\n", nl))

@@ -16,6 +16,7 @@ void un5WideScreenSetupBegin(R5900Context *ctx);                                
 void un5WideScreenSetupEnd(const uint8_t *rdram);
 extern int g_un5CamWideScale;                                                   // src/runner/un5_overrides.cpp: cameras com a escala 0.75
 void un5WideCamScaleSet(uint32_t obj);
+void un5WideDiag(uint32_t func, const uint8_t *rdram, R5900Context *ctx);       // [diag] PS2_WIDE_LOG: un5_wide_rects.txt
 extern unsigned g_un5WideHits[];                                                // [diag] PS2_WIDE_LOG: execucoes por ponto
 extern uint32_t g_un5WideHitAddr[];
 #define un5WideHit(n, a) (++g_un5WideHits[n], g_un5WideHitAddr[n] = (a))
@@ -576,1192 +577,1205 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
     un5WideHit(6, 0x10F190u); un5WideScreenSetupEnd(rdram);
 # A escala X 0.75 de 0x10f5f8 vai para obj+0x274 da camera criada por 0x10f4f0 -> 0x10f640 -> setter 0x10eed0;
 # essas cameras ficam guardadas para a troca 0.75 <-> 1.0 em tempo real.
+# [diag] PS2_WIDE_LOG: sprites largos e efeitos de tela ainda com largura 512 -> un5_wide_rects.txt
+@before 0x1d14d0
+    un5WideHit(7, 0x1D14D0u); un5WideDiag(0x1D14D0u, rdram, ctx);
+@before 0x184e60
+    un5WideHit(8, 0x184E60u); un5WideDiag(0x184E60u, rdram, ctx);
+@before 0x184d20
+    un5WideHit(9, 0x184D20u); un5WideDiag(0x184D20u, rdram, ctx);
+@before 0x184dc0
+    un5WideHit(10, 0x184DC0u); un5WideDiag(0x184DC0u, rdram, ctx);
+@before 0x314620
+    un5WideHit(11, 0x314620u); un5WideDiag(0x314620u, rdram, ctx);
+@before 0x35f410
+    un5WideHit(12, 0x35F410u); un5WideDiag(0x35F410u, rdram, ctx);
 @before 0x10f60c
-    un5WideHit(7, 0x10F60Cu); g_un5CamWideScale = 1;
+    un5WideHit(13, 0x10F60Cu); g_un5CamWideScale = 1;
 @before 0x10f614
-    un5WideHit(8, 0x10F614u); g_un5CamWideScale = 0;
+    un5WideHit(14, 0x10F614u); g_un5CamWideScale = 0;
 @after 0x10eed4
-    un5WideHit(9, 0x10EED4u); un5WideCamScaleSet(GPR_U32(ctx, 4));
+    un5WideHit(15, 0x10EED4u); un5WideCamScaleSet(GPR_U32(ctx, 4));
 
 # Bloom/efeito global (0x10bd20): no mod o fim da funcao pula para 0x941820 (f0 += 0.3418 antes de gravar o raio X
 # em +0x10), em TODAS as chamadas; o fixGlobalScrenFx do linker.asm e a mesma conta para os chamadores dele.
 @replace 0x10bd6c
-    un5WideHit(10, 0x10BD6Cu); { float v = ctx->f[0] + (un5WideOn() ? 0.341796875f : 0.0f); uint32_t bits; std::memcpy(&bits, &v, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 16), bits); }
+    un5WideHit(16, 0x10BD6Cu); { float v = ctx->f[0] + (un5WideOn() ? 0.341796875f : 0.0f); uint32_t bits; std::memcpy(&bits, &v, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 16), bits); }
 
 # Retangulo dos fades/efeitos de tela cheia: depois do 'mtc1 rX,f14' do bloco mtc1 zero,f12 / lui rX,0x4400 / mtc1 rX,f14
 # vira x = -128, largura = 768 (fixScrenFx; no ADV o mod chama a versao antiga 0x9417f0, mesma conta).
 # ELF: 50 pontos
 @after 0x10575c
-    un5WideHit(11, 0x10575Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(17, 0x10575Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x1e18a4
-    un5WideHit(12, 0x1E18A4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(18, 0x1E18A4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x1e1934
-    un5WideHit(13, 0x1E1934u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(19, 0x1E1934u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x1e1a4c
-    un5WideHit(14, 0x1E1A4Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(20, 0x1E1A4Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x1e1af8
-    un5WideHit(15, 0x1E1AF8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(21, 0x1E1AF8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x1e5494
-    un5WideHit(16, 0x1E5494u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(22, 0x1E5494u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x1f17e4
-    un5WideHit(17, 0x1F17E4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(23, 0x1F17E4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x1f1870
-    un5WideHit(18, 0x1F1870u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(24, 0x1F1870u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x1f1900
-    un5WideHit(19, 0x1F1900u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(25, 0x1F1900u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x1f4d60
-    un5WideHit(20, 0x1F4D60u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(26, 0x1F4D60u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x1f6514
-    un5WideHit(21, 0x1F6514u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(27, 0x1F6514u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x1f90c0
-    un5WideHit(22, 0x1F90C0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(28, 0x1F90C0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x211508
-    un5WideHit(23, 0x211508u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(29, 0x211508u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x2129cc
-    un5WideHit(24, 0x2129CCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(30, 0x2129CCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x28185c
-    un5WideHit(25, 0x28185Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(31, 0x28185Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x29306c
-    un5WideHit(26, 0x29306Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(32, 0x29306Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x298be4
-    un5WideHit(27, 0x298BE4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(33, 0x298BE4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x29d114
-    un5WideHit(28, 0x29D114u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(34, 0x29D114u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x29d2b4
-    un5WideHit(29, 0x29D2B4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(35, 0x29D2B4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x29e640
-    un5WideHit(30, 0x29E640u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(36, 0x29E640u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x3158a8
-    un5WideHit(31, 0x3158A8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(37, 0x3158A8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x315a14
-    un5WideHit(32, 0x315A14u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(38, 0x315A14u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x342888
-    un5WideHit(33, 0x342888u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(39, 0x342888u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x342948
-    un5WideHit(34, 0x342948u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(40, 0x342948u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x350f9c
-    un5WideHit(35, 0x350F9Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(41, 0x350F9Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x3953f4
-    un5WideHit(36, 0x3953F4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(42, 0x3953F4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x395eb8
-    un5WideHit(37, 0x395EB8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(43, 0x395EB8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x39626c
-    un5WideHit(38, 0x39626Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(44, 0x39626Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x396d24
-    un5WideHit(39, 0x396D24u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(45, 0x396D24u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x3970c4
-    un5WideHit(40, 0x3970C4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(46, 0x3970C4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x39ca34
-    un5WideHit(41, 0x39CA34u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(47, 0x39CA34u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x39d1f4
-    un5WideHit(42, 0x39D1F4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(48, 0x39D1F4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x39d270
-    un5WideHit(43, 0x39D270u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(49, 0x39D270u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x39d2c0
-    un5WideHit(44, 0x39D2C0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(50, 0x39D2C0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x39d87c
-    un5WideHit(45, 0x39D87Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(51, 0x39D87Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x39d8d8
-    un5WideHit(46, 0x39D8D8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(52, 0x39D8D8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x39d934
-    un5WideHit(47, 0x39D934u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(53, 0x39D934u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x39ff6c
-    un5WideHit(48, 0x39FF6Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(54, 0x39FF6Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x3a1618
-    un5WideHit(49, 0x3A1618u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(55, 0x3A1618u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x3a1714
-    un5WideHit(50, 0x3A1714u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(56, 0x3A1714u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x3a194c
-    un5WideHit(51, 0x3A194Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(57, 0x3A194Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x3a1a44
-    un5WideHit(52, 0x3A1A44u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(58, 0x3A1A44u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x3a1ccc
-    un5WideHit(53, 0x3A1CCCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(59, 0x3A1CCCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x3a3b84
-    un5WideHit(54, 0x3A3B84u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(60, 0x3A3B84u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x3a47dc
-    un5WideHit(55, 0x3A47DCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(61, 0x3A47DCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x3a6768
-    un5WideHit(56, 0x3A6768u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(62, 0x3A6768u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x3cd0fc
-    un5WideHit(57, 0x3CD0FCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(63, 0x3CD0FCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x3ce7b4
-    un5WideHit(58, 0x3CE7B4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(64, 0x3CE7B4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x3cef1c
-    un5WideHit(59, 0x3CEF1Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(65, 0x3CEF1Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after 0x3cf95c
-    un5WideHit(60, 0x3CF95Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(66, 0x3CF95Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 # BTL: 92 pontos
 @after BTL:0x6d38f4
-    un5WideHit(61, 0x106D38F4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(67, 0x106D38F4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6d3d38
-    un5WideHit(62, 0x106D3D38u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(68, 0x106D3D38u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6d3e34
-    un5WideHit(63, 0x106D3E34u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(69, 0x106D3E34u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6f25a0
-    un5WideHit(64, 0x106F25A0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(70, 0x106F25A0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6f26c4
-    un5WideHit(65, 0x106F26C4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(71, 0x106F26C4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6f27d4
-    un5WideHit(66, 0x106F27D4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(72, 0x106F27D4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6f2900
-    un5WideHit(67, 0x106F2900u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(73, 0x106F2900u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6f2ae8
-    un5WideHit(68, 0x106F2AE8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(74, 0x106F2AE8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6f2c14
-    un5WideHit(69, 0x106F2C14u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(75, 0x106F2C14u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6f2ce4
-    un5WideHit(70, 0x106F2CE4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(76, 0x106F2CE4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6f3004
-    un5WideHit(71, 0x106F3004u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(77, 0x106F3004u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6f30f4
-    un5WideHit(72, 0x106F30F4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(78, 0x106F30F4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6f325c
-    un5WideHit(73, 0x106F325Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(79, 0x106F325Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6f32f4
-    un5WideHit(74, 0x106F32F4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(80, 0x106F32F4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6f35bc
-    un5WideHit(75, 0x106F35BCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(81, 0x106F35BCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6f4d68
-    un5WideHit(76, 0x106F4D68u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(82, 0x106F4D68u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x6fa668
-    un5WideHit(77, 0x106FA668u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(83, 0x106FA668u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7001d8
-    un5WideHit(78, 0x107001D8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(84, 0x107001D8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x702218
-    un5WideHit(79, 0x10702218u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(85, 0x10702218u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x70328c
-    un5WideHit(80, 0x1070328Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(86, 0x1070328Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x703934
-    un5WideHit(81, 0x10703934u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(87, 0x10703934u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x72a1a0
-    un5WideHit(82, 0x1072A1A0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(88, 0x1072A1A0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x72a3d0
-    un5WideHit(83, 0x1072A3D0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(89, 0x1072A3D0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x72a424
-    un5WideHit(84, 0x1072A424u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(90, 0x1072A424u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x72a658
-    un5WideHit(85, 0x1072A658u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(91, 0x1072A658u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x72d78c
-    un5WideHit(86, 0x1072D78Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(92, 0x1072D78Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x730304
-    un5WideHit(87, 0x10730304u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(93, 0x10730304u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7822ac
-    un5WideHit(88, 0x107822ACu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(94, 0x107822ACu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x784e78
-    un5WideHit(89, 0x10784E78u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(95, 0x10784E78u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x784ef0
-    un5WideHit(90, 0x10784EF0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(96, 0x10784EF0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x792a74
-    un5WideHit(91, 0x10792A74u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(97, 0x10792A74u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7a1fa0
-    un5WideHit(92, 0x107A1FA0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(98, 0x107A1FA0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7ad43c
-    un5WideHit(93, 0x107AD43Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(99, 0x107AD43Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7b8504
-    un5WideHit(94, 0x107B8504u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(100, 0x107B8504u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7bcaa8
-    un5WideHit(95, 0x107BCAA8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(101, 0x107BCAA8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7bd688
-    un5WideHit(96, 0x107BD688u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(102, 0x107BD688u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7bd9a4
-    un5WideHit(97, 0x107BD9A4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(103, 0x107BD9A4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7c2c6c
-    un5WideHit(98, 0x107C2C6Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(104, 0x107C2C6Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7c8308
-    un5WideHit(99, 0x107C8308u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(105, 0x107C8308u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7c90c4
-    un5WideHit(100, 0x107C90C4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(106, 0x107C90C4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7c9c28
-    un5WideHit(101, 0x107C9C28u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(107, 0x107C9C28u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7cbea0
-    un5WideHit(102, 0x107CBEA0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(108, 0x107CBEA0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7d35cc
-    un5WideHit(103, 0x107D35CCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(109, 0x107D35CCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7e15bc
-    un5WideHit(104, 0x107E15BCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(110, 0x107E15BCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7e1720
-    un5WideHit(105, 0x107E1720u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(111, 0x107E1720u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7e70a8
-    un5WideHit(106, 0x107E70A8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(112, 0x107E70A8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7e8684
-    un5WideHit(107, 0x107E8684u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(113, 0x107E8684u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7eb1d4
-    un5WideHit(108, 0x107EB1D4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(114, 0x107EB1D4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7f1754
-    un5WideHit(109, 0x107F1754u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(115, 0x107F1754u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7f2544
-    un5WideHit(110, 0x107F2544u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(116, 0x107F2544u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7f33fc
-    un5WideHit(111, 0x107F33FCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(117, 0x107F33FCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7f39f4
-    un5WideHit(112, 0x107F39F4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(118, 0x107F39F4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7f6fb8
-    un5WideHit(113, 0x107F6FB8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(119, 0x107F6FB8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7fbc60
-    un5WideHit(114, 0x107FBC60u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(120, 0x107FBC60u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7fcf90
-    un5WideHit(115, 0x107FCF90u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(121, 0x107FCF90u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7fd708
-    un5WideHit(116, 0x107FD708u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(122, 0x107FD708u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7fdbf8
-    un5WideHit(117, 0x107FDBF8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(123, 0x107FDBF8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7fe2b0
-    un5WideHit(118, 0x107FE2B0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(124, 0x107FE2B0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7fe8cc
-    un5WideHit(119, 0x107FE8CCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(125, 0x107FE8CCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7ff130
-    un5WideHit(120, 0x107FF130u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(126, 0x107FF130u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7ffc80
-    un5WideHit(121, 0x107FFC80u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(127, 0x107FFC80u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x7ffcf0
-    un5WideHit(122, 0x107FFCF0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(128, 0x107FFCF0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x804ea0
-    un5WideHit(123, 0x10804EA0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(129, 0x10804EA0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x8055d0
-    un5WideHit(124, 0x108055D0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(130, 0x108055D0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x808a3c
-    un5WideHit(125, 0x10808A3Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(131, 0x10808A3Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x808f80
-    un5WideHit(126, 0x10808F80u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(132, 0x10808F80u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x814d5c
-    un5WideHit(127, 0x10814D5Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(133, 0x10814D5Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x816d44
-    un5WideHit(128, 0x10816D44u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(134, 0x10816D44u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x8196a8
-    un5WideHit(129, 0x108196A8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(135, 0x108196A8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x8210bc
-    un5WideHit(130, 0x108210BCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(136, 0x108210BCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x8241f4
-    un5WideHit(131, 0x108241F4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(137, 0x108241F4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x827854
-    un5WideHit(132, 0x10827854u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(138, 0x10827854u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x82a7c8
-    un5WideHit(133, 0x1082A7C8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(139, 0x1082A7C8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x82acf0
-    un5WideHit(134, 0x1082ACF0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(140, 0x1082ACF0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x834d94
-    un5WideHit(135, 0x10834D94u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(141, 0x10834D94u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x8479f8
-    un5WideHit(136, 0x108479F8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(142, 0x108479F8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x851a50
-    un5WideHit(137, 0x10851A50u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(143, 0x10851A50u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x852c1c
-    un5WideHit(138, 0x10852C1Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(144, 0x10852C1Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x852fbc
-    un5WideHit(139, 0x10852FBCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(145, 0x10852FBCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x8552d4
-    un5WideHit(140, 0x108552D4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(146, 0x108552D4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x856670
-    un5WideHit(141, 0x10856670u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(147, 0x10856670u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x8697b4
-    un5WideHit(142, 0x108697B4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(148, 0x108697B4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x86a934
-    un5WideHit(143, 0x1086A934u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(149, 0x1086A934u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x8852d4
-    un5WideHit(144, 0x108852D4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(150, 0x108852D4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x88bc08
-    un5WideHit(145, 0x1088BC08u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(151, 0x1088BC08u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x88bd74
-    un5WideHit(146, 0x1088BD74u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(152, 0x1088BD74u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x88c420
-    un5WideHit(147, 0x1088C420u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(153, 0x1088C420u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x899198
-    un5WideHit(148, 0x10899198u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(154, 0x10899198u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x899554
-    un5WideHit(149, 0x10899554u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(155, 0x10899554u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x8995a8
-    un5WideHit(150, 0x108995A8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(156, 0x108995A8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x89d32c
-    un5WideHit(151, 0x1089D32Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(157, 0x1089D32Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after BTL:0x89f220
-    un5WideHit(152, 0x1089F220u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(158, 0x1089F220u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 # ADV: 35 pontos
 @after ADV:0x74b5b4
-    un5WideHit(153, 0x2074B5B4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(159, 0x2074B5B4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x74b624
-    un5WideHit(154, 0x2074B624u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(160, 0x2074B624u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x752610
-    un5WideHit(155, 0x20752610u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(161, 0x20752610u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x765fd4
-    un5WideHit(156, 0x20765FD4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(162, 0x20765FD4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x76b058
-    un5WideHit(157, 0x2076B058u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(163, 0x2076B058u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x7742ac
-    un5WideHit(158, 0x207742ACu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(164, 0x207742ACu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x785fb0
-    un5WideHit(159, 0x20785FB0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(165, 0x20785FB0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x78e440
-    un5WideHit(160, 0x2078E440u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(166, 0x2078E440u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x7b8564
-    un5WideHit(161, 0x207B8564u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(167, 0x207B8564u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x7f5bf0
-    un5WideHit(162, 0x207F5BF0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(168, 0x207F5BF0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x7f5c50
-    un5WideHit(163, 0x207F5C50u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(169, 0x207F5C50u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x7f5cb0
-    un5WideHit(164, 0x207F5CB0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(170, 0x207F5CB0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x7f5d10
-    un5WideHit(165, 0x207F5D10u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(171, 0x207F5D10u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x80193c
-    un5WideHit(166, 0x2080193Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(172, 0x2080193Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x80199c
-    un5WideHit(167, 0x2080199Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(173, 0x2080199Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x8019fc
-    un5WideHit(168, 0x208019FCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(174, 0x208019FCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x801a5c
-    un5WideHit(169, 0x20801A5Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(175, 0x20801A5Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x801abc
-    un5WideHit(170, 0x20801ABCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(176, 0x20801ABCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x801b1c
-    un5WideHit(171, 0x20801B1Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(177, 0x20801B1Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x801b7c
-    un5WideHit(172, 0x20801B7Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(178, 0x20801B7Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x801bdc
-    un5WideHit(173, 0x20801BDCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(179, 0x20801BDCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x801c3c
-    un5WideHit(174, 0x20801C3Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(180, 0x20801C3Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x801c9c
-    un5WideHit(175, 0x20801C9Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(181, 0x20801C9Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x801cfc
-    un5WideHit(176, 0x20801CFCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(182, 0x20801CFCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x801d5c
-    un5WideHit(177, 0x20801D5Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(183, 0x20801D5Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x801dbc
-    un5WideHit(178, 0x20801DBCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(184, 0x20801DBCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x801e1c
-    un5WideHit(179, 0x20801E1Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(185, 0x20801E1Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x801e7c
-    un5WideHit(180, 0x20801E7Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(186, 0x20801E7Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x801fb0
-    un5WideHit(181, 0x20801FB0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(187, 0x20801FB0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x8020f0
-    un5WideHit(182, 0x208020F0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(188, 0x208020F0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x802230
-    un5WideHit(183, 0x20802230u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(189, 0x20802230u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x802370
-    un5WideHit(184, 0x20802370u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(190, 0x20802370u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x802d2c
-    un5WideHit(185, 0x20802D2Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(191, 0x20802D2Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x80d8c4
-    un5WideHit(186, 0x2080D8C4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(192, 0x2080D8C4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @after ADV:0x80d9f8
-    un5WideHit(187, 0x2080D9F8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(193, 0x2080D9F8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 
 # O 'mov.s f13,f12' seguinte (y = x = 0) herdaria o -128: o mod troca por mov.s f13,f31 (f31 = 0); aqui y = 0.
 # ELF: 50 pontos
 @replace 0x105774
-    un5WideHit(188, 0x105774u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(194, 0x105774u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x1e18c4
-    un5WideHit(189, 0x1E18C4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(195, 0x1E18C4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x1e1950
-    un5WideHit(190, 0x1E1950u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(196, 0x1E1950u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x1e1a68
-    un5WideHit(191, 0x1E1A68u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(197, 0x1E1A68u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x1e1b14
-    un5WideHit(192, 0x1E1B14u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(198, 0x1E1B14u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x1e54ac
-    un5WideHit(193, 0x1E54ACu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(199, 0x1E54ACu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x1f1800
-    un5WideHit(194, 0x1F1800u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(200, 0x1F1800u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x1f1884
-    un5WideHit(195, 0x1F1884u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(201, 0x1F1884u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x1f1914
-    un5WideHit(196, 0x1F1914u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(202, 0x1F1914u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x1f4d7c
-    un5WideHit(197, 0x1F4D7Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(203, 0x1F4D7Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x1f6530
-    un5WideHit(198, 0x1F6530u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(204, 0x1F6530u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x1f90dc
-    un5WideHit(199, 0x1F90DCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(205, 0x1F90DCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x211524
-    un5WideHit(200, 0x211524u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(206, 0x211524u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x2129e8
-    un5WideHit(201, 0x2129E8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(207, 0x2129E8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x28187c
-    un5WideHit(202, 0x28187Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(208, 0x28187Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x293088
-    un5WideHit(203, 0x293088u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(209, 0x293088u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x298c00
-    un5WideHit(204, 0x298C00u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(210, 0x298C00u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x29d130
-    un5WideHit(205, 0x29D130u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(211, 0x29D130u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x29d2d0
-    un5WideHit(206, 0x29D2D0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(212, 0x29D2D0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x29e65c
-    un5WideHit(207, 0x29E65Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(213, 0x29E65Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x3158c4
-    un5WideHit(208, 0x3158C4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(214, 0x3158C4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x315a34
-    un5WideHit(209, 0x315A34u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(215, 0x315A34u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x3428b4
-    un5WideHit(210, 0x3428B4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(216, 0x3428B4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x342974
-    un5WideHit(211, 0x342974u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(217, 0x342974u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x350fc8
-    un5WideHit(212, 0x350FC8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(218, 0x350FC8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x395414
-    un5WideHit(213, 0x395414u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(219, 0x395414u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x395ed8
-    un5WideHit(214, 0x395ED8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(220, 0x395ED8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x396288
-    un5WideHit(215, 0x396288u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(221, 0x396288u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x396d40
-    un5WideHit(216, 0x396D40u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(222, 0x396D40u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x3970dc
-    un5WideHit(217, 0x3970DCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(223, 0x3970DCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x39ca54
-    un5WideHit(218, 0x39CA54u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(224, 0x39CA54u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x39d210
-    un5WideHit(219, 0x39D210u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(225, 0x39D210u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x39d28c
-    un5WideHit(220, 0x39D28Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(226, 0x39D28Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x39d2e0
-    un5WideHit(221, 0x39D2E0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(227, 0x39D2E0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x39d898
-    un5WideHit(222, 0x39D898u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(228, 0x39D898u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x39d8f4
-    un5WideHit(223, 0x39D8F4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(229, 0x39D8F4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x39d950
-    un5WideHit(224, 0x39D950u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(230, 0x39D950u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x39ff8c
-    un5WideHit(225, 0x39FF8Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(231, 0x39FF8Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x3a1638
-    un5WideHit(226, 0x3A1638u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(232, 0x3A1638u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x3a1734
-    un5WideHit(227, 0x3A1734u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(233, 0x3A1734u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x3a196c
-    un5WideHit(228, 0x3A196Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(234, 0x3A196Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x3a1a64
-    un5WideHit(229, 0x3A1A64u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(235, 0x3A1A64u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x3a1cec
-    un5WideHit(230, 0x3A1CECu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(236, 0x3A1CECu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x3a3ba4
-    un5WideHit(231, 0x3A3BA4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(237, 0x3A3BA4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x3a47f0
-    un5WideHit(232, 0x3A47F0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(238, 0x3A47F0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x3a677c
-    un5WideHit(233, 0x3A677Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(239, 0x3A677Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x3cd11c
-    un5WideHit(234, 0x3CD11Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(240, 0x3CD11Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x3ce7d4
-    un5WideHit(235, 0x3CE7D4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(241, 0x3CE7D4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x3cef3c
-    un5WideHit(236, 0x3CEF3Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(242, 0x3CEF3Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace 0x3cf97c
-    un5WideHit(237, 0x3CF97Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(243, 0x3CF97Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 # BTL: 88 pontos
 @replace BTL:0x6d3914
-    un5WideHit(238, 0x106D3914u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(244, 0x106D3914u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6d3d54
-    un5WideHit(239, 0x106D3D54u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(245, 0x106D3D54u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6d3e54
-    un5WideHit(240, 0x106D3E54u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(246, 0x106D3E54u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6f25ac
-    un5WideHit(241, 0x106F25ACu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(247, 0x106F25ACu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6f26d0
-    un5WideHit(242, 0x106F26D0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(248, 0x106F26D0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6f27e0
-    un5WideHit(243, 0x106F27E0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(249, 0x106F27E0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6f290c
-    un5WideHit(244, 0x106F290Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(250, 0x106F290Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6f2b04
-    un5WideHit(245, 0x106F2B04u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(251, 0x106F2B04u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6f2c30
-    un5WideHit(246, 0x106F2C30u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(252, 0x106F2C30u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6f2d00
-    un5WideHit(247, 0x106F2D00u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(253, 0x106F2D00u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6f3020
-    un5WideHit(248, 0x106F3020u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(254, 0x106F3020u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6f3114
-    un5WideHit(249, 0x106F3114u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(255, 0x106F3114u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6f3278
-    un5WideHit(250, 0x106F3278u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(256, 0x106F3278u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6f3310
-    un5WideHit(251, 0x106F3310u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(257, 0x106F3310u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6f35d8
-    un5WideHit(252, 0x106F35D8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(258, 0x106F35D8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6f4d88
-    un5WideHit(253, 0x106F4D88u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(259, 0x106F4D88u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x6fa67c
-    un5WideHit(254, 0x106FA67Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(260, 0x106FA67Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7001e4
-    un5WideHit(255, 0x107001E4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(261, 0x107001E4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x702224
-    un5WideHit(256, 0x10702224u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(262, 0x10702224u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7032a8
-    un5WideHit(257, 0x107032A8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(263, 0x107032A8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x703950
-    un5WideHit(258, 0x10703950u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(264, 0x10703950u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x72d7a8
-    un5WideHit(259, 0x1072D7A8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(265, 0x1072D7A8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x730324
-    un5WideHit(260, 0x10730324u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(266, 0x10730324u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7822cc
-    un5WideHit(261, 0x107822CCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(267, 0x107822CCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x784e9c
-    un5WideHit(262, 0x10784E9Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(268, 0x10784E9Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x784f14
-    un5WideHit(263, 0x10784F14u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(269, 0x10784F14u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x792aa0
-    un5WideHit(264, 0x10792AA0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(270, 0x10792AA0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7a1fcc
-    un5WideHit(265, 0x107A1FCCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(271, 0x107A1FCCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7ad468
-    un5WideHit(266, 0x107AD468u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(272, 0x107AD468u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7b8530
-    un5WideHit(267, 0x107B8530u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(273, 0x107B8530u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7bcad4
-    un5WideHit(268, 0x107BCAD4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(274, 0x107BCAD4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7bd6b4
-    un5WideHit(269, 0x107BD6B4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(275, 0x107BD6B4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7bd9d0
-    un5WideHit(270, 0x107BD9D0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(276, 0x107BD9D0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7c2c98
-    un5WideHit(271, 0x107C2C98u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(277, 0x107C2C98u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7c8334
-    un5WideHit(272, 0x107C8334u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(278, 0x107C8334u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7c90f0
-    un5WideHit(273, 0x107C90F0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(279, 0x107C90F0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7c9c54
-    un5WideHit(274, 0x107C9C54u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(280, 0x107C9C54u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7cbecc
-    un5WideHit(275, 0x107CBECCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(281, 0x107CBECCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7d35f8
-    un5WideHit(276, 0x107D35F8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(282, 0x107D35F8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7e15e0
-    un5WideHit(277, 0x107E15E0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(283, 0x107E15E0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7e1744
-    un5WideHit(278, 0x107E1744u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(284, 0x107E1744u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7e70d4
-    un5WideHit(279, 0x107E70D4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(285, 0x107E70D4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7e86b0
-    un5WideHit(280, 0x107E86B0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(286, 0x107E86B0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7eb200
-    un5WideHit(281, 0x107EB200u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(287, 0x107EB200u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7f1780
-    un5WideHit(282, 0x107F1780u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(288, 0x107F1780u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7f2570
-    un5WideHit(283, 0x107F2570u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(289, 0x107F2570u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7f3428
-    un5WideHit(284, 0x107F3428u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(290, 0x107F3428u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7f3a20
-    un5WideHit(285, 0x107F3A20u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(291, 0x107F3A20u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7f6fe4
-    un5WideHit(286, 0x107F6FE4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(292, 0x107F6FE4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7fbc8c
-    un5WideHit(287, 0x107FBC8Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(293, 0x107FBC8Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7fcfbc
-    un5WideHit(288, 0x107FCFBCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(294, 0x107FCFBCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7fd734
-    un5WideHit(289, 0x107FD734u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(295, 0x107FD734u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7fdc24
-    un5WideHit(290, 0x107FDC24u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(296, 0x107FDC24u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7fe2dc
-    un5WideHit(291, 0x107FE2DCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(297, 0x107FE2DCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7fe8f8
-    un5WideHit(292, 0x107FE8F8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(298, 0x107FE8F8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7ff15c
-    un5WideHit(293, 0x107FF15Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(299, 0x107FF15Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7ffcac
-    un5WideHit(294, 0x107FFCACu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(300, 0x107FFCACu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x7ffd1c
-    un5WideHit(295, 0x107FFD1Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(301, 0x107FFD1Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x804ecc
-    un5WideHit(296, 0x10804ECCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(302, 0x10804ECCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x8055fc
-    un5WideHit(297, 0x108055FCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(303, 0x108055FCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x808a68
-    un5WideHit(298, 0x10808A68u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(304, 0x10808A68u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x808fac
-    un5WideHit(299, 0x10808FACu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(305, 0x10808FACu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x814d88
-    un5WideHit(300, 0x10814D88u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(306, 0x10814D88u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x816d70
-    un5WideHit(301, 0x10816D70u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(307, 0x10816D70u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x8196d0
-    un5WideHit(302, 0x108196D0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(308, 0x108196D0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x8210e4
-    un5WideHit(303, 0x108210E4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(309, 0x108210E4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x824220
-    un5WideHit(304, 0x10824220u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(310, 0x10824220u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x827880
-    un5WideHit(305, 0x10827880u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(311, 0x10827880u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x82a7f4
-    un5WideHit(306, 0x1082A7F4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(312, 0x1082A7F4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x82ad1c
-    un5WideHit(307, 0x1082AD1Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(313, 0x1082AD1Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x834dc0
-    un5WideHit(308, 0x10834DC0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(314, 0x10834DC0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x847a24
-    un5WideHit(309, 0x10847A24u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(315, 0x10847A24u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x851a68
-    un5WideHit(310, 0x10851A68u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(316, 0x10851A68u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x852c48
-    un5WideHit(311, 0x10852C48u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(317, 0x10852C48u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x852fe8
-    un5WideHit(312, 0x10852FE8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(318, 0x10852FE8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x855300
-    un5WideHit(313, 0x10855300u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(319, 0x10855300u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x85669c
-    un5WideHit(314, 0x1085669Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(320, 0x1085669Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x8697dc
-    un5WideHit(315, 0x108697DCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(321, 0x108697DCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x86a960
-    un5WideHit(316, 0x1086A960u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(322, 0x1086A960u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x885300
-    un5WideHit(317, 0x10885300u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(323, 0x10885300u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x88bc2c
-    un5WideHit(318, 0x1088BC2Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(324, 0x1088BC2Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x88bd98
-    un5WideHit(319, 0x1088BD98u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(325, 0x1088BD98u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x88c444
-    un5WideHit(320, 0x1088C444u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(326, 0x1088C444u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x8991b8
-    un5WideHit(321, 0x108991B8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(327, 0x108991B8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x899574
-    un5WideHit(322, 0x10899574u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(328, 0x10899574u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x8995c8
-    un5WideHit(323, 0x108995C8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(329, 0x108995C8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x89d34c
-    un5WideHit(324, 0x1089D34Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(330, 0x1089D34Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace BTL:0x89f22c
-    un5WideHit(325, 0x1089F22Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(331, 0x1089F22Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 # ADV: 35 pontos
 @replace ADV:0x74b5d0
-    un5WideHit(326, 0x2074B5D0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(332, 0x2074B5D0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x74b640
-    un5WideHit(327, 0x2074B640u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(333, 0x2074B640u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x752630
-    un5WideHit(328, 0x20752630u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(334, 0x20752630u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x765ff0
-    un5WideHit(329, 0x20765FF0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(335, 0x20765FF0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x76b074
-    un5WideHit(330, 0x2076B074u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(336, 0x2076B074u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x7742c8
-    un5WideHit(331, 0x207742C8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(337, 0x207742C8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x785fcc
-    un5WideHit(332, 0x20785FCCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(338, 0x20785FCCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x78e45c
-    un5WideHit(333, 0x2078E45Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(339, 0x2078E45Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x7b8570
-    un5WideHit(334, 0x207B8570u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(340, 0x207B8570u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x7f5c04
-    un5WideHit(335, 0x207F5C04u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(341, 0x207F5C04u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x7f5c64
-    un5WideHit(336, 0x207F5C64u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(342, 0x207F5C64u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x7f5cc4
-    un5WideHit(337, 0x207F5CC4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(343, 0x207F5CC4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x7f5d24
-    un5WideHit(338, 0x207F5D24u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(344, 0x207F5D24u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x801954
-    un5WideHit(339, 0x20801954u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(345, 0x20801954u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x8019b8
-    un5WideHit(340, 0x208019B8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(346, 0x208019B8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x801a18
-    un5WideHit(341, 0x20801A18u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(347, 0x20801A18u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x801a74
-    un5WideHit(342, 0x20801A74u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(348, 0x20801A74u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x801ad4
-    un5WideHit(343, 0x20801AD4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(349, 0x20801AD4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x801b3c
-    un5WideHit(344, 0x20801B3Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(350, 0x20801B3Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x801b9c
-    un5WideHit(345, 0x20801B9Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(351, 0x20801B9Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x801bfc
-    un5WideHit(346, 0x20801BFCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(352, 0x20801BFCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x801c58
-    un5WideHit(347, 0x20801C58u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(353, 0x20801C58u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x801cb8
-    un5WideHit(348, 0x20801CB8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(354, 0x20801CB8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x801d1c
-    un5WideHit(349, 0x20801D1Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(355, 0x20801D1Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x801d7c
-    un5WideHit(350, 0x20801D7Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(356, 0x20801D7Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x801ddc
-    un5WideHit(351, 0x20801DDCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(357, 0x20801DDCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x801e38
-    un5WideHit(352, 0x20801E38u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(358, 0x20801E38u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x801e98
-    un5WideHit(353, 0x20801E98u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(359, 0x20801E98u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x801fd0
-    un5WideHit(354, 0x20801FD0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(360, 0x20801FD0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x80210c
-    un5WideHit(355, 0x2080210Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(361, 0x2080210Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x802250
-    un5WideHit(356, 0x20802250u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(362, 0x20802250u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x80238c
-    un5WideHit(357, 0x2080238Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(363, 0x2080238Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x802d4c
-    un5WideHit(358, 0x20802D4Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(364, 0x20802D4Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x80d8dc
-    un5WideHit(359, 0x2080D8DCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(365, 0x2080D8DCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x80da10
-    un5WideHit(360, 0x2080DA10u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(366, 0x2080DA10u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 
 # Fades que o mod nao corrigiu (ADV e ETC): mesmo bloco, seguido de chamada a uma funcao de fade
 # (0x184e60/0x184d20/0x184dc0/0x314620/0x35f410); os blocos que vao para 0x10e670 sao viewports e ficam.
 # ELF: 0 fades
 # BTL: 0 fades
 @after ADV:0x6c9f58
-    un5WideHit(361, 0x206C9F58u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(367, 0x206C9F58u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6c9f78
-    un5WideHit(362, 0x206C9F78u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(368, 0x206C9F78u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6ca00c
-    un5WideHit(363, 0x206CA00Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(369, 0x206CA00Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6ca02c
-    un5WideHit(364, 0x206CA02Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(370, 0x206CA02Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6ca0b4
-    un5WideHit(365, 0x206CA0B4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(371, 0x206CA0B4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6ca0d4
-    un5WideHit(366, 0x206CA0D4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(372, 0x206CA0D4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6ca61c
-    un5WideHit(367, 0x206CA61Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(373, 0x206CA61Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6ca63c
-    un5WideHit(368, 0x206CA63Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(374, 0x206CA63Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6ca85c
-    un5WideHit(369, 0x206CA85Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(375, 0x206CA85Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6ca87c
-    un5WideHit(370, 0x206CA87Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(376, 0x206CA87Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6ca994
-    un5WideHit(371, 0x206CA994u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(377, 0x206CA994u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6ca9b4
-    un5WideHit(372, 0x206CA9B4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(378, 0x206CA9B4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6caa08
-    un5WideHit(373, 0x206CAA08u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(379, 0x206CAA08u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6caa28
-    un5WideHit(374, 0x206CAA28u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(380, 0x206CAA28u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6cabfc
-    un5WideHit(375, 0x206CABFCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(381, 0x206CABFCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6cac1c
-    un5WideHit(376, 0x206CAC1Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(382, 0x206CAC1Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6caeac
-    un5WideHit(377, 0x206CAEACu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(383, 0x206CAEACu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6caecc
-    un5WideHit(378, 0x206CAECCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(384, 0x206CAECCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6cd520
-    un5WideHit(379, 0x206CD520u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(385, 0x206CD520u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6cd53c
-    un5WideHit(380, 0x206CD53Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(386, 0x206CD53Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6cd87c
-    un5WideHit(381, 0x206CD87Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(387, 0x206CD87Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6cd898
-    un5WideHit(382, 0x206CD898u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(388, 0x206CD898u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x81af70
-    un5WideHit(383, 0x2081AF70u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(389, 0x2081AF70u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x81af8c
-    un5WideHit(384, 0x2081AF8Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(390, 0x2081AF8Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x81afac
-    un5WideHit(385, 0x2081AFACu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(391, 0x2081AFACu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x81afcc
-    un5WideHit(386, 0x2081AFCCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(392, 0x2081AFCCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x81b044
-    un5WideHit(387, 0x2081B044u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(393, 0x2081B044u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x81b060
-    un5WideHit(388, 0x2081B060u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(394, 0x2081B060u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x81b21c
-    un5WideHit(389, 0x2081B21Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(395, 0x2081B21Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x81b238
-    un5WideHit(390, 0x2081B238u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(396, 0x2081B238u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x81b2ec
-    un5WideHit(391, 0x2081B2ECu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(397, 0x2081B2ECu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x81b308
-    un5WideHit(392, 0x2081B308u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(398, 0x2081B308u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x81b92c
-    un5WideHit(393, 0x2081B92Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(399, 0x2081B92Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x81b94c
-    un5WideHit(394, 0x2081B94Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(400, 0x2081B94Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x81b9a0
-    un5WideHit(395, 0x2081B9A0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(401, 0x2081B9A0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x81b9bc
-    un5WideHit(396, 0x2081B9BCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(402, 0x2081B9BCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 # ADV: 18 fades
 @after ETC:0x6d3af8
-    un5WideHit(397, 0x306D3AF8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(403, 0x306D3AF8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6d3b18
-    un5WideHit(398, 0x306D3B18u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(404, 0x306D3B18u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6d74d4
-    un5WideHit(399, 0x306D74D4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(405, 0x306D74D4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6d74f4
-    un5WideHit(400, 0x306D74F4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(406, 0x306D74F4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6d78a0
-    un5WideHit(401, 0x306D78A0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(407, 0x306D78A0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6d78c0
-    un5WideHit(402, 0x306D78C0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(408, 0x306D78C0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6da80c
-    un5WideHit(403, 0x306DA80Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(409, 0x306DA80Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6da82c
-    un5WideHit(404, 0x306DA82Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(410, 0x306DA82Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6db6cc
-    un5WideHit(405, 0x306DB6CCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(411, 0x306DB6CCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6db6ec
-    un5WideHit(406, 0x306DB6ECu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(412, 0x306DB6ECu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6db9c8
-    un5WideHit(407, 0x306DB9C8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(413, 0x306DB9C8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6db9e8
-    un5WideHit(408, 0x306DB9E8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(414, 0x306DB9E8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6e67cc
-    un5WideHit(409, 0x306E67CCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(415, 0x306E67CCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6e67ec
-    un5WideHit(410, 0x306E67ECu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(416, 0x306E67ECu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6e6a10
-    un5WideHit(411, 0x306E6A10u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(417, 0x306E6A10u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6e6a30
-    un5WideHit(412, 0x306E6A30u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(418, 0x306E6A30u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6e6a90
-    un5WideHit(413, 0x306E6A90u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(419, 0x306E6A90u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6e6ab0
-    un5WideHit(414, 0x306E6AB0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(420, 0x306E6AB0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6e82d0
-    un5WideHit(415, 0x306E82D0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(421, 0x306E82D0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6e82f0
-    un5WideHit(416, 0x306E82F0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(422, 0x306E82F0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6ebb54
-    un5WideHit(417, 0x306EBB54u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(423, 0x306EBB54u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6ebb74
-    un5WideHit(418, 0x306EBB74u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(424, 0x306EBB74u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6ec698
-    un5WideHit(419, 0x306EC698u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(425, 0x306EC698u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6ec6b8
-    un5WideHit(420, 0x306EC6B8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(426, 0x306EC6B8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 # ETC: 12 fades
 # Fades de tela cheia com o x vindo de antes (largura 512 no f14): troca no mov.s f13,f12 antes da chamada.
 @replace ADV:0x772c08
-    un5WideHit(421, 0x20772C08u); if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f) { ctx->f[13] = 0.0f; ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; } else ctx->f[13] = ctx->f[12];
+    un5WideHit(427, 0x20772C08u); if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f) { ctx->f[13] = 0.0f; ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; } else ctx->f[13] = ctx->f[12];
 @replace ADV:0x78f078
-    un5WideHit(422, 0x2078F078u); if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f) { ctx->f[13] = 0.0f; ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; } else ctx->f[13] = ctx->f[12];
+    un5WideHit(428, 0x2078F078u); if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f) { ctx->f[13] = 0.0f; ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; } else ctx->f[13] = ctx->f[12];
 @replace ETC:0x6d41bc
-    un5WideHit(423, 0x306D41BCu); if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f) { ctx->f[13] = 0.0f; ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; } else ctx->f[13] = ctx->f[12];
+    un5WideHit(429, 0x306D41BCu); if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f) { ctx->f[13] = 0.0f; ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; } else ctx->f[13] = ctx->f[12];
 
 # ELF 0x37acf0: cantos da cortina (x < 512 -> x - 128, senao x + 768; codigo antigo 0x93bcd0/0x93bd30).
 @after 0x37ad64
-    un5WideHit(424, 0x37AD64u); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
+    un5WideHit(430, 0x37AD64u); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
 @after 0x37ad9c
-    un5WideHit(425, 0x37AD9Cu); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
+    un5WideHit(431, 0x37AD9Cu); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
 # ELF 0x3cf3f0: retangulo escuro de tela cheia (x 0 -> -256, largura 512 -> 1024).
 @replace 0x3cf41c
-    un5WideHit(426, 0x3CF41Cu); SET_GPR_S32(ctx, 4, un5WideOn() ? -256 : 0);
+    un5WideHit(432, 0x3CF41Cu); SET_GPR_S32(ctx, 4, un5WideOn() ? -256 : 0);
 @replace 0x3cf424
-    un5WideHit(427, 0x3CF424u); SET_GPR_S32(ctx, 6, un5WideOn() ? 0x400 : 0x200);
+    un5WideHit(433, 0x3CF424u); SET_GPR_S32(ctx, 6, un5WideOn() ? 0x400 : 0x200);
 @replace 0x3cf5a4
-    un5WideHit(428, 0x3CF5A4u); SET_GPR_S32(ctx, 4, un5WideOn() ? -256 : 0);
+    un5WideHit(434, 0x3CF5A4u); SET_GPR_S32(ctx, 4, un5WideOn() ? -256 : 0);
 @replace 0x3cf5ac
-    un5WideHit(429, 0x3CF5ACu); SET_GPR_S32(ctx, 6, un5WideOn() ? 0x400 : 0x200);
+    un5WideHit(435, 0x3CF5ACu); SET_GPR_S32(ctx, 6, un5WideOn() ? 0x400 : 0x200);
 
 # BTL: posicoes X da HUD de luta (lui de float).
 @replace BTL:0x73e458
-    un5WideHit(430, 0x1073E458u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43ABu : 0x4396u) << 16)); // nome do golpe
+    un5WideHit(436, 0x1073E458u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43ABu : 0x4396u) << 16)); // nome do golpe
 @replace BTL:0x73e9e0
-    un5WideHit(431, 0x1073E9E0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43ABu : 0x4396u) << 16)); // nome do golpe
+    un5WideHit(437, 0x1073E9E0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43ABu : 0x4396u) << 16)); // nome do golpe
 @replace BTL:0x73e8b8
-    un5WideHit(432, 0x1073E8B8u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x43ACu : 0x4397u) << 16)); // nome do golpe
+    un5WideHit(438, 0x1073E8B8u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x43ACu : 0x4397u) << 16)); // nome do golpe
 @replace BTL:0x73e944
-    un5WideHit(433, 0x1073E944u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x43A7u : 0x4393u) << 16)); // nome do golpe
+    un5WideHit(439, 0x1073E944u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x43A7u : 0x4393u) << 16)); // nome do golpe
 @replace BTL:0x6ca244
-    un5WideHit(434, 0x106CA244u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x40C0u : 0x42C0u) << 16)); // contador de hits P1
+    un5WideHit(440, 0x106CA244u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x40C0u : 0x42C0u) << 16)); // contador de hits P1
 @replace BTL:0x6ca26c
-    un5WideHit(435, 0x106CA26Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43E8u : 0x43D0u) << 16)); // contador de hits P2
+    un5WideHit(441, 0x106CA26Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43E8u : 0x43D0u) << 16)); // contador de hits P2
 @replace BTL:0x724f90
-    un5WideHit(436, 0x10724F90u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC184u : 0x4284u) << 16)); // 66 -> -16.5
+    un5WideHit(442, 0x10724F90u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC184u : 0x4284u) << 16)); // 66 -> -16.5
 @replace BTL:0x724fa0
-    un5WideHit(437, 0x10724FA0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4404u : 0x43DFu) << 16)); // 446 -> 528
+    un5WideHit(443, 0x10724FA0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4404u : 0x43DFu) << 16)); // 446 -> 528
 @replace BTL:0x72cb88
-    un5WideHit(438, 0x1072CB88u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4400u : 0x43BBu) << 16)); // 374 -> 512
+    un5WideHit(444, 0x1072CB88u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4400u : 0x43BBu) << 16)); // 374 -> 512
 @replace BTL:0x72cbd4
-    un5WideHit(439, 0x1072CBD4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4400u : 0x43BBu) << 16)); // 374 -> 512
+    un5WideHit(445, 0x1072CBD4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4400u : 0x43BBu) << 16)); // 374 -> 512
 @replace BTL:0x72cc94
-    un5WideHit(440, 0x1072CC94u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4304u : 0x4020u) << 16)); // 2.5 -> 132
+    un5WideHit(446, 0x1072CC94u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4304u : 0x4020u) << 16)); // 2.5 -> 132
 @replace BTL:0x72cd98
-    un5WideHit(441, 0x1072CD98u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4220u : 0x4320u) << 16)); // 160 -> 40
+    un5WideHit(447, 0x1072CD98u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4220u : 0x4320u) << 16)); // 160 -> 40
 @replace BTL:0x72cfec
-    un5WideHit(442, 0x1072CFECu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2D0u : 0x4120u) << 16)); // 10 -> -104
+    un5WideHit(448, 0x1072CFECu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2D0u : 0x4120u) << 16)); // 10 -> -104
 @replace BTL:0x72d07c
-    un5WideHit(443, 0x1072D07Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4328u : 0x4248u) << 16)); // 50 -> 168
+    un5WideHit(449, 0x1072D07Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4328u : 0x4248u) << 16)); // 50 -> 168
 @replace BTL:0x730858
-    un5WideHit(444, 0x10730858u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC1F8u : 0x40C0u) << 16)); // 6 -> -31
+    un5WideHit(450, 0x10730858u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC1F8u : 0x40C0u) << 16)); // 6 -> -31
 @replace BTL:0x730868
-    un5WideHit(445, 0x10730868u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4406u : 0x43FDu) << 16)); // 506 -> 536
+    un5WideHit(451, 0x10730868u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4406u : 0x43FDu) << 16)); // 506 -> 536
 @replace BTL:0x732bd0
-    un5WideHit(446, 0x10732BD0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41F0u : 0x42F0u) << 16)); // 120 -> 30
+    un5WideHit(452, 0x10732BD0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41F0u : 0x42F0u) << 16)); // 120 -> 30
 @replace BTL:0x732c28
-    un5WideHit(447, 0x10732C28u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43F0u : 0x43C4u) << 16)); // 392 -> 480
+    un5WideHit(453, 0x10732C28u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43F0u : 0x43C4u) << 16)); // 392 -> 480
 @replace BTL:0x834494
-    un5WideHit(448, 0x10834494u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x43B0u : 0x4270u) << 16)); // 60 -> 352
+    un5WideHit(454, 0x10834494u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x43B0u : 0x4270u) << 16)); // 60 -> 352
 @replace BTL:0x8344d4
-    un5WideHit(449, 0x108344D4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43B0u : 0x4270u) << 16)); // 60 -> 352
+    un5WideHit(455, 0x108344D4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43B0u : 0x4270u) << 16)); // 60 -> 352
 @replace BTL:0x834584
-    un5WideHit(450, 0x10834584u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4396u : 0x4316u) << 16)); // 150 -> 300
+    un5WideHit(456, 0x10834584u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4396u : 0x4316u) << 16)); // 150 -> 300
 @replace BTL:0x847b98
-    un5WideHit(451, 0x10847B98u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4084u : 0x4079u) << 16)); // 3.89062 -> 4.125
+    un5WideHit(457, 0x10847B98u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4084u : 0x4079u) << 16)); // 3.89062 -> 4.125
 @replace BTL:0x89ebbc
-    un5WideHit(452, 0x1089EBBCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4248u : 0x42B8u) << 16)); // 92 -> 50
+    un5WideHit(458, 0x1089EBBCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4248u : 0x42B8u) << 16)); // 92 -> 50
 @replace BTL:0x89ec70
-    un5WideHit(453, 0x1089EC70u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43A8u : 0x4398u) << 16)); // 304 -> 336
+    un5WideHit(459, 0x1089EC70u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43A8u : 0x4398u) << 16)); // 304 -> 336
 @replace BTL:0x89ee64
-    un5WideHit(454, 0x1089EE64u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43D2u : 0x43B2u) << 16)); // 356 -> 420
+    un5WideHit(460, 0x1089EE64u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43D2u : 0x43B2u) << 16)); // 356 -> 420
 # BTL 0x6ca7f0: x inteiro do contador de hits (lado 0: float de 0x8d8920 -1 -> -96; lado 1: 0x201 -> 0x266).
 @after BTL:0x6ca808
-    un5WideHit(455, 0x106CA808u); if (un5WideOn()) ctx->f[0] = -96.0f;
+    un5WideHit(461, 0x106CA808u); if (un5WideOn()) ctx->f[0] = -96.0f;
 @replace BTL:0x6ca824
-    un5WideHit(456, 0x106CA824u); SET_GPR_S32(ctx, 3, un5WideOn() ? 0x266 : 0x201);
+    un5WideHit(462, 0x106CA824u); SET_GPR_S32(ctx, 3, un5WideOn() ? 0x266 : 0x201);
 # BTL 0x899d24: lq do retangulo de 0x8d7c80 (cor, x, y, largura) para a pilha; o mod troca x 0 -> -128 e largura 512 -> 768.
 @after BTL:0x899d30
-    un5WideHit(457, 0x10899D30u); if (un5WideOn()) { WRITE32(ADD32(GPR_U32(ctx, 29), 0x64), 0xC3000000u); WRITE32(ADD32(GPR_U32(ctx, 29), 0x6C), 0x44400000u); }
+    un5WideHit(463, 0x10899D30u); if (un5WideOn()) { WRITE32(ADD32(GPR_U32(ctx, 29), 0x64), 0xC3000000u); WRITE32(ADD32(GPR_U32(ctx, 29), 0x6C), 0x44400000u); }
 
 # ADV: constantes (lui de float) do mod; fora as de velocidade PAL e de distancia de desenho.
 @replace ADV:0x72164c
-    un5WideHit(458, 0x2072164Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(464, 0x2072164Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7216b4
-    un5WideHit(459, 0x207216B4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(465, 0x207216B4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x721704
-    un5WideHit(460, 0x20721704u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(466, 0x20721704u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7219c4
-    un5WideHit(461, 0x207219C4u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0xC1F0u : 0x42F0u) << 16)); // 120 -> -30
+    un5WideHit(467, 0x207219C4u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0xC1F0u : 0x42F0u) << 16)); // 120 -> -30
 @replace ADV:0x7219f4
-    un5WideHit(462, 0x207219F4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4300u : 0x4380u) << 16)); // 256 -> 128
+    un5WideHit(468, 0x207219F4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4300u : 0x4380u) << 16)); // 256 -> 128
 @replace ADV:0x721a30
-    un5WideHit(463, 0x20721A30u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0xC1F0u : 0x42F0u) << 16)); // 120 -> -30
+    un5WideHit(469, 0x20721A30u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0xC1F0u : 0x42F0u) << 16)); // 120 -> -30
 @replace ADV:0x721af0
-    un5WideHit(464, 0x20721AF0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F6u) << 16)); // 492 -> 576
+    un5WideHit(470, 0x20721AF0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F6u) << 16)); // 492 -> 576
 @replace ADV:0x755cc0
-    un5WideHit(465, 0x20755CC0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
+    un5WideHit(471, 0x20755CC0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
 @replace ADV:0x755de8
-    un5WideHit(466, 0x20755DE8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
+    un5WideHit(472, 0x20755DE8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
 @replace ADV:0x756038
-    un5WideHit(467, 0x20756038u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
+    un5WideHit(473, 0x20756038u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
 @replace ADV:0x756168
-    un5WideHit(468, 0x20756168u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
+    un5WideHit(474, 0x20756168u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
 @replace ADV:0x7562b0
-    un5WideHit(469, 0x207562B0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
+    un5WideHit(475, 0x207562B0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
 @replace ADV:0x759e04
-    un5WideHit(470, 0x20759E04u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2AAu : 0x42B4u) << 16)); // 90 -> -85
+    un5WideHit(476, 0x20759E04u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2AAu : 0x42B4u) << 16)); // 90 -> -85
 @replace ADV:0x759e64
-    un5WideHit(471, 0x20759E64u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3D00u : 0x42B4u) << 16)); // 90 -> 0.03125
+    un5WideHit(477, 0x20759E64u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3D00u : 0x42B4u) << 16)); // 90 -> 0.03125
 @replace ADV:0x759eb0
-    un5WideHit(472, 0x20759EB0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x44D3u : 0x43D3u) << 16)); // 422 -> 1688
+    un5WideHit(478, 0x20759EB0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x44D3u : 0x43D3u) << 16)); // 422 -> 1688
 @replace ADV:0x759edc
-    un5WideHit(473, 0x20759EDCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3D00u : 0x42B4u) << 16)); // 90 -> 0.03125
+    un5WideHit(479, 0x20759EDCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3D00u : 0x42B4u) << 16)); // 90 -> 0.03125
 @replace ADV:0x759f34
-    un5WideHit(474, 0x20759F34u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(480, 0x20759F34u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x759ff4
-    un5WideHit(475, 0x20759FF4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(481, 0x20759FF4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75a190
-    un5WideHit(476, 0x2075A190u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2A0u : 0x4180u) << 16)); // 16 -> -80
+    un5WideHit(482, 0x2075A190u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2A0u : 0x4180u) << 16)); // 16 -> -80
 @replace ADV:0x75a2f8
-    un5WideHit(477, 0x2075A2F8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4420u : 0x43DCu) << 16)); // 440 -> 640
+    un5WideHit(483, 0x2075A2F8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4420u : 0x43DCu) << 16)); // 440 -> 640
 @replace ADV:0x75a4a8
-    un5WideHit(478, 0x2075A4A8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F1u) << 16)); // 482 -> 576
+    un5WideHit(484, 0x2075A4A8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F1u) << 16)); // 482 -> 576
 @replace ADV:0x75a890
-    un5WideHit(479, 0x2075A890u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(485, 0x2075A890u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75a904
-    un5WideHit(480, 0x2075A904u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(486, 0x2075A904u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75a960
-    un5WideHit(481, 0x2075A960u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(487, 0x2075A960u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75af34
-    un5WideHit(482, 0x2075AF34u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(488, 0x2075AF34u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75afa8
-    un5WideHit(483, 0x2075AFA8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(489, 0x2075AFA8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75b004
-    un5WideHit(484, 0x2075B004u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(490, 0x2075B004u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75b410
-    un5WideHit(485, 0x2075B410u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4411u : 0x43F1u) << 16)); // 482 -> 580
+    un5WideHit(491, 0x2075B410u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4411u : 0x43F1u) << 16)); // 482 -> 580
 @replace ADV:0x75b934
-    un5WideHit(486, 0x2075B934u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(492, 0x2075B934u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75b9a8
-    un5WideHit(487, 0x2075B9A8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(493, 0x2075B9A8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75ba04
-    un5WideHit(488, 0x2075BA04u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(494, 0x2075BA04u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75be48
-    un5WideHit(489, 0x2075BE48u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F1u) << 16)); // 482 -> 576
+    un5WideHit(495, 0x2075BE48u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F1u) << 16)); // 482 -> 576
 @replace ADV:0x7b5fb4
-    un5WideHit(490, 0x207B5FB4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(496, 0x207B5FB4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b6028
-    un5WideHit(491, 0x207B6028u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(497, 0x207B6028u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b6084
-    un5WideHit(492, 0x207B6084u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(498, 0x207B6084u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b6208
-    un5WideHit(493, 0x207B6208u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(499, 0x207B6208u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b62c8
-    un5WideHit(494, 0x207B62C8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(500, 0x207B62C8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b631c
-    un5WideHit(495, 0x207B631Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(501, 0x207B631Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b63dc
-    un5WideHit(496, 0x207B63DCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(502, 0x207B63DCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b6430
-    un5WideHit(497, 0x207B6430u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(503, 0x207B6430u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b6480
-    un5WideHit(498, 0x207B6480u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC200u : 0x4200u) << 16)); // 32 -> -32
+    un5WideHit(504, 0x207B6480u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC200u : 0x4200u) << 16)); // 32 -> -32
 @replace ADV:0x7b64a0
-    un5WideHit(499, 0x207B64A0u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4420u : 0x43E0u) << 16)); // 448 -> 640
+    un5WideHit(505, 0x207B64A0u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4420u : 0x43E0u) << 16)); // 448 -> 640
 @replace ADV:0x7b64a8
-    un5WideHit(500, 0x207B64A8u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4280u : 0x4270u) << 16)); // 60 -> 64
+    un5WideHit(506, 0x207B64A8u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4280u : 0x4270u) << 16)); // 60 -> 64
 @replace ADV:0x7b9ba8
-    un5WideHit(501, 0x207B9BA8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2C8u : 0x3C23u) << 16)); // 0.00994873 -> -100
+    un5WideHit(507, 0x207B9BA8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2C8u : 0x3C23u) << 16)); // 0.00994873 -> -100
 @replace ADV:0x7b9e10
-    un5WideHit(502, 0x207B9E10u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2A0u : 0x41A0u) << 16)); // 20 -> -80
+    un5WideHit(508, 0x207B9E10u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2A0u : 0x41A0u) << 16)); // 20 -> -80
 @replace ADV:0x7b9eb8
-    un5WideHit(503, 0x207B9EB8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
+    un5WideHit(509, 0x207B9EB8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
 @replace ADV:0x7b9f08
-    un5WideHit(504, 0x207B9F08u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
+    un5WideHit(510, 0x207B9F08u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
 @replace ADV:0x7b9fdc
-    un5WideHit(505, 0x207B9FDCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CAu : 0x42FAu) << 16)); // 125 -> 25.25
+    un5WideHit(511, 0x207B9FDCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CAu : 0x42FAu) << 16)); // 125 -> 25.25
 @replace ADV:0x7ba0d0
-    un5WideHit(506, 0x207BA0D0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
+    un5WideHit(512, 0x207BA0D0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
 @replace ADV:0x7ba120
-    un5WideHit(507, 0x207BA120u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
+    un5WideHit(513, 0x207BA120u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
 @replace ADV:0x7ba1e8
-    un5WideHit(508, 0x207BA1E8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41B6u : 0x42F6u) << 16)); // 123 -> 22.75
+    un5WideHit(514, 0x207BA1E8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41B6u : 0x42F6u) << 16)); // 123 -> 22.75
 @replace ADV:0x7ba990
-    un5WideHit(509, 0x207BA990u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x40DCu : 0x42DCu) << 16)); // 110 -> 6.875
+    un5WideHit(515, 0x207BA990u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x40DCu : 0x42DCu) << 16)); // 110 -> 6.875
 @replace ADV:0x7baa24
-    un5WideHit(510, 0x207BAA24u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4190u : 0x42F0u) << 16)); // 120 -> 18
+    un5WideHit(516, 0x207BAA24u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4190u : 0x42F0u) << 16)); // 120 -> 18
 @replace ADV:0x7baaac
-    un5WideHit(511, 0x207BAAACu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4220u : 0x4310u) << 16)); // 144 -> 40
+    un5WideHit(517, 0x207BAAACu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4220u : 0x4310u) << 16)); // 144 -> 40
 @replace ADV:0x7ce668
-    un5WideHit(512, 0x207CE668u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(518, 0x207CE668u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7ce6bc
-    un5WideHit(513, 0x207CE6BCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(519, 0x207CE6BCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7ce77c
-    un5WideHit(514, 0x207CE77Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(520, 0x207CE77Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7ce7d0
-    un5WideHit(515, 0x207CE7D0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(521, 0x207CE7D0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7ce890
-    un5WideHit(516, 0x207CE890u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(522, 0x207CE890u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7ce8e4
-    un5WideHit(517, 0x207CE8E4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(523, 0x207CE8E4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7ce930
-    un5WideHit(518, 0x207CE930u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC200u : 0x4200u) << 16)); // 32 -> -32
+    un5WideHit(524, 0x207CE930u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC200u : 0x4200u) << 16)); // 32 -> -32
 @replace ADV:0x7ce950
-    un5WideHit(519, 0x207CE950u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4420u : 0x43E0u) << 16)); // 448 -> 640
+    un5WideHit(525, 0x207CE950u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4420u : 0x43E0u) << 16)); // 448 -> 640
 @replace ADV:0x7cede0
-    un5WideHit(520, 0x207CEDE0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(526, 0x207CEDE0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7cee34
-    un5WideHit(521, 0x207CEE34u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(527, 0x207CEE34u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7ceef4
-    un5WideHit(522, 0x207CEEF4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(528, 0x207CEEF4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7cef48
-    un5WideHit(523, 0x207CEF48u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(529, 0x207CEF48u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7cf008
-    un5WideHit(524, 0x207CF008u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(530, 0x207CF008u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7cf05c
-    un5WideHit(525, 0x207CF05Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(531, 0x207CF05Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7cf0a8
-    un5WideHit(526, 0x207CF0A8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC1A0u : 0x4200u) << 16)); // 32 -> -20
+    un5WideHit(532, 0x207CF0A8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC1A0u : 0x4200u) << 16)); // 32 -> -20
 @replace ADV:0x7cf0c8
-    un5WideHit(527, 0x207CF0C8u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4410u : 0x43E0u) << 16)); // 448 -> 576
+    un5WideHit(533, 0x207CF0C8u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4410u : 0x43E0u) << 16)); // 448 -> 576
 @replace ADV:0x8129ec
-    un5WideHit(528, 0x208129ECu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2AAu : 0x42B4u) << 16)); // 90 -> -85
+    un5WideHit(534, 0x208129ECu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2AAu : 0x42B4u) << 16)); // 90 -> -85
 @replace ADV:0x812a50
-    un5WideHit(529, 0x20812A50u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xBE00u : 0x42B4u) << 16)); // 90 -> -0.125
+    un5WideHit(535, 0x20812A50u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xBE00u : 0x42B4u) << 16)); // 90 -> -0.125
 @replace ADV:0x812a84
-    un5WideHit(530, 0x20812A84u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2A0u : 0x4100u) << 16)); // 8 -> -80
+    un5WideHit(536, 0x20812A84u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2A0u : 0x4100u) << 16)); // 8 -> -80
 @replace ADV:0x8130fc
-    un5WideHit(531, 0x208130FCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F0u) << 16)); // 480 -> 576
+    un5WideHit(537, 0x208130FCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F0u) << 16)); // 480 -> 576
 # (fora: 0x6dc28c 0x6ee140 0x709430 0x709644 0x709988 0x709a54 0x717b70 0x7184b8 0x718d2c 0x719474 0x71a43c 0x71b0b4 0x71bddc 0x71d3ac 0x71eb8c 0x7286f4 0x73dbc4 0x73e890 0x73f820 0x742fb8 0x7439fc 0x744c28 0x745570 0x746370 0x75ec08 0x76d334 0x76d3c0 0x76d484 0x76dddc 0x78d080 0x797eac 0x798764 0x798d7c 0x79951c 0x799dcc 0x79a5bc 0x79ad94 0x7c9038)
 # ADV 0x7b9af0: x = -100 + f24 (lui/ori 0.01 -> -100); o mod devolve f1 = 0.01 antes da soma do y (j 0x949ac0).
 @replace ADV:0x7b9bac
-    un5WideHit(532, 0x207B9BACu); SET_GPR_U64(ctx, 2, GPR_U64(ctx, 2) | (un5WideOn() ? 0x0u : 0xD70Au));
+    un5WideHit(538, 0x207B9BACu); SET_GPR_U64(ctx, 2, GPR_U64(ctx, 2) | (un5WideOn() ? 0x0u : 0xD70Au));
 @before ADV:0x7b9bc0
-    un5WideHit(533, 0x207B9BC0u); if (un5WideOn()) { uint32_t bits = 0x3C23D70Au; std::memcpy(&ctx->f[1], &bits, sizeof(bits)); }
+    un5WideHit(539, 0x207B9BC0u); if (un5WideOn()) { uint32_t bits = 0x3C23D70Au; std::memcpy(&ctx->f[1], &bits, sizeof(bits)); }
 # ADV 0x7b9d20: x = -80 (lui acima); o y continua 20 (j 0x949aa0).
 @replace ADV:0x7b9e18
-    un5WideHit(534, 0x207B9E18u); if (un5WideOn()) SET_GPR_S32(ctx, 2, (int32_t)0x41A00000u); WRITE32(ADD32(GPR_U32(ctx, 17), 0x54), GPR_U32(ctx, 2));
+    un5WideHit(540, 0x207B9E18u); if (un5WideOn()) SET_GPR_S32(ctx, 2, (int32_t)0x41A00000u); WRITE32(ADD32(GPR_U32(ctx, 17), 0x54), GPR_U32(ctx, 2));
 # ADV 0x7ba270: f1 = 0 -> -100 (j 0x949af0).
 @replace ADV:0x7ba344
-    un5WideHit(535, 0x207BA344u); ctx->f[1] = un5WideOn() ? -100.0f : 0.0f;
+    un5WideHit(541, 0x207BA344u); ctx->f[1] = un5WideOn() ? -100.0f : 0.0f;
 # ADV 0x721770: x inteiro + 0x110 -> + 0x90.
 @replace ADV:0x721a7c
-    un5WideHit(536, 0x20721A7Cu); SET_GPR_S32(ctx, 2, (int32_t)(GPR_U32(ctx, 2) + (un5WideOn() ? 0x90u : 0x110u)));
+    un5WideHit(542, 0x20721A7Cu); SET_GPR_S32(ctx, 2, (int32_t)(GPR_U32(ctx, 2) + (un5WideOn() ? 0x90u : 0x110u)));
 # ADV 0x80b8c0: o valor gravado em 0x50(sp) vira 1.3359 (0x3fab0000) com o widescreen.
 @replace ADV:0x80b90c
-    un5WideHit(537, 0x2080B90Cu); { uint32_t bits; std::memcpy(&bits, &ctx->f[0], sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 29), 0x50), un5WideOn() ? 0x3FAB0000u : bits); }
+    un5WideHit(543, 0x2080B90Cu); { uint32_t bits; std::memcpy(&bits, &ctx->f[0], sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 29), 0x50), un5WideOn() ? 0x3FAB0000u : bits); }
 # ADV 0x817bc0: cantos da cortina, como o ELF 0x37acf0 (o mod troca a ordem dos dois cantos aqui; mantida a original).
 @after ADV:0x817c34
-    un5WideHit(538, 0x20817C34u); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
+    un5WideHit(544, 0x20817C34u); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
 @after ADV:0x817c6c
-    un5WideHit(539, 0x20817C6Cu); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
+    un5WideHit(545, 0x20817C6Cu); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
 # ADV: dados trocados na tabela do overlay, lidos por lwc1.
 @after ADV:0x75a1c8
-    un5WideHit(540, 0x2075A1C8u); if (un5WideOn()) ctx->f[1] = -62.0f; // 0x855a60: 25 -> -62
+    un5WideHit(546, 0x2075A1C8u); if (un5WideOn()) ctx->f[1] = -62.0f; // 0x855a60: 25 -> -62
 @after ADV:0x812df4
-    un5WideHit(541, 0x20812DF4u); if (un5WideOn()) ctx->f[3] = -128.0f; // 0x862310: 0 -> -128
+    un5WideHit(547, 0x20812DF4u); if (un5WideOn()) ctx->f[3] = -128.0f; // 0x862310: 0 -> -128
 @after ADV:0x812e24
-    un5WideHit(542, 0x20812E24u); if (un5WideOn()) ctx->f[3] = 2048.0f; // 0x862320: 512 -> 2048
+    un5WideHit(548, 0x20812E24u); if (un5WideOn()) ctx->f[3] = 2048.0f; // 0x862320: 512 -> 2048
 @after ADV:0x812e54
-    un5WideHit(543, 0x20812E54u); if (un5WideOn()) ctx->f[3] = -128.0f; // 0x862330: 0 -> -128
+    un5WideHit(549, 0x20812E54u); if (un5WideOn()) ctx->f[3] = -128.0f; // 0x862330: 0 -> -128
 @after ADV:0x812e5c
-    un5WideHit(544, 0x20812E5Cu); if (un5WideOn()) ctx->f[2] = 304.5f; // 0x862334: 305 -> 304.5
+    un5WideHit(550, 0x20812E5Cu); if (un5WideOn()) ctx->f[2] = 304.5f; // 0x862334: 305 -> 304.5
 @after ADV:0x812e84
-    un5WideHit(545, 0x20812E84u); if (un5WideOn()) ctx->f[3] = 2048.0f; // 0x862340: 512 -> 2048
+    un5WideHit(551, 0x20812E84u); if (un5WideOn()) ctx->f[3] = 2048.0f; // 0x862340: 512 -> 2048
 # ADV: faixas das janelas (largura 512 -> 2048 nos lui acima); x = g_un5AdvBandX (o f28 do mod).
 @replace ADV:0x721660
-    un5WideHit(546, 0x20721660u); { float x = un5WideOn() ? (ctx->f[21] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x9499b0
+    un5WideHit(552, 0x20721660u); { float x = un5WideOn() ? (ctx->f[21] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x9499b0
 @replace ADV:0x759f58
-    un5WideHit(547, 0x20759F58u); { float x = un5WideOn() ? (ctx->f[1] - 160.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 21), 0x50), bits); } // j 0x949910
+    un5WideHit(553, 0x20759F58u); { float x = un5WideOn() ? (ctx->f[1] - 160.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 21), 0x50), bits); } // j 0x949910
 @replace ADV:0x75a8a4
-    un5WideHit(548, 0x2075A8A4u); { float x = un5WideOn() ? (ctx->f[20] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x949a10
+    un5WideHit(554, 0x2075A8A4u); { float x = un5WideOn() ? (ctx->f[20] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x949a10
 @replace ADV:0x75b948
-    un5WideHit(549, 0x2075B948u); { float x = un5WideOn() ? (ctx->f[20] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x9499e0
+    un5WideHit(555, 0x2075B948u); { float x = un5WideOn() ? (ctx->f[20] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x9499e0
 @replace ADV:0x7b5fc8
-    un5WideHit(550, 0x207B5FC8u); { float x = un5WideOn() ? (ctx->f[20] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x949a40
+    un5WideHit(556, 0x207B5FC8u); { float x = un5WideOn() ? (ctx->f[20] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x949a40
 @before ADV:0x7ce598
-    un5WideHit(551, 0x207CE598u); g_un5AdvBandX = -2048.0f; // j 0x949a70: f28 = -2048
+    un5WideHit(557, 0x207CE598u); g_un5AdvBandX = -2048.0f; // j 0x949a70: f28 = -2048
 @replace ADV:0x7216c0
-    un5WideHit(552, 0x207216C0u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(558, 0x207216C0u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x721714
-    un5WideHit(553, 0x20721714u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(559, 0x20721714u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x75a00c
-    un5WideHit(554, 0x2075A00Cu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 21), 0x50), bits); }
+    un5WideHit(560, 0x2075A00Cu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 21), 0x50), bits); }
 @replace ADV:0x75a910
-    un5WideHit(555, 0x2075A910u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(561, 0x2075A910u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x75a970
-    un5WideHit(556, 0x2075A970u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(562, 0x2075A970u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x75af48
-    un5WideHit(557, 0x2075AF48u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(563, 0x2075AF48u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x75afb4
-    un5WideHit(558, 0x2075AFB4u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(564, 0x2075AFB4u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x75b014
-    un5WideHit(559, 0x2075B014u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(565, 0x2075B014u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x75b9b4
-    un5WideHit(560, 0x2075B9B4u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(566, 0x2075B9B4u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x75ba14
-    un5WideHit(561, 0x2075BA14u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(567, 0x2075BA14u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x7b6034
-    un5WideHit(562, 0x207B6034u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(568, 0x207B6034u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x7b6094
-    un5WideHit(563, 0x207B6094u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(569, 0x207B6094u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x7ce640
-    un5WideHit(564, 0x207CE640u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(570, 0x207CE640u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7ce694
-    un5WideHit(565, 0x207CE694u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(571, 0x207CE694u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7ce754
-    un5WideHit(566, 0x207CE754u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(572, 0x207CE754u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7ce7a8
-    un5WideHit(567, 0x207CE7A8u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(573, 0x207CE7A8u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7ce868
-    un5WideHit(568, 0x207CE868u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(574, 0x207CE868u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7ce8bc
-    un5WideHit(569, 0x207CE8BCu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(575, 0x207CE8BCu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7cedb8
-    un5WideHit(570, 0x207CEDB8u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(576, 0x207CEDB8u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7cee0c
-    un5WideHit(571, 0x207CEE0Cu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(577, 0x207CEE0Cu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7ceecc
-    un5WideHit(572, 0x207CEECCu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(578, 0x207CEECCu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7cef20
-    un5WideHit(573, 0x207CEF20u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(579, 0x207CEF20u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7cefe0
-    un5WideHit(574, 0x207CEFE0u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(580, 0x207CEFE0u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7cf034
-    un5WideHit(575, 0x207CF034u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(581, 0x207CF034u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7b61e0
-    un5WideHit(576, 0x207B61E0u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949950: -2048
+    un5WideHit(582, 0x207B61E0u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949950: -2048
 @replace ADV:0x7b62a0
-    un5WideHit(577, 0x207B62A0u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949960: -2048
+    un5WideHit(583, 0x207B62A0u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949960: -2048
 @replace ADV:0x7b62f4
-    un5WideHit(578, 0x207B62F4u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949970: -2048
+    un5WideHit(584, 0x207B62F4u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949970: -2048
 @replace ADV:0x7b63b4
-    un5WideHit(579, 0x207B63B4u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949980: -2048
+    un5WideHit(585, 0x207B63B4u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949980: -2048
 @replace ADV:0x7b6408
-    un5WideHit(580, 0x207B6408u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949990: -2048
+    un5WideHit(586, 0x207B6408u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949990: -2048
 # ==== /WIDESCREEN ====
