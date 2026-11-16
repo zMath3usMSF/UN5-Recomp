@@ -2003,10 +2003,38 @@ namespace
             }
             s_wideApplied = wideNow;
         }
-        if (g_un5ScreenObj)
+        // O setter roda para toda tela criada por 0x10e670 (menus, cenas, efeitos, cameras), entao o objeto guardado
+        // pode ser liberado e a memoria reaproveitada: gravar 0.75 ali todo quadro corrompia o heap ate o jogo crashar
+        // (JALR para 0 em 0x3589dc com a0 = 0x3f400000). So grava enquanto +0x274 for 0.75/1.0 e +0x278 (escala Y,
+        // nunca mexida aqui) for a mesma de quando o objeto apareceu; senao esquece o objeto.
         {
-            const float scaleX = g_ps2Widescreen.load(std::memory_order_relaxed) ? 0.75f : 1.0f;
-            std::memcpy(rdram + ((g_un5ScreenObj + 0x274u) & PS2_RAM_MASK), &scaleX, sizeof(scaleX));
+            static uint32_t s_obj = 0u;
+            static float s_scaleY = 0.0f;
+            if (g_un5ScreenObj != s_obj)
+            {
+                s_obj = g_un5ScreenObj;
+                if (s_obj)
+                    std::memcpy(&s_scaleY, rdram + ((s_obj + 0x278u) & PS2_RAM_MASK), sizeof(s_scaleY));
+            }
+            if (s_obj)
+            {
+                uint8_t *p = rdram + ((s_obj + 0x274u) & PS2_RAM_MASK);
+                float curX, curY;
+                std::memcpy(&curX, p, sizeof(curX));
+                std::memcpy(&curY, p + 4, sizeof(curY));
+                if ((curX == 0.75f || curX == 1.0f) && curY == s_scaleY)
+                {
+                    const float scaleX = g_ps2Widescreen.load(std::memory_order_relaxed) ? 0.75f : 1.0f;
+                    std::memcpy(p, &scaleX, sizeof(scaleX));
+                }
+                else
+                {
+                    std::fprintf(stderr, "[UN5 wide] objeto de tela 0x%x liberado (+0x274=%08x +0x278=%08x), parando de gravar a escala\n",
+                                 s_obj, *reinterpret_cast<const uint32_t *>(p), *reinterpret_cast<const uint32_t *>(p + 4));
+                    g_un5ScreenObj = 0u;
+                    s_obj = 0u;
+                }
+            }
         }
         busyMs += std::chrono::duration<double, std::milli>(clock::now() - t0).count();
         if (++count % 60u == 0u && logs < 2000u)
