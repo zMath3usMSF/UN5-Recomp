@@ -293,6 +293,19 @@ def build(g, linker):
         g.text("# %s: %d pontos" % (ov, len(sites)))
         for a in sites:
             g.emit("replace", ov, a, "ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];")
+    g.text("# Os mesmos mov.s depois de blocos em funcoes que o mod substituiu por C (seletor de mapa do BTL 0x72a1xx..0x72a6xx):",
+           "# no recomp roda a funcao original, entao o y tambem precisa ser 0.")
+    for ov in ("ELF", "BTL", "ADV"):
+        for x in sorted(blocks[ov]):
+            for k in range(3, 40):
+                b = x + 4 * k
+                w = g.o[ov].w(b)
+                if w == MOVS_F13_F12:
+                    if (ov, b, "replace") not in g.used:
+                        g.emit("replace", ov, b, "ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];")
+                    break
+                if w >> 26 == 3 or (w >> 26 == 0 and (w & 0x3F) in (8, 9)) or writes_f12(w):
+                    break
 
     # --- fades que o mod nao corrigiu: todo bloco de tela cheia cuja proxima chamada e uma funcao de fade
     g.text("", "# Fades que o mod nao corrigiu (ADV e ETC): mesmo bloco, seguido de chamada a uma funcao de fade",

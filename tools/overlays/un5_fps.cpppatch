@@ -1324,470 +1324,480 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
     un5WideHit(369, 0x2080D8DCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @replace ADV:0x80da10
     un5WideHit(370, 0x2080DA10u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+# Os mesmos mov.s depois de blocos em funcoes que o mod substituiu por C (seletor de mapa do BTL 0x72a1xx..0x72a6xx):
+# no recomp roda a funcao original, entao o y tambem precisa ser 0.
+@replace BTL:0x72a1c0
+    un5WideHit(371, 0x1072A1C0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+@replace BTL:0x72a3f0
+    un5WideHit(372, 0x1072A3F0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+@replace BTL:0x72a444
+    un5WideHit(373, 0x1072A444u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+@replace BTL:0x72a678
+    un5WideHit(374, 0x1072A678u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 
 # Fades que o mod nao corrigiu (ADV e ETC): mesmo bloco, seguido de chamada a uma funcao de fade
 # (0x184e60/0x184d20/0x184dc0/0x314620/0x35f410); os blocos que vao para 0x10e670 sao viewports e ficam.
 # ELF: 0 fades
 # BTL: 0 fades
 @after ADV:0x6c9f58
-    un5WideHit(371, 0x206C9F58u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(375, 0x206C9F58u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6c9f78
-    un5WideHit(372, 0x206C9F78u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(376, 0x206C9F78u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6ca00c
-    un5WideHit(373, 0x206CA00Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(377, 0x206CA00Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6ca02c
-    un5WideHit(374, 0x206CA02Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(378, 0x206CA02Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6ca0b4
-    un5WideHit(375, 0x206CA0B4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(379, 0x206CA0B4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6ca0d4
-    un5WideHit(376, 0x206CA0D4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(380, 0x206CA0D4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6ca61c
-    un5WideHit(377, 0x206CA61Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(381, 0x206CA61Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6ca63c
-    un5WideHit(378, 0x206CA63Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(382, 0x206CA63Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6ca85c
-    un5WideHit(379, 0x206CA85Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(383, 0x206CA85Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6ca87c
-    un5WideHit(380, 0x206CA87Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(384, 0x206CA87Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6ca994
-    un5WideHit(381, 0x206CA994u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(385, 0x206CA994u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6ca9b4
-    un5WideHit(382, 0x206CA9B4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(386, 0x206CA9B4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6caa08
-    un5WideHit(383, 0x206CAA08u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(387, 0x206CAA08u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6caa28
-    un5WideHit(384, 0x206CAA28u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(388, 0x206CAA28u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6cabfc
-    un5WideHit(385, 0x206CABFCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(389, 0x206CABFCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6cac1c
-    un5WideHit(386, 0x206CAC1Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(390, 0x206CAC1Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6caeac
-    un5WideHit(387, 0x206CAEACu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(391, 0x206CAEACu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6caecc
-    un5WideHit(388, 0x206CAECCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(392, 0x206CAECCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6cd520
-    un5WideHit(389, 0x206CD520u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(393, 0x206CD520u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6cd53c
-    un5WideHit(390, 0x206CD53Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(394, 0x206CD53Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x6cd87c
-    un5WideHit(391, 0x206CD87Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(395, 0x206CD87Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x6cd898
-    un5WideHit(392, 0x206CD898u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(396, 0x206CD898u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x81af70
-    un5WideHit(393, 0x2081AF70u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(397, 0x2081AF70u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x81af8c
-    un5WideHit(394, 0x2081AF8Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(398, 0x2081AF8Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x81afac
-    un5WideHit(395, 0x2081AFACu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(399, 0x2081AFACu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x81afcc
-    un5WideHit(396, 0x2081AFCCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(400, 0x2081AFCCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x81b044
-    un5WideHit(397, 0x2081B044u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(401, 0x2081B044u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x81b060
-    un5WideHit(398, 0x2081B060u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(402, 0x2081B060u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x81b21c
-    un5WideHit(399, 0x2081B21Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(403, 0x2081B21Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x81b238
-    un5WideHit(400, 0x2081B238u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(404, 0x2081B238u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x81b2ec
-    un5WideHit(401, 0x2081B2ECu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(405, 0x2081B2ECu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x81b308
-    un5WideHit(402, 0x2081B308u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(406, 0x2081B308u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x81b92c
-    un5WideHit(403, 0x2081B92Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(407, 0x2081B92Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x81b94c
-    un5WideHit(404, 0x2081B94Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(408, 0x2081B94Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ADV:0x81b9a0
-    un5WideHit(405, 0x2081B9A0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(409, 0x2081B9A0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ADV:0x81b9bc
-    un5WideHit(406, 0x2081B9BCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(410, 0x2081B9BCu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 # ADV: 18 fades
 @after ETC:0x6d3af8
-    un5WideHit(407, 0x306D3AF8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(411, 0x306D3AF8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6d3b18
-    un5WideHit(408, 0x306D3B18u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(412, 0x306D3B18u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6d74d4
-    un5WideHit(409, 0x306D74D4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(413, 0x306D74D4u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6d74f4
-    un5WideHit(410, 0x306D74F4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(414, 0x306D74F4u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6d78a0
-    un5WideHit(411, 0x306D78A0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(415, 0x306D78A0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6d78c0
-    un5WideHit(412, 0x306D78C0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(416, 0x306D78C0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6da80c
-    un5WideHit(413, 0x306DA80Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(417, 0x306DA80Cu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6da82c
-    un5WideHit(414, 0x306DA82Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(418, 0x306DA82Cu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6db6cc
-    un5WideHit(415, 0x306DB6CCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(419, 0x306DB6CCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6db6ec
-    un5WideHit(416, 0x306DB6ECu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(420, 0x306DB6ECu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6db9c8
-    un5WideHit(417, 0x306DB9C8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(421, 0x306DB9C8u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6db9e8
-    un5WideHit(418, 0x306DB9E8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(422, 0x306DB9E8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6e67cc
-    un5WideHit(419, 0x306E67CCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(423, 0x306E67CCu); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6e67ec
-    un5WideHit(420, 0x306E67ECu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(424, 0x306E67ECu); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6e6a10
-    un5WideHit(421, 0x306E6A10u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(425, 0x306E6A10u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6e6a30
-    un5WideHit(422, 0x306E6A30u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(426, 0x306E6A30u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6e6a90
-    un5WideHit(423, 0x306E6A90u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(427, 0x306E6A90u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6e6ab0
-    un5WideHit(424, 0x306E6AB0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(428, 0x306E6AB0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6e82d0
-    un5WideHit(425, 0x306E82D0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(429, 0x306E82D0u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6e82f0
-    un5WideHit(426, 0x306E82F0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(430, 0x306E82F0u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6ebb54
-    un5WideHit(427, 0x306EBB54u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(431, 0x306EBB54u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6ebb74
-    un5WideHit(428, 0x306EBB74u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(432, 0x306EBB74u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 @after ETC:0x6ec698
-    un5WideHit(429, 0x306EC698u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
+    un5WideHit(433, 0x306EC698u); if (un5WideOn()) { ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; }
 @replace ETC:0x6ec6b8
-    un5WideHit(430, 0x306EC6B8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
+    un5WideHit(434, 0x306EC6B8u); ctx->f[13] = un5WideOn() ? 0.0f : ctx->f[12];
 # ETC: 12 fades
 # Fades de tela cheia com o x vindo de antes (largura 512 no f14): troca no mov.s f13,f12 antes da chamada.
 @replace ADV:0x772c08
-    un5WideHit(431, 0x20772C08u); if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f) { ctx->f[13] = 0.0f; ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; } else ctx->f[13] = ctx->f[12];
+    un5WideHit(435, 0x20772C08u); if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f) { ctx->f[13] = 0.0f; ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; } else ctx->f[13] = ctx->f[12];
 @replace ADV:0x78f078
-    un5WideHit(432, 0x2078F078u); if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f) { ctx->f[13] = 0.0f; ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; } else ctx->f[13] = ctx->f[12];
+    un5WideHit(436, 0x2078F078u); if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f) { ctx->f[13] = 0.0f; ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; } else ctx->f[13] = ctx->f[12];
 @replace ETC:0x6d41bc
-    un5WideHit(433, 0x306D41BCu); if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f) { ctx->f[13] = 0.0f; ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; } else ctx->f[13] = ctx->f[12];
+    un5WideHit(437, 0x306D41BCu); if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f) { ctx->f[13] = 0.0f; ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; } else ctx->f[13] = ctx->f[12];
 
 # ELF 0x37acf0: cantos da cortina (x < 512 -> x - 128, senao x + 768; codigo antigo 0x93bcd0/0x93bd30).
 @after 0x37ad64
-    un5WideHit(434, 0x37AD64u); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
+    un5WideHit(438, 0x37AD64u); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
 @after 0x37ad9c
-    un5WideHit(435, 0x37AD9Cu); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
+    un5WideHit(439, 0x37AD9Cu); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
 # ELF 0x3cf3f0: retangulo escuro de tela cheia (x 0 -> -256, largura 512 -> 1024).
 @replace 0x3cf41c
-    un5WideHit(436, 0x3CF41Cu); SET_GPR_S32(ctx, 4, un5WideOn() ? -256 : 0);
+    un5WideHit(440, 0x3CF41Cu); SET_GPR_S32(ctx, 4, un5WideOn() ? -256 : 0);
 @replace 0x3cf424
-    un5WideHit(437, 0x3CF424u); SET_GPR_S32(ctx, 6, un5WideOn() ? 0x400 : 0x200);
+    un5WideHit(441, 0x3CF424u); SET_GPR_S32(ctx, 6, un5WideOn() ? 0x400 : 0x200);
 @replace 0x3cf5a4
-    un5WideHit(438, 0x3CF5A4u); SET_GPR_S32(ctx, 4, un5WideOn() ? -256 : 0);
+    un5WideHit(442, 0x3CF5A4u); SET_GPR_S32(ctx, 4, un5WideOn() ? -256 : 0);
 @replace 0x3cf5ac
-    un5WideHit(439, 0x3CF5ACu); SET_GPR_S32(ctx, 6, un5WideOn() ? 0x400 : 0x200);
+    un5WideHit(443, 0x3CF5ACu); SET_GPR_S32(ctx, 6, un5WideOn() ? 0x400 : 0x200);
 
 # BTL: posicoes X da HUD de luta (lui de float).
 @replace BTL:0x73e458
-    un5WideHit(440, 0x1073E458u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43ABu : 0x4396u) << 16)); // nome do golpe
+    un5WideHit(444, 0x1073E458u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43ABu : 0x4396u) << 16)); // nome do golpe
 @replace BTL:0x73e9e0
-    un5WideHit(441, 0x1073E9E0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43ABu : 0x4396u) << 16)); // nome do golpe
+    un5WideHit(445, 0x1073E9E0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43ABu : 0x4396u) << 16)); // nome do golpe
 @replace BTL:0x73e8b8
-    un5WideHit(442, 0x1073E8B8u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x43ACu : 0x4397u) << 16)); // nome do golpe
+    un5WideHit(446, 0x1073E8B8u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x43ACu : 0x4397u) << 16)); // nome do golpe
 @replace BTL:0x73e944
-    un5WideHit(443, 0x1073E944u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x43A7u : 0x4393u) << 16)); // nome do golpe
+    un5WideHit(447, 0x1073E944u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x43A7u : 0x4393u) << 16)); // nome do golpe
 @replace BTL:0x6ca244
-    un5WideHit(444, 0x106CA244u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x40C0u : 0x42C0u) << 16)); // contador de hits P1
+    un5WideHit(448, 0x106CA244u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x40C0u : 0x42C0u) << 16)); // contador de hits P1
 @replace BTL:0x6ca26c
-    un5WideHit(445, 0x106CA26Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43E8u : 0x43D0u) << 16)); // contador de hits P2
+    un5WideHit(449, 0x106CA26Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43E8u : 0x43D0u) << 16)); // contador de hits P2
 @replace BTL:0x724f90
-    un5WideHit(446, 0x10724F90u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC184u : 0x4284u) << 16)); // 66 -> -16.5
+    un5WideHit(450, 0x10724F90u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC184u : 0x4284u) << 16)); // 66 -> -16.5
 @replace BTL:0x724fa0
-    un5WideHit(447, 0x10724FA0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4404u : 0x43DFu) << 16)); // 446 -> 528
+    un5WideHit(451, 0x10724FA0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4404u : 0x43DFu) << 16)); // 446 -> 528
 @replace BTL:0x72cb88
-    un5WideHit(448, 0x1072CB88u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4400u : 0x43BBu) << 16)); // 374 -> 512
+    un5WideHit(452, 0x1072CB88u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4400u : 0x43BBu) << 16)); // 374 -> 512
 @replace BTL:0x72cbd4
-    un5WideHit(449, 0x1072CBD4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4400u : 0x43BBu) << 16)); // 374 -> 512
+    un5WideHit(453, 0x1072CBD4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4400u : 0x43BBu) << 16)); // 374 -> 512
 @replace BTL:0x72cc94
-    un5WideHit(450, 0x1072CC94u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4304u : 0x4020u) << 16)); // 2.5 -> 132
+    un5WideHit(454, 0x1072CC94u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4304u : 0x4020u) << 16)); // 2.5 -> 132
 @replace BTL:0x72cd98
-    un5WideHit(451, 0x1072CD98u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4220u : 0x4320u) << 16)); // 160 -> 40
+    un5WideHit(455, 0x1072CD98u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4220u : 0x4320u) << 16)); // 160 -> 40
 @replace BTL:0x72cfec
-    un5WideHit(452, 0x1072CFECu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2D0u : 0x4120u) << 16)); // 10 -> -104
+    un5WideHit(456, 0x1072CFECu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2D0u : 0x4120u) << 16)); // 10 -> -104
 @replace BTL:0x72d07c
-    un5WideHit(453, 0x1072D07Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4328u : 0x4248u) << 16)); // 50 -> 168
+    un5WideHit(457, 0x1072D07Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4328u : 0x4248u) << 16)); // 50 -> 168
 @replace BTL:0x730858
-    un5WideHit(454, 0x10730858u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC1F8u : 0x40C0u) << 16)); // 6 -> -31
+    un5WideHit(458, 0x10730858u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC1F8u : 0x40C0u) << 16)); // 6 -> -31
 @replace BTL:0x730868
-    un5WideHit(455, 0x10730868u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4406u : 0x43FDu) << 16)); // 506 -> 536
+    un5WideHit(459, 0x10730868u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4406u : 0x43FDu) << 16)); // 506 -> 536
 @replace BTL:0x732bd0
-    un5WideHit(456, 0x10732BD0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41F0u : 0x42F0u) << 16)); // 120 -> 30
+    un5WideHit(460, 0x10732BD0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41F0u : 0x42F0u) << 16)); // 120 -> 30
 @replace BTL:0x732c28
-    un5WideHit(457, 0x10732C28u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43F0u : 0x43C4u) << 16)); // 392 -> 480
+    un5WideHit(461, 0x10732C28u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43F0u : 0x43C4u) << 16)); // 392 -> 480
 @replace BTL:0x834494
-    un5WideHit(458, 0x10834494u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x43B0u : 0x4270u) << 16)); // 60 -> 352
+    un5WideHit(462, 0x10834494u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x43B0u : 0x4270u) << 16)); // 60 -> 352
 @replace BTL:0x8344d4
-    un5WideHit(459, 0x108344D4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43B0u : 0x4270u) << 16)); // 60 -> 352
+    un5WideHit(463, 0x108344D4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43B0u : 0x4270u) << 16)); // 60 -> 352
 @replace BTL:0x834584
-    un5WideHit(460, 0x10834584u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4396u : 0x4316u) << 16)); // 150 -> 300
+    un5WideHit(464, 0x10834584u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4396u : 0x4316u) << 16)); // 150 -> 300
 @replace BTL:0x847b98
-    un5WideHit(461, 0x10847B98u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4084u : 0x4079u) << 16)); // 3.89062 -> 4.125
+    un5WideHit(465, 0x10847B98u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4084u : 0x4079u) << 16)); // 3.89062 -> 4.125
 @replace BTL:0x89ebbc
-    un5WideHit(462, 0x1089EBBCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4248u : 0x42B8u) << 16)); // 92 -> 50
+    un5WideHit(466, 0x1089EBBCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4248u : 0x42B8u) << 16)); // 92 -> 50
 @replace BTL:0x89ec70
-    un5WideHit(463, 0x1089EC70u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43A8u : 0x4398u) << 16)); // 304 -> 336
+    un5WideHit(467, 0x1089EC70u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43A8u : 0x4398u) << 16)); // 304 -> 336
 @replace BTL:0x89ee64
-    un5WideHit(464, 0x1089EE64u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43D2u : 0x43B2u) << 16)); // 356 -> 420
+    un5WideHit(468, 0x1089EE64u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43D2u : 0x43B2u) << 16)); // 356 -> 420
 # BTL 0x6ca7f0: x inteiro do contador de hits (lado 0: float de 0x8d8920 -1 -> -96; lado 1: 0x201 -> 0x266).
 @after BTL:0x6ca808
-    un5WideHit(465, 0x106CA808u); if (un5WideOn()) ctx->f[0] = -96.0f;
+    un5WideHit(469, 0x106CA808u); if (un5WideOn()) ctx->f[0] = -96.0f;
 @replace BTL:0x6ca824
-    un5WideHit(466, 0x106CA824u); SET_GPR_S32(ctx, 3, un5WideOn() ? 0x266 : 0x201);
+    un5WideHit(470, 0x106CA824u); SET_GPR_S32(ctx, 3, un5WideOn() ? 0x266 : 0x201);
 # BTL 0x899d24: lq do retangulo de 0x8d7c80 (cor, x, y, largura) para a pilha; o mod troca x 0 -> -128 e largura 512 -> 768.
 @after BTL:0x899d30
-    un5WideHit(467, 0x10899D30u); if (un5WideOn()) { WRITE32(ADD32(GPR_U32(ctx, 29), 0x64), 0xC3000000u); WRITE32(ADD32(GPR_U32(ctx, 29), 0x6C), 0x44400000u); }
+    un5WideHit(471, 0x10899D30u); if (un5WideOn()) { WRITE32(ADD32(GPR_U32(ctx, 29), 0x64), 0xC3000000u); WRITE32(ADD32(GPR_U32(ctx, 29), 0x6C), 0x44400000u); }
 
 # ADV: constantes (lui de float) do mod; fora as de velocidade PAL e de distancia de desenho.
 @replace ADV:0x72164c
-    un5WideHit(468, 0x2072164Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(472, 0x2072164Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7216b4
-    un5WideHit(469, 0x207216B4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(473, 0x207216B4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x721704
-    un5WideHit(470, 0x20721704u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(474, 0x20721704u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7219c4
-    un5WideHit(471, 0x207219C4u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0xC1F0u : 0x42F0u) << 16)); // 120 -> -30
+    un5WideHit(475, 0x207219C4u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0xC1F0u : 0x42F0u) << 16)); // 120 -> -30
 @replace ADV:0x7219f4
-    un5WideHit(472, 0x207219F4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4300u : 0x4380u) << 16)); // 256 -> 128
+    un5WideHit(476, 0x207219F4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4300u : 0x4380u) << 16)); // 256 -> 128
 @replace ADV:0x721a30
-    un5WideHit(473, 0x20721A30u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0xC1F0u : 0x42F0u) << 16)); // 120 -> -30
+    un5WideHit(477, 0x20721A30u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0xC1F0u : 0x42F0u) << 16)); // 120 -> -30
 @replace ADV:0x721af0
-    un5WideHit(474, 0x20721AF0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F6u) << 16)); // 492 -> 576
+    un5WideHit(478, 0x20721AF0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F6u) << 16)); // 492 -> 576
 @replace ADV:0x755cc0
-    un5WideHit(475, 0x20755CC0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
+    un5WideHit(479, 0x20755CC0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
 @replace ADV:0x755de8
-    un5WideHit(476, 0x20755DE8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
+    un5WideHit(480, 0x20755DE8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
 @replace ADV:0x756038
-    un5WideHit(477, 0x20756038u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
+    un5WideHit(481, 0x20756038u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
 @replace ADV:0x756168
-    un5WideHit(478, 0x20756168u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
+    un5WideHit(482, 0x20756168u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
 @replace ADV:0x7562b0
-    un5WideHit(479, 0x207562B0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
+    un5WideHit(483, 0x207562B0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4402u : 0x43D7u) << 16)); // 430 -> 520
 @replace ADV:0x759e04
-    un5WideHit(480, 0x20759E04u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2AAu : 0x42B4u) << 16)); // 90 -> -85
+    un5WideHit(484, 0x20759E04u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2AAu : 0x42B4u) << 16)); // 90 -> -85
 @replace ADV:0x759e64
-    un5WideHit(481, 0x20759E64u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3D00u : 0x42B4u) << 16)); // 90 -> 0.03125
+    un5WideHit(485, 0x20759E64u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3D00u : 0x42B4u) << 16)); // 90 -> 0.03125
 @replace ADV:0x759eb0
-    un5WideHit(482, 0x20759EB0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x44D3u : 0x43D3u) << 16)); // 422 -> 1688
+    un5WideHit(486, 0x20759EB0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x44D3u : 0x43D3u) << 16)); // 422 -> 1688
 @replace ADV:0x759edc
-    un5WideHit(483, 0x20759EDCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3D00u : 0x42B4u) << 16)); // 90 -> 0.03125
+    un5WideHit(487, 0x20759EDCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3D00u : 0x42B4u) << 16)); // 90 -> 0.03125
 @replace ADV:0x759f34
-    un5WideHit(484, 0x20759F34u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(488, 0x20759F34u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x759ff4
-    un5WideHit(485, 0x20759FF4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(489, 0x20759FF4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75a190
-    un5WideHit(486, 0x2075A190u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2A0u : 0x4180u) << 16)); // 16 -> -80
+    un5WideHit(490, 0x2075A190u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2A0u : 0x4180u) << 16)); // 16 -> -80
 @replace ADV:0x75a2f8
-    un5WideHit(487, 0x2075A2F8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4420u : 0x43DCu) << 16)); // 440 -> 640
+    un5WideHit(491, 0x2075A2F8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4420u : 0x43DCu) << 16)); // 440 -> 640
 @replace ADV:0x75a4a8
-    un5WideHit(488, 0x2075A4A8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F1u) << 16)); // 482 -> 576
+    un5WideHit(492, 0x2075A4A8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F1u) << 16)); // 482 -> 576
 @replace ADV:0x75a890
-    un5WideHit(489, 0x2075A890u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(493, 0x2075A890u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75a904
-    un5WideHit(490, 0x2075A904u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(494, 0x2075A904u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75a960
-    un5WideHit(491, 0x2075A960u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(495, 0x2075A960u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75af34
-    un5WideHit(492, 0x2075AF34u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(496, 0x2075AF34u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75afa8
-    un5WideHit(493, 0x2075AFA8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(497, 0x2075AFA8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75b004
-    un5WideHit(494, 0x2075B004u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(498, 0x2075B004u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75b410
-    un5WideHit(495, 0x2075B410u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4411u : 0x43F1u) << 16)); // 482 -> 580
+    un5WideHit(499, 0x2075B410u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4411u : 0x43F1u) << 16)); // 482 -> 580
 @replace ADV:0x75b934
-    un5WideHit(496, 0x2075B934u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(500, 0x2075B934u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75b9a8
-    un5WideHit(497, 0x2075B9A8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(501, 0x2075B9A8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75ba04
-    un5WideHit(498, 0x2075BA04u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(502, 0x2075BA04u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x75be48
-    un5WideHit(499, 0x2075BE48u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F1u) << 16)); // 482 -> 576
+    un5WideHit(503, 0x2075BE48u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F1u) << 16)); // 482 -> 576
 @replace ADV:0x7b5fb4
-    un5WideHit(500, 0x207B5FB4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(504, 0x207B5FB4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b6028
-    un5WideHit(501, 0x207B6028u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(505, 0x207B6028u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b6084
-    un5WideHit(502, 0x207B6084u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(506, 0x207B6084u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b6208
-    un5WideHit(503, 0x207B6208u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(507, 0x207B6208u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b62c8
-    un5WideHit(504, 0x207B62C8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(508, 0x207B62C8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b631c
-    un5WideHit(505, 0x207B631Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(509, 0x207B631Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b63dc
-    un5WideHit(506, 0x207B63DCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(510, 0x207B63DCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b6430
-    un5WideHit(507, 0x207B6430u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(511, 0x207B6430u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7b6480
-    un5WideHit(508, 0x207B6480u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC200u : 0x4200u) << 16)); // 32 -> -32
+    un5WideHit(512, 0x207B6480u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC200u : 0x4200u) << 16)); // 32 -> -32
 @replace ADV:0x7b64a0
-    un5WideHit(509, 0x207B64A0u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4420u : 0x43E0u) << 16)); // 448 -> 640
+    un5WideHit(513, 0x207B64A0u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4420u : 0x43E0u) << 16)); // 448 -> 640
 @replace ADV:0x7b64a8
-    un5WideHit(510, 0x207B64A8u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4280u : 0x4270u) << 16)); // 60 -> 64
+    un5WideHit(514, 0x207B64A8u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4280u : 0x4270u) << 16)); // 60 -> 64
 @replace ADV:0x7b9ba8
-    un5WideHit(511, 0x207B9BA8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2C8u : 0x3C23u) << 16)); // 0.00994873 -> -100
+    un5WideHit(515, 0x207B9BA8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2C8u : 0x3C23u) << 16)); // 0.00994873 -> -100
 @replace ADV:0x7b9e10
-    un5WideHit(512, 0x207B9E10u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2A0u : 0x41A0u) << 16)); // 20 -> -80
+    un5WideHit(516, 0x207B9E10u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2A0u : 0x41A0u) << 16)); // 20 -> -80
 @replace ADV:0x7b9eb8
-    un5WideHit(513, 0x207B9EB8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
+    un5WideHit(517, 0x207B9EB8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
 @replace ADV:0x7b9f08
-    un5WideHit(514, 0x207B9F08u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
+    un5WideHit(518, 0x207B9F08u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
 @replace ADV:0x7b9fdc
-    un5WideHit(515, 0x207B9FDCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CAu : 0x42FAu) << 16)); // 125 -> 25.25
+    un5WideHit(519, 0x207B9FDCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CAu : 0x42FAu) << 16)); // 125 -> 25.25
 @replace ADV:0x7ba0d0
-    un5WideHit(516, 0x207BA0D0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
+    un5WideHit(520, 0x207BA0D0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
 @replace ADV:0x7ba120
-    un5WideHit(517, 0x207BA120u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
+    un5WideHit(521, 0x207BA120u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41CCu : 0x42FCu) << 16)); // 126 -> 25.5
 @replace ADV:0x7ba1e8
-    un5WideHit(518, 0x207BA1E8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41B6u : 0x42F6u) << 16)); // 123 -> 22.75
+    un5WideHit(522, 0x207BA1E8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x41B6u : 0x42F6u) << 16)); // 123 -> 22.75
 @replace ADV:0x7ba990
-    un5WideHit(519, 0x207BA990u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x40DCu : 0x42DCu) << 16)); // 110 -> 6.875
+    un5WideHit(523, 0x207BA990u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x40DCu : 0x42DCu) << 16)); // 110 -> 6.875
 @replace ADV:0x7baa24
-    un5WideHit(520, 0x207BAA24u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4190u : 0x42F0u) << 16)); // 120 -> 18
+    un5WideHit(524, 0x207BAA24u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4190u : 0x42F0u) << 16)); // 120 -> 18
 @replace ADV:0x7baaac
-    un5WideHit(521, 0x207BAAACu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4220u : 0x4310u) << 16)); // 144 -> 40
+    un5WideHit(525, 0x207BAAACu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4220u : 0x4310u) << 16)); // 144 -> 40
 @replace ADV:0x7ce668
-    un5WideHit(522, 0x207CE668u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(526, 0x207CE668u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7ce6bc
-    un5WideHit(523, 0x207CE6BCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(527, 0x207CE6BCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7ce77c
-    un5WideHit(524, 0x207CE77Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(528, 0x207CE77Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7ce7d0
-    un5WideHit(525, 0x207CE7D0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(529, 0x207CE7D0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7ce890
-    un5WideHit(526, 0x207CE890u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(530, 0x207CE890u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7ce8e4
-    un5WideHit(527, 0x207CE8E4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(531, 0x207CE8E4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7ce930
-    un5WideHit(528, 0x207CE930u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC200u : 0x4200u) << 16)); // 32 -> -32
+    un5WideHit(532, 0x207CE930u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC200u : 0x4200u) << 16)); // 32 -> -32
 @replace ADV:0x7ce950
-    un5WideHit(529, 0x207CE950u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4420u : 0x43E0u) << 16)); // 448 -> 640
+    un5WideHit(533, 0x207CE950u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4420u : 0x43E0u) << 16)); // 448 -> 640
 @replace ADV:0x7cede0
-    un5WideHit(530, 0x207CEDE0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(534, 0x207CEDE0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7cee34
-    un5WideHit(531, 0x207CEE34u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(535, 0x207CEE34u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7ceef4
-    un5WideHit(532, 0x207CEEF4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(536, 0x207CEEF4u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7cef48
-    un5WideHit(533, 0x207CEF48u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(537, 0x207CEF48u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7cf008
-    un5WideHit(534, 0x207CF008u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(538, 0x207CF008u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7cf05c
-    un5WideHit(535, 0x207CF05Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
+    un5WideHit(539, 0x207CF05Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4500u : 0x4400u) << 16)); // 512 -> 2048
 @replace ADV:0x7cf0a8
-    un5WideHit(536, 0x207CF0A8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC1A0u : 0x4200u) << 16)); // 32 -> -20
+    un5WideHit(540, 0x207CF0A8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC1A0u : 0x4200u) << 16)); // 32 -> -20
 @replace ADV:0x7cf0c8
-    un5WideHit(537, 0x207CF0C8u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4410u : 0x43E0u) << 16)); // 448 -> 576
+    un5WideHit(541, 0x207CF0C8u); SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4410u : 0x43E0u) << 16)); // 448 -> 576
 @replace ADV:0x8129ec
-    un5WideHit(538, 0x208129ECu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2AAu : 0x42B4u) << 16)); // 90 -> -85
+    un5WideHit(542, 0x208129ECu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2AAu : 0x42B4u) << 16)); // 90 -> -85
 @replace ADV:0x812a50
-    un5WideHit(539, 0x20812A50u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xBE00u : 0x42B4u) << 16)); // 90 -> -0.125
+    un5WideHit(543, 0x20812A50u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xBE00u : 0x42B4u) << 16)); // 90 -> -0.125
 @replace ADV:0x812a84
-    un5WideHit(540, 0x20812A84u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2A0u : 0x4100u) << 16)); // 8 -> -80
+    un5WideHit(544, 0x20812A84u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0xC2A0u : 0x4100u) << 16)); // 8 -> -80
 @replace ADV:0x8130fc
-    un5WideHit(541, 0x208130FCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F0u) << 16)); // 480 -> 576
+    un5WideHit(545, 0x208130FCu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4410u : 0x43F0u) << 16)); // 480 -> 576
 # (fora: 0x6dc28c 0x6ee140 0x709430 0x709644 0x709988 0x709a54 0x717b70 0x7184b8 0x718d2c 0x719474 0x71a43c 0x71b0b4 0x71bddc 0x71d3ac 0x71eb8c 0x7286f4 0x73dbc4 0x73e890 0x73f820 0x742fb8 0x7439fc 0x744c28 0x745570 0x746370 0x75ec08 0x76d334 0x76d3c0 0x76d484 0x76dddc 0x78d080 0x797eac 0x798764 0x798d7c 0x79951c 0x799dcc 0x79a5bc 0x79ad94 0x7c9038)
 # ADV 0x7b9af0: x = -100 + f24 (lui/ori 0.01 -> -100); o mod devolve f1 = 0.01 antes da soma do y (j 0x949ac0).
 @replace ADV:0x7b9bac
-    un5WideHit(542, 0x207B9BACu); SET_GPR_U64(ctx, 2, GPR_U64(ctx, 2) | (un5WideOn() ? 0x0u : 0xD70Au));
+    un5WideHit(546, 0x207B9BACu); SET_GPR_U64(ctx, 2, GPR_U64(ctx, 2) | (un5WideOn() ? 0x0u : 0xD70Au));
 @before ADV:0x7b9bc0
-    un5WideHit(543, 0x207B9BC0u); if (un5WideOn()) { uint32_t bits = 0x3C23D70Au; std::memcpy(&ctx->f[1], &bits, sizeof(bits)); }
+    un5WideHit(547, 0x207B9BC0u); if (un5WideOn()) { uint32_t bits = 0x3C23D70Au; std::memcpy(&ctx->f[1], &bits, sizeof(bits)); }
 # ADV 0x7b9d20: x = -80 (lui acima); o y continua 20 (j 0x949aa0).
 @replace ADV:0x7b9e18
-    un5WideHit(544, 0x207B9E18u); if (un5WideOn()) SET_GPR_S32(ctx, 2, (int32_t)0x41A00000u); WRITE32(ADD32(GPR_U32(ctx, 17), 0x54), GPR_U32(ctx, 2));
+    un5WideHit(548, 0x207B9E18u); if (un5WideOn()) SET_GPR_S32(ctx, 2, (int32_t)0x41A00000u); WRITE32(ADD32(GPR_U32(ctx, 17), 0x54), GPR_U32(ctx, 2));
 # ADV 0x7ba270: f1 = 0 -> -100 (j 0x949af0).
 @replace ADV:0x7ba344
-    un5WideHit(545, 0x207BA344u); ctx->f[1] = un5WideOn() ? -100.0f : 0.0f;
+    un5WideHit(549, 0x207BA344u); ctx->f[1] = un5WideOn() ? -100.0f : 0.0f;
 # ADV 0x721770: x inteiro + 0x110 -> + 0x90.
 @replace ADV:0x721a7c
-    un5WideHit(546, 0x20721A7Cu); SET_GPR_S32(ctx, 2, (int32_t)(GPR_U32(ctx, 2) + (un5WideOn() ? 0x90u : 0x110u)));
+    un5WideHit(550, 0x20721A7Cu); SET_GPR_S32(ctx, 2, (int32_t)(GPR_U32(ctx, 2) + (un5WideOn() ? 0x90u : 0x110u)));
 # ADV 0x80b8c0: o valor gravado em 0x50(sp) vira 1.3359 (0x3fab0000) com o widescreen.
 @replace ADV:0x80b90c
-    un5WideHit(547, 0x2080B90Cu); { uint32_t bits; std::memcpy(&bits, &ctx->f[0], sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 29), 0x50), un5WideOn() ? 0x3FAB0000u : bits); }
+    un5WideHit(551, 0x2080B90Cu); { uint32_t bits; std::memcpy(&bits, &ctx->f[0], sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 29), 0x50), un5WideOn() ? 0x3FAB0000u : bits); }
 # ADV 0x817bc0: cantos da cortina, como o ELF 0x37acf0 (o mod troca a ordem dos dois cantos aqui; mantida a original).
 @after ADV:0x817c34
-    un5WideHit(548, 0x20817C34u); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
+    un5WideHit(552, 0x20817C34u); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
 @after ADV:0x817c6c
-    un5WideHit(549, 0x20817C6Cu); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
+    un5WideHit(553, 0x20817C6Cu); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
 # ADV: dados trocados na tabela do overlay, lidos por lwc1.
 @after ADV:0x75a1c8
-    un5WideHit(550, 0x2075A1C8u); if (un5WideOn()) ctx->f[1] = -62.0f; // 0x855a60: 25 -> -62
+    un5WideHit(554, 0x2075A1C8u); if (un5WideOn()) ctx->f[1] = -62.0f; // 0x855a60: 25 -> -62
 @after ADV:0x812df4
-    un5WideHit(551, 0x20812DF4u); if (un5WideOn()) ctx->f[3] = -128.0f; // 0x862310: 0 -> -128
+    un5WideHit(555, 0x20812DF4u); if (un5WideOn()) ctx->f[3] = -128.0f; // 0x862310: 0 -> -128
 @after ADV:0x812e24
-    un5WideHit(552, 0x20812E24u); if (un5WideOn()) ctx->f[3] = 2048.0f; // 0x862320: 512 -> 2048
+    un5WideHit(556, 0x20812E24u); if (un5WideOn()) ctx->f[3] = 2048.0f; // 0x862320: 512 -> 2048
 @after ADV:0x812e54
-    un5WideHit(553, 0x20812E54u); if (un5WideOn()) ctx->f[3] = -128.0f; // 0x862330: 0 -> -128
+    un5WideHit(557, 0x20812E54u); if (un5WideOn()) ctx->f[3] = -128.0f; // 0x862330: 0 -> -128
 @after ADV:0x812e5c
-    un5WideHit(554, 0x20812E5Cu); if (un5WideOn()) ctx->f[2] = 304.5f; // 0x862334: 305 -> 304.5
+    un5WideHit(558, 0x20812E5Cu); if (un5WideOn()) ctx->f[2] = 304.5f; // 0x862334: 305 -> 304.5
 @after ADV:0x812e84
-    un5WideHit(555, 0x20812E84u); if (un5WideOn()) ctx->f[3] = 2048.0f; // 0x862340: 512 -> 2048
+    un5WideHit(559, 0x20812E84u); if (un5WideOn()) ctx->f[3] = 2048.0f; // 0x862340: 512 -> 2048
 # ADV: faixas das janelas (largura 512 -> 2048 nos lui acima); x = g_un5AdvBandX (o f28 do mod).
 @replace ADV:0x721660
-    un5WideHit(556, 0x20721660u); { float x = un5WideOn() ? (ctx->f[21] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x9499b0
+    un5WideHit(560, 0x20721660u); { float x = un5WideOn() ? (ctx->f[21] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x9499b0
 @replace ADV:0x759f58
-    un5WideHit(557, 0x20759F58u); { float x = un5WideOn() ? (ctx->f[1] - 160.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 21), 0x50), bits); } // j 0x949910
+    un5WideHit(561, 0x20759F58u); { float x = un5WideOn() ? (ctx->f[1] - 160.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 21), 0x50), bits); } // j 0x949910
 @replace ADV:0x75a8a4
-    un5WideHit(558, 0x2075A8A4u); { float x = un5WideOn() ? (ctx->f[20] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x949a10
+    un5WideHit(562, 0x2075A8A4u); { float x = un5WideOn() ? (ctx->f[20] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x949a10
 @replace ADV:0x75b948
-    un5WideHit(559, 0x2075B948u); { float x = un5WideOn() ? (ctx->f[20] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x9499e0
+    un5WideHit(563, 0x2075B948u); { float x = un5WideOn() ? (ctx->f[20] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x9499e0
 @replace ADV:0x7b5fc8
-    un5WideHit(560, 0x207B5FC8u); { float x = un5WideOn() ? (ctx->f[20] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x949a40
+    un5WideHit(564, 0x207B5FC8u); { float x = un5WideOn() ? (ctx->f[20] - 224.0f) : 0.0f; g_un5AdvBandX = x; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); } // j 0x949a40
 @before ADV:0x7ce598
-    un5WideHit(561, 0x207CE598u); g_un5AdvBandX = -2048.0f; // j 0x949a70: f28 = -2048
+    un5WideHit(565, 0x207CE598u); g_un5AdvBandX = -2048.0f; // j 0x949a70: f28 = -2048
 @replace ADV:0x7216c0
-    un5WideHit(562, 0x207216C0u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(566, 0x207216C0u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x721714
-    un5WideHit(563, 0x20721714u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(567, 0x20721714u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x75a00c
-    un5WideHit(564, 0x2075A00Cu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 21), 0x50), bits); }
+    un5WideHit(568, 0x2075A00Cu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 21), 0x50), bits); }
 @replace ADV:0x75a910
-    un5WideHit(565, 0x2075A910u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(569, 0x2075A910u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x75a970
-    un5WideHit(566, 0x2075A970u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(570, 0x2075A970u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x75af48
-    un5WideHit(567, 0x2075AF48u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(571, 0x2075AF48u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x75afb4
-    un5WideHit(568, 0x2075AFB4u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(572, 0x2075AFB4u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x75b014
-    un5WideHit(569, 0x2075B014u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(573, 0x2075B014u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x75b9b4
-    un5WideHit(570, 0x2075B9B4u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(574, 0x2075B9B4u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x75ba14
-    un5WideHit(571, 0x2075BA14u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(575, 0x2075BA14u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x7b6034
-    un5WideHit(572, 0x207B6034u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(576, 0x207B6034u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x7b6094
-    un5WideHit(573, 0x207B6094u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
+    un5WideHit(577, 0x207B6094u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 20), 0x50), bits); }
 @replace ADV:0x7ce640
-    un5WideHit(574, 0x207CE640u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(578, 0x207CE640u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7ce694
-    un5WideHit(575, 0x207CE694u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(579, 0x207CE694u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7ce754
-    un5WideHit(576, 0x207CE754u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(580, 0x207CE754u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7ce7a8
-    un5WideHit(577, 0x207CE7A8u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(581, 0x207CE7A8u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7ce868
-    un5WideHit(578, 0x207CE868u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(582, 0x207CE868u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7ce8bc
-    un5WideHit(579, 0x207CE8BCu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(583, 0x207CE8BCu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7cedb8
-    un5WideHit(580, 0x207CEDB8u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(584, 0x207CEDB8u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7cee0c
-    un5WideHit(581, 0x207CEE0Cu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(585, 0x207CEE0Cu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7ceecc
-    un5WideHit(582, 0x207CEECCu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(586, 0x207CEECCu); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7cef20
-    un5WideHit(583, 0x207CEF20u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(587, 0x207CEF20u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7cefe0
-    un5WideHit(584, 0x207CEFE0u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(588, 0x207CEFE0u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7cf034
-    un5WideHit(585, 0x207CF034u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
+    un5WideHit(589, 0x207CF034u); { float x = un5WideOn() ? g_un5AdvBandX : 0.0f; uint32_t bits; std::memcpy(&bits, &x, sizeof(bits)); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), bits); }
 @replace ADV:0x7b61e0
-    un5WideHit(586, 0x207B61E0u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949950: -2048
+    un5WideHit(590, 0x207B61E0u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949950: -2048
 @replace ADV:0x7b62a0
-    un5WideHit(587, 0x207B62A0u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949960: -2048
+    un5WideHit(591, 0x207B62A0u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949960: -2048
 @replace ADV:0x7b62f4
-    un5WideHit(588, 0x207B62F4u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949970: -2048
+    un5WideHit(592, 0x207B62F4u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949970: -2048
 @replace ADV:0x7b63b4
-    un5WideHit(589, 0x207B63B4u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949980: -2048
+    un5WideHit(593, 0x207B63B4u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949980: -2048
 @replace ADV:0x7b6408
-    un5WideHit(590, 0x207B6408u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949990: -2048
+    un5WideHit(594, 0x207B6408u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949990: -2048
 # ==== /WIDESCREEN ====
