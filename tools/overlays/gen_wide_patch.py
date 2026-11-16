@@ -244,9 +244,9 @@ def build(g, linker):
     g.emit("before", "ELF", 0x10F190, "un5WideScreenSetupEnd(rdram);")
     g.text("# A escala X 0.75 de 0x10f5f8 vai para obj+0x274 da camera criada por 0x10f4f0 -> 0x10f640 -> setter 0x10eed0;",
            "# essas cameras ficam guardadas para a troca 0.75 <-> 1.0 em tempo real.")
-    g.text("# Sprites de tela cheia dos menus (x = 0, largura 512; achados pelo diag abaixo): fade 512x384 em 0x1f1a9c e a",
-           "# faixa de descricao 512x48 em 0x38ea7c. So durante o MakePacket viram x = -128, largura 768 (un5_overrides.cpp).")
-    for call, after in ((0x1F1A9C, 0x1F1AA4), (0x38EA7C, 0x38EA84)):
+    g.text("# Faixa de descricao dos menus (sprite 512x48 em 0x38ea7c, achada pelo diag abaixo): so durante o MakePacket vira",
+           "# x = -128, largura 768 (un5_overrides.cpp). O 0x1f1a9c (sprite generico) fica: e o fundo com foto da tela de idioma.")
+    for call, after in ((0x38EA7C, 0x38EA84),):
         g.check("ELF", call, orig=0x0C074520)   # jal 0x1d1480
         g.emit("before", "ELF", call, "un5WideSpriteFull(rdram, GPR_U32(ctx, 4));")
         g.emit("before", "ELF", after, "un5WideSpriteRestore(rdram);")

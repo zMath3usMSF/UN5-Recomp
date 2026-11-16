@@ -142,7 +142,7 @@ void un5WideDiag(uint32_t func, const uint8_t *rdram, R5900Context *ctx)
 }
 
 // Sprites de tela cheia (x = 0, largura 512) dos menus: so durante o MakePacket viram x = -128, largura 768; os campos
-// voltam logo depois, entao desligar o widescreen vale na hora (un5_fps.cpppatch: 0x1f1a9c, 0x38ea7c).
+// voltam logo depois, entao desligar o widescreen vale na hora (un5_fps.cpppatch: faixa de descricao 0x38ea7c).
 namespace
 {
     uint32_t g_un5WideSprObj = 0u;
