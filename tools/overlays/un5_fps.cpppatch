@@ -10,6 +10,7 @@
 # delay slot dele); "@after" depois; "@cond" troca a condicao de um desvio. Linhas seguintes (indentadas) = C++.
 
 %prelude
+int un5WideOn();                                                                // src/runner/un5_overrides.cpp: widescreen ligado (F1 > Video)
 extern uint32_t g_un5ScreenObj;                                                // src/runner/un5_overrides.cpp: objeto de tela (escala em +0x274/+0x278)
 extern int g_un5FpsShift;                                                // src/runner/un5_fps.cpp
 extern int g_un5FpsActorDt;                                              // src/runner/un5_fps.cpp
@@ -537,3 +538,8 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 # Guarda o objeto: o widescreen (F1) grava a escala X nele a cada quadro (0,75 = 4:3 -> 16:9).
 @before 0x10eed0
     g_un5ScreenObj = GPR_U32(ctx, 4);
+
+# Widescreen (mod do usuario): o init de video (0x10e670) chama 0x10eea0 -> Cam_ScreenSetup(f12 = escala X, f13 = escala Y, ...)
+# do segundo objeto de tela (o da HUD/2D); o mod troca o 1.0 de f12 por 0.75 (lui 0x3f80 -> 0x3f40). So vale no boot.
+@replace 0x10ee48
+    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3F40u : 0x3F80u) << 16));

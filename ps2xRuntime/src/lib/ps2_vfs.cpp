@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <utility>
@@ -201,6 +202,10 @@ int32_t PS2Vfs::open(std::string_view path, uint32_t flags, const PS2VfsMounts &
     // Como o ioman do IOP: o menor descritor livre a partir de 3 (nao um contador crescente). O UN5 trata o
     // descritor 19 (0x13) como erro depois de um open, o que so acontecia aqui porque nenhum fechado era reusado.
     int32_t descriptor = 3;
+    static const bool monotonic = std::getenv("PS2_VFS_FD_MONO") != nullptr; // [diag] contador crescente (comportamento antigo)
+    static int32_t nextMono = 3;
+    if (monotonic)
+        descriptor = nextMono++;
     while (m_descriptors.find(descriptor) != m_descriptors.end())
         ++descriptor;
     m_descriptors.emplace(descriptor, OpenDescriptor{std::move(file), parsed.deviceName, std::string(path)});
