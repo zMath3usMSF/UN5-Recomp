@@ -141,6 +141,39 @@ void un5WideDiag(uint32_t func, const uint8_t *rdram, R5900Context *ctx)
     }
 }
 
+// Sprites de tela cheia (x = 0, largura 512) dos menus: so durante o MakePacket viram x = -128, largura 768; os campos
+// voltam logo depois, entao desligar o widescreen vale na hora (un5_fps.cpppatch: 0x1f1a9c, 0x38ea7c).
+namespace
+{
+    uint32_t g_un5WideSprObj = 0u;
+    float g_un5WideSprSave[3];
+}
+
+void un5WideSpriteFull(uint8_t *rdram, uint32_t obj)
+{
+    g_un5WideSprObj = 0u;
+    if (!un5WideOn() || obj == 0u)
+        return;
+    uint8_t *p = rdram + ((obj + 0x50u) & PS2_RAM_MASK);
+    float r[3];
+    std::memcpy(r, p, sizeof(r)); // x, y, largura
+    if (std::fabs(r[0]) > 0.5f || r[2] != 512.0f)
+        return;
+    std::memcpy(g_un5WideSprSave, r, sizeof(r));
+    const float x = -128.0f, w = 768.0f;
+    std::memcpy(p, &x, sizeof(x));
+    std::memcpy(p + 8, &w, sizeof(w));
+    g_un5WideSprObj = obj;
+}
+
+void un5WideSpriteRestore(uint8_t *rdram)
+{
+    if (g_un5WideSprObj == 0u)
+        return;
+    std::memcpy(rdram + ((g_un5WideSprObj + 0x50u) & PS2_RAM_MASK), g_un5WideSprSave, sizeof(g_un5WideSprSave));
+    g_un5WideSprObj = 0u;
+}
+
 namespace
 {
     uint32_t g_un5WideCams[32];
