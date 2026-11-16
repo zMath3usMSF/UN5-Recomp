@@ -29,7 +29,10 @@ uint32_t un5FpsActorDtBits(uint32_t bits);                               // src/
 float un5FpsAdvScale();                                                  // src/runner/un5_fps.cpp: 1/k no modo aventura
 float un5FpsLerpK(float f);                                              // 1 - (1 - f)^(1/k)
 float un5FpsRetainK(float r);                                            // r^(1/k)
-uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested);       // src/runner/un5_fps.cpp
+uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested);
+int32_t un5EvFrames(int32_t v, int32_t div, int32_t rem, int perFrame); // src/runner/un5_fps.cpp: quadros do script das cutscenes
+uint32_t un5EvSpeedBits(int perFrame);                                  // src/runner/un5_fps.cpp
+extern int g_un5FpsEv;                                                   // src/runner/un5_fps.cpp       // src/runner/un5_fps.cpp
 extern int g_un5FpsAnimFull;                                             // src/runner/un5_fps.cpp: sem o fator
 extern int g_un5FpsWidgetNow;                                            // src/runner/un5_fps.cpp: widget 2D anda agora
 void un5FpsWidgetTick(uint32_t obj);                                     // src/runner/un5_fps.cpp
@@ -279,6 +282,145 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
     { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
 @after ADV:0x77be64
     ctx->f[0] *= un5FpsAdvScale();
+
+# Script das cutscenes (ADV): comandos em texto (WaitTime, Se, SetCam*, SetCast*, sprites...; tabela {nome, funcao} em
+# 0x861c00, executor 0x81b750 chamado por quadro do gerenciador 0x81d1d0). Todo argumento em quadros e convertido para o PAL
+# na leitura (v - v/6 arredondado: atoi 3 vezes, "subu rd, v0, div" e depois "addu final, rd, rem") e conta por quadro do
+# jogo: WaitTime (+0xC do executor ate passar de +0x10), lerp/spline/leque/eixo/tremor/espera da camera (passo = delta /
+# quadros), movimento e cabeca do cast, fila de motions, glare, sprites, textos, vibracao. Em 60/120 a cutscene inteira
+# corria k vezes mais rapido. Aqui (un5EvFrames): no NTSC o valor do script sem os 5/6 (tempo do original a 30) e x k nos
+# que contam quadros do jogo; os que vao para o sistema de animacao ficam sem o k. PS2_UN5_FPS_EV=0 desliga, =pal mantem 5/6.
+# SetCamLerpPosView
+@replace ADV:0x7ea6fc
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 17), (int32_t)GPR_U32(ctx, 16), 1));
+# SetCamZ
+@replace ADV:0x7ea8d8
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 17), (int32_t)GPR_U32(ctx, 16), 1));
+# SetViewZ
+@replace ADV:0x7eaa88
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 17), (int32_t)GPR_U32(ctx, 16), 1));
+# SetCamLerppos
+@replace ADV:0x7eac2c
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 19), (int32_t)GPR_U32(ctx, 16), 1));
+# SetCamLerpView
+@replace ADV:0x7ead8c
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 19), (int32_t)GPR_U32(ctx, 16), 1));
+# SetCamFanView
+@replace ADV:0x7eaefc
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 19), (int32_t)GPR_U32(ctx, 16), 1));
+# SetCamAxis
+@replace ADV:0x7eb058
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 17), (int32_t)GPR_U32(ctx, 16), 1));
+# SetCamshake
+@replace ADV:0x7eb1d4
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 21), (int32_t)GPR_U32(ctx, 16), 1));
+# SetCamWait
+@replace ADV:0x7eb328
+    SET_GPR_S32(ctx, 3, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 20), (int32_t)GPR_U32(ctx, 16), 1));
+# SetCamViewRange
+@replace ADV:0x7eb48c
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 17), (int32_t)GPR_U32(ctx, 16), 1));
+# SetCamSpline3Pos
+@replace ADV:0x7eb744
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 19), (int32_t)GPR_U32(ctx, 18), 1));
+# SetCamSpline4Pos
+@replace ADV:0x7eb824
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 19), (int32_t)GPR_U32(ctx, 18), 1));
+# SetCamSpline3View
+@replace ADV:0x7eb8f8
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 19), (int32_t)GPR_U32(ctx, 18), 1));
+# SetCamSpline4View
+@replace ADV:0x7eb9d8
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 19), (int32_t)GPR_U32(ctx, 18), 1));
+# SetCamshakeParam
+@replace ADV:0x7ebafc
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 19), (int32_t)GPR_U32(ctx, 18), 1));
+# WaitTime
+@replace ADV:0x807464
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 18), (int32_t)GPR_U32(ctx, 16), 1));
+# Se: o 0x81a300 converte de novo; o k entra la
+@replace ADV:0x807560
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 22), (int32_t)GPR_U32(ctx, 16), 0));
+# DrawSubMsgFrame
+@replace ADV:0x8079a4
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 18), (int32_t)GPR_U32(ctx, 16), 1));
+# DrawSubMsgStream
+@replace ADV:0x807c08
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 22), (int32_t)GPR_U32(ctx, 21), 1));
+# DrawSpecialMsg
+@replace ADV:0x807d30
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 18), (int32_t)GPR_U32(ctx, 16), 1));
+# SetStaffMsgCCS
+@replace ADV:0x807dec
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 17), (int32_t)GPR_U32(ctx, 16), 1));
+# DrawCenterMsgFrame
+@replace ADV:0x807f34
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 18), (int32_t)GPR_U32(ctx, 16), 1));
+# SetEffect2
+@replace ADV:0x808344
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 20), (int32_t)GPR_U32(ctx, 16), 1));
+# SetCastmotion: quadro da animacao (0x1be060), o avanco central ja divide
+@replace ADV:0x808f24
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 20), (int32_t)GPR_U32(ctx, 16), 0));
+# SetCastmotion
+@replace ADV:0x808f88
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 21), (int32_t)GPR_U32(ctx, 20), 1));
+# SetCastSpline3
+@replace ADV:0x809258
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 19), (int32_t)GPR_U32(ctx, 16), 1));
+# SetCastHeadMove
+@replace ADV:0x8096f0
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 17), (int32_t)GPR_U32(ctx, 16), 1));
+# SetGlareParam
+@replace ADV:0x80aa1c
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 22), (int32_t)GPR_U32(ctx, 16), 1));
+# SetSpriteAlpha
+@replace ADV:0x80b3d8
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 19), (int32_t)GPR_U32(ctx, 16), 1));
+# SetSpriteCol
+@replace ADV:0x80b520
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 20), (int32_t)GPR_U32(ctx, 16), 1));
+# SetSpritePos
+@replace ADV:0x80b5ec
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 19), (int32_t)GPR_U32(ctx, 16), 1));
+# SetSpriteSepia
+@replace ADV:0x80b718
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 19), (int32_t)GPR_U32(ctx, 16), 1));
+# SetSpriteClutColor
+@replace ADV:0x80b7e8
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 17), (int32_t)GPR_U32(ctx, 16), 1));
+# SetSpriteScale
+@replace ADV:0x80b988
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 19), (int32_t)GPR_U32(ctx, 16), 1));
+# SetPadActStream
+@replace ADV:0x80bb00
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 21), (int32_t)GPR_U32(ctx, 16), 1));
+# SetCastFaceAnm
+@replace ADV:0x80fcec
+    SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 21), (int32_t)GPR_U32(ctx, 18), 1));
+# Se: o tocador 0x81a300 converte o atraso de novo (a3 = $s2; v1 = s2 - s2/6 + rem em 0x81a3cc): no NTSC fica o valor do
+# script x k (o Se acima ja passa sem os 5/6). Atraso negativo nao passa por aqui.
+@replace ADV:0x81a3cc
+    SET_GPR_S32(ctx, 3, g_un5FpsEv ? un5EvFrames((int32_t)GPR_U32(ctx, 18), 0, 0, 1) : (int32_t)(GPR_U32(ctx, 4) + GPR_U32(ctx, 3)));
+# SetCastmotion com o 5o argumento: le os quadros sem a conversao (e velocidade 1.0); o da fila de motions (+8, contador
+# +0x18 por quadro em 0x80e650) leva o k.
+@replace ADV:0x808fdc
+    SET_GPR_S32(ctx, 21, g_un5FpsEv ? (int32_t)GPR_U32(ctx, 2) * (1 << g_un5FpsShift) : (int32_t)GPR_U32(ctx, 2));
+# Velocidade da motion do SetCastmotion (1.2 = compensacao do PAL; a animacao ja e 1/k no avanco central): 1.0 no NTSC.
+@replace ADV:0x808fa4
+    SET_GPR_U32(ctx, 2, un5EvSpeedBits(0));
+@replace ADV:0x809080
+    SET_GPR_U32(ctx, 2, un5EvSpeedBits(0));
+# SetCastmove: velocidade (x 1.2 no PAL) somada a posicao por quadro (+0x50, 0x80ea10): 1.0/k.
+@replace ADV:0x809144
+    SET_GPR_U32(ctx, 2, un5EvSpeedBits(1));
+
+# Caixas de texto das cutscenes (0x812af0 legenda, 0x814860 central): o icone de "proximo" pisca por um contador por
+# quadro (+4 do objeto da janela, liga em 10, volta a 0 em 20). Em 60/120 so anda num de cada k quadros.
+@replace ADV:0x812b80
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) + (g_un5FpsEv ? un5FpsFrameStep() : 1));
+@replace ADV:0x81488c
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) + (g_un5FpsEv ? un5FpsFrameStep() : 1));
 
 # Escala de tempo do personagem (0x254c70): +0x1AC = (+0x1B0 == 1.0) ? 0x311680() : +0x1B0. O 0x311680 ja devolve 1/k,
 # mas golpes e sequencias da luta forcam +0x1B0 (0 congela, 0.05 camara lenta...) e ai a escala ficava sem o 1/k (e com

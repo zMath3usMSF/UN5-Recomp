@@ -62,6 +62,35 @@ float un5FpsRetainK(float r)
     return std::pow(r, un5FpsAdvScale());
 }
 
+// Script das cutscenes (ADV; comandos em texto, tabela {nome, funcao} em 0x861c00, executor 0x81b750): todo argumento
+// em quadros passa pela conversao PAL v - v/6 (arredondada, magica 0x2AAAAAAB) quando o comando e lido, e o resto conta
+// por quadro do jogo (WaitTime = contador +0xC do executor, lerps/splines/eixo da camera, movimento e cabeca do cast,
+// fila de motions, glare, sprites, vibracao, textos). No NTSC o valor fica o do script (o tempo do original a 30) e,
+// quando conta quadros do jogo, x k em 60/120: mesma duracao em segundos e passos menores (suave). Os quadros que vao
+// para o sistema de animacao (ja 1/k no 0x1bf9a0) ficam sem o k. PS2_UN5_FPS_EV=0 desliga; =pal mantem os 5/6.
+int g_un5FpsEv = 1;
+int g_un5FpsEvPal = 0;
+// valor do "subu rd, v0(v), div" da conversao; a instrucao seguinte soma o rem (0 ou -1) de volta
+int32_t un5EvFrames(int32_t v, int32_t div, int32_t rem, int perFrame)
+{
+    if (!g_un5FpsEv)
+        return v - div;
+    const int32_t k = perFrame ? (1 << g_un5FpsShift) : 1;
+    if (g_un5FpsEvPal)
+        return (v - div + rem) * k - rem;
+    return v * k - rem;
+}
+// fator de velocidade do cast (1.2 no PAL; o do movimento e por quadro e leva 1/k)
+uint32_t un5EvSpeedBits(int perFrame)
+{
+    float f = g_un5FpsEv && !g_un5FpsEvPal ? 1.0f : 1.2f;
+    if (g_un5FpsEv && perFrame)
+        f /= static_cast<float>(1 << g_un5FpsShift);
+    uint32_t bits;
+    std::memcpy(&bits, &f, sizeof(bits));
+    return bits;
+}
+
 // Widget 2D da luta (vtable 0x5e8e70, update 0x335460: o botao do Extra Hit): tudo nele anda por quadro. Os passos em
 // float levam 1/k (un5FpsWidgetScale) e os inteiros (particulas, contagem) so andam numa de cada k chamadas do update
 // de cada objeto (g_un5FpsWidgetNow, posto por un5FpsWidgetTick no inicio do update). PS2_UN5_FPS_WIDGET=0 desliga.
@@ -453,6 +482,13 @@ namespace
             g_un5FpsMove = 0;
         if (const char *e = std::getenv("PS2_UN5_FPS_HIT"); e && e[0] == '0')
             g_un5FpsHit = 0;
+        if (const char *e = std::getenv("PS2_UN5_FPS_EV"))
+        {
+            if (e[0] == '0')
+                g_un5FpsEv = 0;
+            else if (e[0] == 'p' || e[0] == 'P')
+                g_un5FpsEvPal = 1;
+        }
         g_hitDelayOrig = runtime.lookupFunction(0x0022BBE0u);
         if (g_hitDelayOrig)
             runtime.replaceFunction(0x0022BBE0u, &hitDelayFpsHook);
@@ -1352,6 +1388,88 @@ namespace
 }
 
 PS2_REGISTER_GAME_OVERRIDE("UN5 adv log", "SLES_556.05", 0x00100008u, 0u, applyUn5AdvLog);
+
+// ---------------------------------------------------------------- [diag] script das cutscenes (ADV)
+// PS2_UN5_EVLOG=1: cada comando do script de evento executado (gerenciador 0x81d1d0, roda o script em 0x81b750; no do
+// comando: args (char*) em +0..+0x18, id em +0x1C, proximo em +0x20; nomes na tabela 0x861c00 {nome, funcao}) com o
+// vsync, o quadro do jogo e o estado do executor (+0x40; espera do WaitTime: contador +0xC ate passar de +0x10), em
+// un5_ev.log na pasta de trabalho - para comparar o tempo da mesma cutscene em 30 e 60 fps.
+namespace ps2ovl_ADV
+{
+    void FUN_0081d1d0_0x81d1d0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+}
+namespace
+{
+    std::FILE *g_evF = nullptr;
+    uint32_t g_evLines = 0;
+    uint8_t g_evLastState = 0xFF;
+
+    void evStr(const uint8_t *rdram, uint32_t a, char *out, size_t n)
+    {
+        a &= 0x01FFFFFFu;
+        size_t i = 0;
+        for (; a && i + 1 < n && a + i < PS2_RAM_SIZE && rdram[a + i]; ++i)
+            out[i] = static_cast<char>(rdram[a + i]);
+        out[i] = 0;
+    }
+
+    void evMgrHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t mgr = getRegU32(ctx, 4) & 0x01FFFFFFu;
+        const uint32_t run = actRd(rdram, mgr + 0x34u) & 0x01FFFFFFu;
+        const uint32_t node0 = run ? actRd(rdram, run + 0x44u) & 0x01FFFFFFu : 0u;
+        ps2ovl_ADV::FUN_0081d1d0_0x81d1d0(rdram, ctx, runtime);
+        if (!g_evF || !run || g_evLines >= 200000u)
+            return;
+        const uint32_t node1 = actRd(rdram, run + 0x44u) & 0x01FFFFFFu;
+        const unsigned long long vs = static_cast<unsigned long long>(g_un5FpsVsyncTick);
+        const unsigned long long gf = static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed));
+        uint32_t n = node0;
+        for (int i = 0; n && n != node1 && i < 64; ++i, n = actRd(rdram, n + 0x20u) & 0x01FFFFFFu)
+        {
+            const uint32_t id = actRd(rdram, n + 0x1Cu);
+            char name[40] = "?", arg[48];
+            if (id < 0x87u)
+                evStr(rdram, actRd(rdram, 0x861C00u + id * 8u), name, sizeof(name));
+            std::fprintf(g_evF, "vs %llu f %llu k %d | %s", vs, gf, 1 << g_un5FpsShift, name);
+            for (uint32_t j = 0; j < 7u; ++j)
+            {
+                const uint32_t ap = actRd(rdram, n + 4u * j);
+                if (!ap)
+                    break;
+                evStr(rdram, ap, arg, sizeof(arg));
+                std::fprintf(g_evF, " [%s]", arg);
+            }
+            std::fprintf(g_evF, "\n");
+            ++g_evLines;
+        }
+        const uint8_t st = rdram[run + 0x40u];
+        if (st != g_evLastState)
+        {
+            std::fprintf(g_evF, "vs %llu f %llu k %d   estado %u (c %d alvo %d)\n", vs, gf, 1 << g_un5FpsShift, st,
+                         static_cast<int>(actRd(rdram, run + 0xCu)), static_cast<int>(actRd(rdram, run + 0x10u)));
+            g_evLastState = st;
+            ++g_evLines;
+        }
+        if ((g_evLines & 31u) == 0u)
+            std::fflush(g_evF);
+    }
+
+    void applyUn5EvLog(PS2Runtime &)
+    {
+        if (!std::getenv("PS2_UN5_EVLOG"))
+            return;
+        g_evF = std::fopen("un5_ev.log", "w");
+        if (!g_evF)
+            return;
+        if (!ps2_game_overrides::replaceOverlayFunction("ADV", 0x0081D1D0u, &evMgrHook))
+            std::fprintf(stderr, "[UN5 ev] sem 0x81d1d0 no overlay ADV\n");
+        else
+            std::fprintf(stderr, "[UN5 ev] log do script das cutscenes em un5_ev.log\n");
+    }
+}
+
+PS2_REGISTER_GAME_OVERRIDE("UN5 event log", "SLES_556.05", 0x00100008u, 0u, applyUn5EvLog);
 
 // [teste] 0x236600 (troca de mapa do RPG): PS2_UN5_FPS_MAPSW = mascara das correcoes (1 contadores, 2 deslocamento, 4 interpolacao); padrao 7
 int un5FpsMapSw(int bit)
