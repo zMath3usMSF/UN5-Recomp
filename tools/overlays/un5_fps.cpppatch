@@ -12,6 +12,8 @@
 %prelude
 int un5WideOn();                                                                // src/runner/un5_overrides.cpp: widescreen ligado (F1 > Video)
 extern float g_un5AdvBandX;                                                     // src/runner/un5_overrides.cpp: x das faixas do ADV (o f28 do mod)
+void un5WideScreenSetupBegin(R5900Context *ctx);                                // src/runner/un5_overrides.cpp: guarda as chamadas de Cam_ScreenSetup
+void un5WideScreenSetupEnd(const uint8_t *rdram);
 extern uint32_t g_un5ScreenObj;                                                // src/runner/un5_overrides.cpp: objeto de tela (escala em +0x274/+0x278)
 extern int g_un5FpsShift;                                                // src/runner/un5_fps.cpp
 extern int g_un5FpsActorDt;                                              // src/runner/un5_fps.cpp
@@ -561,6 +563,12 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
     SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3F40u : 0x3F80u) << 16)); // 1 -> 0.75
 @before 0x10a6b0
     if (un5WideOn() && GPR_U32(ctx, 31) == 0x1A437Cu) { ctx->pc = GPR_U32(ctx, 31); return; }
+# Cam_ScreenSetup (0x10eee0) monta a matriz 2D da tela so na criacao: cada chamada fica guardada e o flip a refaz
+# quando o widescreen muda (un5_overrides.cpp), para valer em tempo real.
+@before 0x10eee0
+    un5WideScreenSetupBegin(ctx);
+@before 0x10f190
+    un5WideScreenSetupEnd(rdram);
 
 # Bloom/efeito global (0x10bd20): no mod o fim da funcao pula para 0x941820 (f0 += 0.3418 antes de gravar o raio X
 # em +0x10), em TODAS as chamadas; o fixGlobalScrenFx do linker.asm e a mesma conta para os chamadores dele.

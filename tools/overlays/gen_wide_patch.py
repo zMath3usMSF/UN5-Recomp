@@ -220,6 +220,11 @@ def build(g, linker):
         g.lui("ELF", a)
     g.check("ELF", 0x1A4374, orig=0x0C0429AC, mod=0)
     g.emit("before", "ELF", 0x10A6B0, "if (un5WideOn() && GPR_U32(ctx, 31) == 0x1A437Cu) { ctx->pc = GPR_U32(ctx, 31); return; }")
+    g.text("# Cam_ScreenSetup (0x10eee0) monta a matriz 2D da tela so na criacao: cada chamada fica guardada e o flip a refaz",
+           "# quando o widescreen muda (un5_overrides.cpp), para valer em tempo real.")
+    g.emit("before", "ELF", 0x10EEE0, "un5WideScreenSetupBegin(ctx);")
+    g.check("ELF", 0x10F190, orig=0xDFBF0010)
+    g.emit("before", "ELF", 0x10F190, "un5WideScreenSetupEnd(rdram);")
 
     g.text("", "# Bloom/efeito global (0x10bd20): no mod o fim da funcao pula para 0x941820 (f0 += 0.3418 antes de gravar o raio X",
            "# em +0x10), em TODAS as chamadas; o fixGlobalScrenFx do linker.asm e a mesma conta para os chamadores dele.")
@@ -386,10 +391,12 @@ def main():
         text = text[:text.index(BEGIN)]
     text = text.rstrip("\n") + "\n"
     decl = ("int un5WideOn();                                                                // src/runner/un5_overrides.cpp: widescreen ligado (F1 > Video)\n"
-            "extern float g_un5AdvBandX;                                                     // src/runner/un5_overrides.cpp: x das faixas do ADV (o f28 do mod)\n")
+            "extern float g_un5AdvBandX;                                                     // src/runner/un5_overrides.cpp: x das faixas do ADV (o f28 do mod)\n"
+            "void un5WideScreenSetupBegin(R5900Context *ctx);                                // src/runner/un5_overrides.cpp: guarda as chamadas de Cam_ScreenSetup\n"
+            "void un5WideScreenSetupEnd(const uint8_t *rdram);\n")
     pre = text.index("%prelude\n") + len("%prelude\n")
     body = text[pre:]
-    body = re.sub(r"^(int un5WideOn\(\);|extern int g_un5BloomFix;|extern float g_un5AdvBandX;).*\n", "", body, flags=re.M)
+    body = re.sub(r"^(int un5WideOn\(\);|extern int g_un5BloomFix;|extern float g_un5AdvBandX;|void un5WideScreenSetup(?:Begin|End)\().*\n", "", body, flags=re.M)
     text = text[:pre] + decl + body
     text += "\n" + "\n".join(g.out) + "\n"
     open(a.patch, "w", encoding="utf-8", newline="").write(text.replace("\n", nl))

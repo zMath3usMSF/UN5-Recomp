@@ -2395,20 +2395,11 @@ void PS2DebugPanel::drawSettings()
                 if (ImGui::Checkbox("Suavizar ao ampliar (bilinear)", &linear))
                     s.linearFilter = linear;
                 {
-                    // Widescreen: escala X da tela do jogo em 0,75 (un5_overrides.cpp) + imagem esticada para 16:9.
-                    static int s_aspectBefore = -1;
+                    // Widescreen: so os patches do jogo (un5_overrides.cpp / un5_fps.cpppatch), em tempo real; o aspecto
+                    // da imagem fica como escolhido acima.
                     bool wide = g_ps2Widescreen.load();
                     if (ImGui::Checkbox("Widescreen 16:9 (camera do jogo, tempo real)", &wide))
-                    {
                         g_ps2Widescreen = wide;
-                        if (wide)
-                        {
-                            s_aspectBefore = s.aspect.load();
-                            s.aspect = kPs2Aspect16x9;
-                        }
-                        else
-                            s.aspect = s_aspectBefore >= 0 ? s_aspectBefore : kPs2Aspect4x3;
-                    }
                 }
                 bool showFps = g_ps2ShowFps.load();
                 if (ImGui::Checkbox("Mostrar FPS na tela (F3)", &showFps))

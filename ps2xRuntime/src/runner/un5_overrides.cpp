@@ -40,6 +40,98 @@ uint32_t g_un5ScreenObj = 0;                 // objeto de tela registrado pelo s
 int un5WideOn() { return g_ps2Widescreen.load(std::memory_order_relaxed) ? 1 : 0; } // patches de widescreen (un5_fps.cpppatch)
 float g_un5AdvBandX = -224.0f;               // widescreen do ADV: x das faixas das janelas (o f28 do mod; un5_fps.cpppatch)
 
+// Widescreen em tempo real: Cam_ScreenSetup (0x10eee0) monta a matriz 2D da tela (obj+0x1c0) so quando a tela e criada,
+// com a escala X 0.75 (0x10ee48) e o deslocamento 672 (0x10f08c) do widescreen. Cada chamada fica guardada (objeto,
+// argumentos e um hash da matriz); quando o widescreen muda, o flip refaz as que ainda tem a mesma matriz.
+namespace
+{
+    struct Un5ScreenSetup
+    {
+        uint32_t obj;
+        float args[7]; // f12..f18
+        bool hudScale; // veio de 0x10eea0 (o f12 e o 0.75/1.0 do widescreen)
+        uint32_t hash;
+    };
+    Un5ScreenSetup g_un5ScreenSetups[64];
+    unsigned g_un5ScreenSetupCount = 0u;
+    Un5ScreenSetup g_un5ScreenSetupPending{};
+
+    uint32_t un5ScreenMatrixHash(const uint8_t *rdram, uint32_t obj)
+    {
+        uint32_t h = 2166136261u;
+        for (uint32_t i = 0; i < 0x40u; ++i)
+            h = (h ^ rdram[(obj + 0x1C0u + i) & PS2_RAM_MASK]) * 16777619u;
+        return h;
+    }
+}
+
+void un5WideScreenSetupBegin(R5900Context *ctx)
+{
+    Un5ScreenSetup &p = g_un5ScreenSetupPending;
+    p.obj = getRegU32(ctx, 4);
+    for (int i = 0; i < 7; ++i)
+        p.args[i] = ctx->f[12 + i];
+    p.hudScale = getRegU32(ctx, 31) == 0x0010EEBCu;
+}
+
+void un5WideScreenSetupEnd(const uint8_t *rdram)
+{
+    Un5ScreenSetup p = g_un5ScreenSetupPending;
+    if (p.obj == 0u)
+        return;
+    p.hash = un5ScreenMatrixHash(rdram, p.obj);
+    unsigned i = 0u;
+    while (i < g_un5ScreenSetupCount && g_un5ScreenSetups[i].obj != p.obj)
+        ++i;
+    if (i == g_un5ScreenSetupCount)
+    {
+        if (g_un5ScreenSetupCount == 64u) // cheio: descarta a mais antiga
+        {
+            std::memmove(&g_un5ScreenSetups[0], &g_un5ScreenSetups[1], sizeof(g_un5ScreenSetups[0]) * 63u);
+            i = 63u;
+        }
+        else
+            ++g_un5ScreenSetupCount;
+    }
+    g_un5ScreenSetups[i] = p;
+}
+
+namespace
+{
+    void un5WideRefreshScreens(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, bool wide)
+    {
+        if (!runtime->hasFunction(0x0010EEE0u))
+            return;
+        unsigned redone = 0u;
+        const unsigned n = g_un5ScreenSetupCount;
+        for (unsigned i = 0; i < n; ++i)
+        {
+            const Un5ScreenSetup e = g_un5ScreenSetups[i];
+            if (un5ScreenMatrixHash(rdram, e.obj) != e.hash)
+                continue; // objeto liberado ou matriz refeita pelo jogo
+            R5900Context c = *ctx;
+            SET_GPR_U32(&c, 4, e.obj);
+            for (int k = 0; k < 7; ++k)
+                c.f[12 + k] = e.args[k];
+            if (e.hudScale)
+                c.f[12] = wide ? 0.75f : 1.0f;
+            SET_GPR_U32(&c, 29, (getRegU32(ctx, 29) - 0x1000u) & ~0xFu);
+            SET_GPR_U32(&c, 31, 0x0010EEBCu); // como se viesse de 0x10eea0 (mantem o hudScale no registro novo)
+            if (!e.hudScale)
+                SET_GPR_U32(&c, 31, 0u);
+            c.pc = 0x0010EEE0u;
+            for (uint32_t steps = 0u; c.pc != 0u && c.pc != 0x0010EEBCu && steps < 100000u; ++steps)
+            {
+                if (!runtime->hasFunction(c.pc))
+                    break;
+                runtime->lookupFunction(c.pc)(rdram, &c, runtime);
+            }
+            ++redone;
+        }
+        std::fprintf(stderr, "[UN5 wide] widescreen %s: %u de %u telas refeitas\n", wide ? "ligado" : "desligado", redone, n);
+    }
+}
+
 namespace
 {
     PS2Runtime::RecompiledFunction g_origRfmaiError = nullptr;
@@ -1763,7 +1855,14 @@ namespace
         }
         g_origFlip(rdram, ctx, runtime);
         // Widescreen 16:9 (F1): escala X da tela do jogo em 0,75 (a Y fica em 1,0), como o hack de widescreen do PCSX2,
-        // so que no objeto que o setter 0x10eed0 registrou (nao num endereco fixo). A imagem 4:3 sai esticada para 16:9.
+        // so que no objeto que o setter 0x10eed0 registrou (nao num endereco fixo). O aspecto da imagem nao muda.
+        {
+            static int s_wideApplied = -1;
+            const int wideNow = un5WideOn();
+            if (s_wideApplied >= 0 && wideNow != s_wideApplied)
+                un5WideRefreshScreens(rdram, ctx, runtime, wideNow != 0);
+            s_wideApplied = wideNow;
+        }
         if (g_un5ScreenObj)
         {
             const float scaleX = g_ps2Widescreen.load(std::memory_order_relaxed) ? 0.75f : 1.0f;
