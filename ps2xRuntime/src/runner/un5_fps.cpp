@@ -273,8 +273,12 @@ namespace
         return {0, g_requested, 0u, g_requested ? static_cast<int>(60u / g_requested) : 60};
     }
 
+    int g_ujVsyncHz = 60;      // vsyncs por segundo agora (fps * vsyncs por quadro): o relogio do stream do UJ
+    double g_ujStreamT = 0.0;  // tempo do stream do UJ pelo relogio, em quadros (com a fracao)
+
     void apply(const State &s)
     {
+        g_ujVsyncHz = std::max(1, s.fps * static_cast<int>(s.vsyncs ? s.vsyncs : 1u));
         // o relogio da luta e iniciado com o desconto do fator daquela hora: acompanha a troca no meio da luta, no UJ e
         // quando o jogo pede os vsyncs por quadro depois de iniciar o relogio
         uint32_t rate = 0;
@@ -336,10 +340,16 @@ namespace
     // Bloom/blur do UJ (strfilter): 0x37cab0(filtro, quadro do stream) so usa o quadro na primeira chamada; depois avanca
     // a linha do tempo (0x37c270, que move os keyframes do bloom e do blur, 0x37ec50/0x37edf0) um passo fixo +0x8B4 por
     // quadro do jogo: no PAL um passo por quadro do stream, 60/120 aqui (o bloom adiantava). No UJ o passo vira passo *
-    // quadros do stream desde a chamada anterior (o argumento): preso ao stream como no PAL, sem se separar dele quando
-    // um quadro do jogo se perde (o reposicionamento absoluto do script, +0x54 < 0, saltava).
+    // tempo do stream que passou desde a chamada anterior: preso ao stream como no PAL (sem se separar dele quando um
+    // quadro do jogo se perde: o reposicionamento absoluto do script, +0x54 < 0, saltava), mas pelo tempo continuo do
+    // relogio (g_ujStreamT, com a fracao) e um quadro atras como a imagem dos objetos interpolados: bloom/blur suaves.
     PS2Runtime::RecompiledFunction g_ujBloomOrig = nullptr, g_ujTimelineOrig = nullptr;
-    std::unordered_map<uint32_t, uint32_t> g_ujBloomFrame; // filtro -> quadro do stream do ultimo passo
+    struct UjBloomTime
+    {
+        double t;     // tempo do stream (quadros) ja passado para a linha do tempo
+        double carry; // sobra do delta (unidades da linha do tempo)
+    };
+    std::unordered_map<uint32_t, UjBloomTime> g_ujBloomFrame; // filtro -> tempo
     uint32_t g_ujBloomCur = 0, g_ujBloomCurFrame = 0;      // filtro e quadro da chamada de 0x37cab0 em andamento
     void ujBloomHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x37cab0(filtro, quadro)
     {
@@ -348,9 +358,9 @@ namespace
         if (f)
             std::memcpy(&started, rdram + f + 0x54u, 4);
         if (f && started < 0)
-            g_ujBloomFrame[f] = frame; // reposicionado no quadro do stream: a contagem recomeca dele
+            g_ujBloomFrame[f] = UjBloomTime{static_cast<double>(frame), 0.0}; // reposicionado: recomeca do quadro
         else if (f && !g_ujBloomFrame.count(f))
-            g_ujBloomFrame[f] = frame > 0u ? frame - 1u : 0u;
+            g_ujBloomFrame[f] = UjBloomTime{frame > 0u ? frame - 1.0 : 0.0, 0.0};
         g_ujBloomCur = f;
         g_ujBloomCurFrame = frame;
         g_ujBloomOrig(rdram, ctx, runtime);
@@ -362,10 +372,24 @@ namespace
     {
         if (getRegU32(ctx, 31) == 0x37CB54u && g_ujBloomCur && ujActiveFps() > 25)
         {
-            uint32_t &last = g_ujBloomFrame[g_ujBloomCur];
-            const uint32_t frames = g_ujBloomCurFrame >= last && g_ujBloomCurFrame - last < 16u ? g_ujBloomCurFrame - last : 0u;
-            last = g_ujBloomCurFrame;
-            ctx->r[5] = _mm_set_epi64x(0, static_cast<int64_t>(getRegU32(ctx, 5) * frames));
+            UjBloomTime &b = g_ujBloomFrame[g_ujBloomCur];
+            const double frame = static_cast<double>(g_ujBloomCurFrame);
+            // um quadro atras (como os objetos), dentro do quadro do stream aplicado
+            const double now = std::clamp(g_ujStreamT - 1.0, frame - 1.0, frame);
+            double dt = now - b.t;
+            if (dt < 0.0)
+                dt = 0.0; // reposicionado a frente do relogio: espera
+            else if (dt > 16.0)
+            {
+                dt = 0.0;
+                b.t = now;
+            }
+            const double want = static_cast<double>(getRegU32(ctx, 5)) * dt + b.carry;
+            const double emit = std::floor(want);
+            b.carry = want - emit;
+            if (dt > 0.0)
+                b.t = now;
+            ctx->r[5] = _mm_set_epi64x(0, static_cast<int64_t>(emit));
         }
         g_ujTimelineOrig(rdram, ctx, runtime);
     }
@@ -578,14 +602,16 @@ namespace
             std::freopen("un5_uj_watch.txt", "w", stderr);
             ps2WatchArm(rdram, st + 0x90u);
         }
-        const uint64_t due = ticks * 25u / static_cast<uint64_t>(fps) + 1u;
+        const uint64_t hz = static_cast<uint64_t>(g_ujVsyncHz);
+        const uint64_t due = ticks * 25u / hz + 1u;
+        g_ujStreamT = static_cast<double>(ticks) * 25.0 / static_cast<double>(hz) + 1.0;
         const uint64_t before = 0;
         const uint64_t after = frame < due ? 1u : 0u;
         const bool behind = static_cast<uint64_t>(frame) + 1u < due;
         const uint64_t calls = ticks;
         const int16_t step = static_cast<int16_t>((after - before) * 0x100u);
         std::memcpy(rdram + st + 0x9Cu, &step, 2);
-        g_ujFrac = behind ? 1.0f : static_cast<float>(calls * 25u % static_cast<uint64_t>(fps)) / static_cast<float>(fps);
+        g_ujFrac = behind ? 1.0f : static_cast<float>(calls * 25u % hz) / static_cast<float>(hz);
         uint32_t scene = 0;
         std::memcpy(&scene, rdram + st + 0x78u, 4);
         g_ujScene = scene & 0x01FFFFFFu;
