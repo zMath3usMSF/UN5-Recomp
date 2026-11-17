@@ -23,12 +23,27 @@ function(EnableFastReleaseMode TargetName)
             >
         )
 
+        # RelWithDebInfo (o preset x64-Release do VS): so o que nao muda a matematica nem exige LTCG.
+        # Sem isto o codigo do jogo tinha /GS (checagem de pilha) e link incremental (um salto a mais por chamada).
+        target_compile_options(${TargetName} PRIVATE
+            $<$<CONFIG:RelWithDebInfo>:
+                /Gy
+                /Gw
+                /GS-
+                /Qspectre-
+            >
+        )
+
         if(TARGET ${TargetName})
             target_link_options(${TargetName} PRIVATE
                 $<$<CONFIG:Release>:
                     /LTCG # link-time code generation
                     /OPT:REF # remove unreferenced
                     /OPT:ICF # fold identical COMDATs
+                >
+                $<$<CONFIG:RelWithDebInfo>:
+                    /INCREMENTAL:NO
+                    /OPT:REF
                 >
             )
         endif()
