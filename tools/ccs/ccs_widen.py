@@ -21,7 +21,7 @@ import sys
 
 import ccslib
 
-FILES = ['CMN/GAUGE', 'CHARSEL1', 'ADV/ADVGAUGE', 'VS', 'MODESEL1', 'TITLE', 'SHOP', 'HOME']
+FILES = ['BATTLEGAUGE', 'CMN/GAUGE', 'CHARSEL1', 'ADV/ADVGAUGE', 'VS', 'MODESEL1', 'TITLE', 'SHOP', 'HOME']
 
 # model name -> factor (None = default), applied even when the heuristic misses
 FORCE = {
@@ -29,6 +29,10 @@ FORCE = {
     'MDL_charline1': None,    # VS (mod)
     'MDL_charline2': None,
     'MDL_title_char': 1.357,  # TITLE (mod used 1.357)
+    'MDL_x_flash01': None,    # BATTLEGAUGE (mod): flash + full-width bands
+    'MDL_xc_line1': None,
+    'MDL_xc_line2': None,
+    'MDL_xc_line3': None,
 }
 # only the vertices on this plane (y) are stretched: the rest of the mesh are
 # decorations sharing the model (CHARSEL1 MDL_back00: quad at y=0, gears below)
