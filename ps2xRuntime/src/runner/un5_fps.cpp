@@ -334,47 +334,36 @@ namespace
     // quadro do jogo: no PAL um passo por quadro do stream, 60/120 aqui (o bloom adiantava). No UJ o passo vira passo *
     // quadros do stream desde a chamada anterior (o argumento): preso ao stream como no PAL, sem se separar dele quando
     // um quadro do jogo se perde (o reposicionamento absoluto do script, +0x54 < 0, saltava).
-    PS2Runtime::RecompiledFunction g_ujBloomOrig = nullptr;
-    struct UjBloom
-    {
-        uint32_t step, emitted, frame; // passo original (+0x8B4), ultimo escrito, quadro do stream da chamada anterior
-    };
-    std::unordered_map<uint32_t, UjBloom> g_ujBloomCarry;
+    PS2Runtime::RecompiledFunction g_ujBloomOrig = nullptr, g_ujTimelineOrig = nullptr;
+    std::unordered_map<uint32_t, uint32_t> g_ujBloomFrame; // filtro -> quadro do stream do ultimo passo
+    uint32_t g_ujBloomCur = 0, g_ujBloomCurFrame = 0;      // filtro e quadro da chamada de 0x37cab0 em andamento
     void ujBloomHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x37cab0(filtro, quadro)
     {
         const uint32_t f = getRegU32(ctx, 4) & 0x01FFFFFFu, frame = getRegU32(ctx, 5);
         int32_t started = -1;
         if (f)
             std::memcpy(&started, rdram + f + 0x54u, 4);
-        const int fps = ujActiveFps();
-        if (!f || fps <= 25 || started < 0)
-        {
-            if (f && fps > 25)
-            {
-                // reposicionado no quadro do stream: a contagem recomeca dele
-                uint32_t cur = 0;
-                std::memcpy(&cur, rdram + f + 0x8B4u, 4);
-                g_ujBloomCarry.insert_or_assign(f, UjBloom{cur, cur, frame});
-            }
-            g_ujBloomOrig(rdram, ctx, runtime);
-            return;
-        }
-        uint32_t cur = 0;
-        std::memcpy(&cur, rdram + f + 0x8B4u, 4);
-        auto it = g_ujBloomCarry.find(f);
-        // o passo original fica guardado: se a thread do EE trocar no meio da chamada, a restauracao abaixo nao roda e a
-        // memoria fica com o passo escalado (que nao pode ser escalado de novo)
-        if (it == g_ujBloomCarry.end())
-            it = g_ujBloomCarry.emplace(f, UjBloom{cur, cur, frame > 0u ? frame - 1u : 0u}).first;
-        else if (cur != it->second.step && cur != it->second.emitted)
-            it->second.step = cur; // o script trocou o passo
-        UjBloom &b = it->second;
-        const uint32_t frames = frame >= b.frame && frame - b.frame < 16u ? frame - b.frame : 0u;
-        b.frame = frame;
-        b.emitted = b.step * frames;
-        std::memcpy(rdram + f + 0x8B4u, &b.emitted, 4);
+        if (f && started < 0)
+            g_ujBloomFrame[f] = frame; // reposicionado no quadro do stream: a contagem recomeca dele
+        else if (f && !g_ujBloomFrame.count(f))
+            g_ujBloomFrame[f] = frame > 0u ? frame - 1u : 0u;
+        g_ujBloomCur = f;
+        g_ujBloomCurFrame = frame;
         g_ujBloomOrig(rdram, ctx, runtime);
-        std::memcpy(rdram + f + 0x8B4u, &b.step, 4);
+        g_ujBloomCur = 0;
+    }
+    // 0x37c270(linha do tempo, delta): so o passo fixo de 0x37cab0 (volta em 0x37cb54) muda; a memoria do jogo (+0x8B4)
+    // nao e tocada, entao uma troca de thread no meio nao deixa nada para tras
+    void ujTimelineHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (getRegU32(ctx, 31) == 0x37CB54u && g_ujBloomCur && ujActiveFps() > 25)
+        {
+            uint32_t &last = g_ujBloomFrame[g_ujBloomCur];
+            const uint32_t frames = g_ujBloomCurFrame >= last && g_ujBloomCurFrame - last < 16u ? g_ujBloomCurFrame - last : 0u;
+            last = g_ujBloomCurFrame;
+            ctx->r[5] = _mm_set_epi64x(0, static_cast<int64_t>(getRegU32(ctx, 5) * frames));
+        }
+        g_ujTimelineOrig(rdram, ctx, runtime);
     }
 
     void ujStreamLog(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1b92c0(anim, frame, alvo)
@@ -652,8 +641,12 @@ namespace
             if (g_uj60)
             {
                 g_ujBloomOrig = runtime.lookupFunction(0x0037CAB0u);
-                if (g_ujBloomOrig)
+                g_ujTimelineOrig = runtime.lookupFunction(0x0037C270u);
+                if (g_ujBloomOrig && g_ujTimelineOrig)
+                {
                     runtime.replaceFunction(0x0037CAB0u, &ujBloomHook);
+                    runtime.replaceFunction(0x0037C270u, &ujTimelineHook);
+                }
             }
             if (s_ujLogOn)
             {
@@ -672,7 +665,7 @@ namespace
             g_uj = uj;
             g_ujTrs.clear();
             g_ujAnimCarry.clear();
-            g_ujBloomCarry.clear();
+            g_ujBloomFrame.clear();
             g_ujPlayCalls.clear();
             if (g_requested == 2u && wantedFps() != 30)
                 std::fprintf(stderr, "[UN5 fps] Ultimate Jutsu %s: %s\n", uj ? "comecou" : "terminou", uj ? "25 fps (PAL)" : "volta ao escolhido");
