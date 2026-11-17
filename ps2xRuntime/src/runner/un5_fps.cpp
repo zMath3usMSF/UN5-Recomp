@@ -179,7 +179,11 @@ namespace
     uint32_t g_requested = 1; // vsyncs por quadro que o jogo pediu
     uint32_t g_written = 0;   // o que o controle deixou em Disp+1 (0 = nada ainda)
     bool g_uj = false;
-    bool g_uj60 = false; // PS2_UN5_UJ60=1: UJ no ritmo escolhido com o stream a 25 quadros por segundo (ujPlayHook)
+    // UJ no ritmo escolhido com o stream a 25 quadros por segundo e interpolado (ujPlayHook): F1 > "Ultimate Jutsu
+    // interpolado" (ps2VideoSettings().ujInterp), lido no comeco de cada UJ; desligado = 25 fps como no PAL.
+    // PS2_UN5_UJ60=0 nem instala os hooks.
+    bool g_uj60 = false;
+    bool g_ujHooks = false;
     bool g_battle = false;
     uint32_t g_battleStatus = ~0u;
     int g_appliedUs = -1;
@@ -631,14 +635,14 @@ namespace
         const bool uj = inUltimateJutsu(rdram);
         // instalados no primeiro UJ (por cima das variantes do modulo NTSC, que ja estao na tabela nessa hora)
         static const bool s_ujLogOn = std::getenv("PS2_UN5_UJLOG") != nullptr;
-        if (uj && !g_ujAnimOrig && (s_ujLogOn || g_uj60))
+        if (uj && !g_ujAnimOrig && (s_ujLogOn || g_ujHooks))
         {
             if (s_ujLogOn)
                 g_ujLog = std::fopen("un5_uj.log", "w");
             g_ujAnimOrig = runtime.lookupFunction(0x001BF9A0u);
             if (g_ujAnimOrig)
                 runtime.replaceFunction(0x001BF9A0u, &ujAnimLog);
-            if (g_uj60)
+            if (g_ujHooks)
             {
                 g_ujBloomOrig = runtime.lookupFunction(0x0037CAB0u);
                 g_ujTimelineOrig = runtime.lookupFunction(0x0037C270u);
@@ -667,8 +671,11 @@ namespace
             g_ujAnimCarry.clear();
             g_ujBloomFrame.clear();
             g_ujPlayCalls.clear();
+            // a opcao do F1 vale do comeco ao fim de cada UJ (trocar no meio misturaria os dois ritmos)
+            g_uj60 = uj && g_ujHooks && ps2VideoSettings().ujInterp.load(std::memory_order_relaxed);
             if (g_requested == 2u && wantedFps() != 30)
-                std::fprintf(stderr, "[UN5 fps] Ultimate Jutsu %s: %s\n", uj ? "comecou" : "terminou", uj ? "25 fps (PAL)" : "volta ao escolhido");
+                std::fprintf(stderr, "[UN5 fps] Ultimate Jutsu %s: %s\n", uj ? "comecou" : "terminou",
+                             uj ? (g_uj60 ? "interpolado no ritmo escolhido" : "25 fps (PAL)") : "volta ao escolhido");
         }
         apply(current());
     }
@@ -851,19 +858,19 @@ namespace
             else if (e[0] == 'p' || e[0] == 'P')
                 g_un5FpsEvPal = 1;
         }
-        if (const char *e = std::getenv("PS2_UN5_UJ60"); e && e[0] == '1')
+        if (const char *e = std::getenv("PS2_UN5_UJ60"); !e || e[0] != '0')
         {
             g_ujPlayOrig = runtime.lookupFunction(0x001B8F90u);
             if (g_ujPlayOrig)
             {
                 runtime.replaceFunction(0x001B8F90u, &ujPlayHook);
-                g_uj60 = true;
+                g_ujHooks = true;
             }
             if (const char *i = std::getenv("PS2_UN5_UJ_INTERP"); i && i[0] == '0')
                 g_ujInterp = false;
             g_ujTrsOrig = runtime.lookupFunction(0x001A0270u);
             g_ujCamOrig = runtime.lookupFunction(0x0019FB10u);
-            if (g_uj60 && g_ujInterp && g_ujTrsOrig && g_ujCamOrig)
+            if (g_ujHooks && g_ujInterp && g_ujTrsOrig && g_ujCamOrig)
             {
                 runtime.replaceFunction(0x001A0270u, &ujTrsHook);
                 runtime.replaceFunction(0x0019FB10u, &ujCamHook);

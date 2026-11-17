@@ -2443,13 +2443,20 @@ void PS2DebugPanel::drawSettings()
                     ImGui::SameLine();
                     ImGui::RadioButton("120", &fps, 120);
                     s.fps = fps;
+                    bool ujInterp = s.ujInterp.load();
+                    if (ImGui::Checkbox("Ultimate Jutsu interpolado", &ujInterp))
+                        s.ujInterp = ujInterp;
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Ligado: os Ultimate Jutsu rodam no ritmo escolhido, com a animacao (gravada a 25\n"
+                                          "quadros) interpolada. Desligado: rodam a 25 fps como no PAL. Vale no proximo UJ.");
                     const int active = s.activeFps.load();
                     if (active == 25)
                         ImGui::TextDisabled("Ultimate Jutsu: 25 fps (PAL), como o audio dele");
                     else if (active > 0 && active != fps)
                         ImGui::TextDisabled("agora %d fps (filmes ficam no ritmo deles)", active);
                     else
-                        ImGui::TextDisabled("muda na hora; nos Ultimate Jutsu fica sempre 25 (PAL)");
+                        ImGui::TextDisabled(ujInterp ? "muda na hora; Ultimate Jutsu interpolado no mesmo ritmo"
+                                                     : "muda na hora; nos Ultimate Jutsu fica 25 (PAL)");
                 }
 
                 ImGui::EndTabItem();

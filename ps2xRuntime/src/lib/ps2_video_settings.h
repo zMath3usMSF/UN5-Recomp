@@ -27,6 +27,9 @@ struct Ps2VideoSettings
     // (25 nos Ultimate Jutsu, 60 nos menus)
     std::atomic<int> fps{30};
     std::atomic<int> activeFps{0};
+    // Ultimate Jutsu no ritmo escolhido com o stream interpolado (un5_fps.cpp); desligado = 25 fps como no PAL.
+    // Vale a partir do proximo UJ.
+    std::atomic<bool> ujInterp{true};
 };
 
 // EeScheduler.cpp: 2 = NTSC forcado (PS2_VIDEO_MODE=NTSC), 3 = PAL, 0 = o que o jogo pedir.

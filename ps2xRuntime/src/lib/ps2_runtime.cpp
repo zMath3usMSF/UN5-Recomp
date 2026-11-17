@@ -1530,6 +1530,8 @@ namespace
                 const int f = std::atoi(value.c_str());
                 s.fps = f >= 120 ? 120 : (f >= 60 ? 60 : 30);
             }
+            else if (key == "uj_interp")
+                s.ujInterp = value != "0";
         }
     }
 }
@@ -1569,6 +1571,7 @@ static std::string buildSettingsIni()
     out << "filter=" << (s.linearFilter.load() ? "linear" : "nearest") << "\n";
     out << "render_scale=" << s.renderScale.load() << "\n";
     out << "fps=" << s.fps.load() << "\n";
+    out << "uj_interp=" << (s.ujInterp.load() ? 1 : 0) << "\n";
     out << "show_fps=" << (g_ps2ShowFps.load() ? 1 : 0) << "\n";
     out << "widescreen=" << (g_ps2Widescreen.load() ? 1 : 0) << "\n";
     ps2PadConfigWrite(out);
