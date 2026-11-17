@@ -1078,8 +1078,16 @@ struct GSGLBackend::Impl
     {
         GLuint tex = 0;
         uint64_t lastUse = 0;
+        size_t bytes = 0;
     };
     std::unordered_map<uint64_t, TexEntry> texByContent;
+    size_t texBytes = 0; // soma das texturas decodificadas: o limite de 2048 entradas sozinho deixava passar GBs
+    static size_t texBudget()
+    {
+        // PS2_GL_TEXCACHE_MB=N: orcamento das texturas decodificadas (padrao 512 MB)
+        static const size_t s_mb = [] { const char *e = std::getenv("PS2_GL_TEXCACHE_MB"); const int v = e ? std::atoi(e) : 0; return static_cast<size_t>(v > 0 ? v : 512); }();
+        return s_mb << 20;
+    }
     struct TexFast
     {
         uint64_t genHash = 0;
@@ -1159,6 +1167,7 @@ struct GSGLBackend::Impl
     }
     void statsTick()
     {
+        checkGlErrors();
         if (!statsOn())
             return;
         static auto s_t0 = std::chrono::steady_clock::now();
@@ -1174,6 +1183,33 @@ struct GSGLBackend::Impl
                      gst.scatters / secs, gst.scatterRects / secs);
         gst = GlStats{};
         s_t0 = now;
+    }
+
+    // Erro do OpenGL (falta de memoria da placa = texturas pretas/brancas e piscadas): no stderr, 1x por segundo no
+    // maximo, com o tamanho do cache de texturas e dos alvos para saber quem encheu a memoria.
+    void checkGlErrors()
+    {
+        static auto s_last = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        if (now - s_last < std::chrono::seconds(1))
+            return;
+        s_last = now;
+        GLenum err = glGetError();
+        if (err == GL_NO_ERROR)
+            return;
+        static uint32_t s_logs = 0;
+        uint32_t more = 0;
+        while (glGetError() != GL_NO_ERROR && more < 16u)
+            ++more;
+        if (s_logs >= 50u)
+            return;
+        ++s_logs;
+        size_t targetBytes = 0;
+        for (const auto &kv : targets)
+            targetBytes += static_cast<size_t>(kv.second.texW) * S * kTargetH * S * 4u;
+        std::fprintf(stderr, "[GS gl] erro OpenGL 0x%x%s (+%u) | texturas %zu (%.1f MB), alvos %zu (%.1f MB), escala %dx\n", err,
+                     err == 0x0505 ? " (sem memoria na placa)" : "", more, texByContent.size(), texBytes / 1048576.0, targets.size(),
+                     targetBytes / 1048576.0, S);
     }
 
     explicit Impl(GSCpuBackend &m) : mem(m) {}
@@ -1567,6 +1603,7 @@ struct GSGLBackend::Impl
         for (auto &kv : texByContent)
             glDeleteTextures(1, &kv.second.tex);
         texByContent.clear();
+        texBytes = 0;
         texFast.clear();
         pageGen.fill(0u);
         ++pageEpoch;
@@ -2931,7 +2968,8 @@ struct GSGLBackend::Impl
             return it->second.tex;
         }
 
-        if (texByContent.size() >= 2048u)
+        const size_t newBytes = static_cast<size_t>(w) * h * 4u;
+        if (texByContent.size() >= 2048u || texBytes + newBytes > texBudget())
         {
             flushBatch();
             std::vector<std::pair<uint64_t, uint64_t>> byAge;
@@ -2943,9 +2981,17 @@ struct GSGLBackend::Impl
             {
                 auto e = texByContent.find(byAge[i].second);
                 glDeleteTextures(1, &e->second.tex);
+                texBytes -= e->second.bytes;
                 texByContent.erase(e);
             }
             lastTex.valid = false;
+            static uint32_t s_evictLogs = 0;
+            if (s_evictLogs < 20u)
+            {
+                ++s_evictLogs;
+                std::fprintf(stderr, "[GS gl] cache de texturas cheio: metade descartada (%zu restantes, %.1f MB)\n", texByContent.size(),
+                             texBytes / 1048576.0);
+            }
         }
 
         scratch.resize(static_cast<size_t>(w) * h);
@@ -2961,7 +3007,8 @@ struct GSGLBackend::Impl
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(w), static_cast<GLsizei>(h), 0, GL_RGBA, GL_UNSIGNED_BYTE, scratch.data());
-        texByContent.emplace(content, TexEntry{t, useSerial});
+        texByContent.emplace(content, TexEntry{t, useSerial, newBytes});
+        texBytes += newBytes;
         return t;
     }
 
