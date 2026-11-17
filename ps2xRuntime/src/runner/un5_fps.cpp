@@ -524,16 +524,15 @@ namespace
         // quadro do jogo perdido vira atraso que os quadros seguintes recuperam (a 60 sobra folga: 0,42 por quadro).
         const uint64_t ticks = std::max<uint64_t>(tick - tick0 + 1u, lastTicks + 1u);
         lastTicks = ticks;
-        static std::unordered_map<uint32_t, uint64_t> s_applied;
-        uint64_t &applied = s_applied[st];
-        if (found == g_ujPlayCalls.end())
-            applied = 0;
-        const uint64_t due = ticks * 25u / static_cast<uint64_t>(fps);
-        const uint64_t before = applied;
-        if (applied < due)
-            ++applied;
-        const uint64_t after = applied;
-        const bool behind = applied < due;
+        // o quadro devido sai do relogio e e comparado com o quadro REAL do stream (+0x90): o jogo nao chama o player em
+        // todo quadro (falha uma vez a cada ~12 vsyncs), e um contador proprio saia de sincronia (o stream andava ~21/s e
+        // atrasava em relacao ao audio). +1: como no PAL, a primeira chamada ja mostra o quadro 1.
+        uint32_t frame = 0;
+        std::memcpy(&frame, rdram + st + 0x90u, 4);
+        const uint64_t due = ticks * 25u / static_cast<uint64_t>(fps) + 1u;
+        const uint64_t before = 0;
+        const uint64_t after = frame < due ? 1u : 0u;
+        const bool behind = static_cast<uint64_t>(frame) + 1u < due;
         const uint64_t calls = ticks;
         const int16_t step = static_cast<int16_t>((after - before) * 0x100u);
         std::memcpy(rdram + st + 0x9Cu, &step, 2);
