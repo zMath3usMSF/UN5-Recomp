@@ -140,3 +140,46 @@ def parse_model(ccs, c):
 
 def verts(ccs, mesh):
     return [struct.unpack_from('<hhh', ccs.data, mesh.pos_off + i * 6) for i in range(mesh.count)]
+
+
+def anim_subchunks(ccs, c):
+    """Yield (type, payload offset, frame) of the sub-chunks of an animation chunk."""
+    d = ccs.data
+    p, end, frame = c.off + 12, c.off + c.size, 0
+    while p + 8 <= end:
+        t = struct.unpack_from('<H', d, p)[0]
+        size = struct.unpack_from('<I', d, p + 4)[0] * 4
+        q = p + 8
+        if t == 0xFF01:
+            frame = struct.unpack_from('<i', d, q)[0]
+            if frame < 0:
+                return
+        yield t, q, frame
+        p = q + size
+
+
+def object_position_x_offsets(ccs, names):
+    """File offsets of every X position float of the given objects: clump bind
+    pose, animation controllers (constant or keyframed) and object frames."""
+    d = ccs.data
+    u32 = lambda o: struct.unpack_from('<I', d, o)[0]
+    nm = lambda i: ccs.names[i][0] if i < len(ccs.names) else ''
+    out = []
+    for c in ccs.chunks:
+        if c.type == T_CLUMP and ccs.version > 0x110:
+            n = u32(c.off + 4)
+            bones = c.off + 8 + 4 * n
+            for j in range(n):
+                if nm(u32(c.off + 8 + 4 * j)) in names:
+                    out.append(bones + j * 36)
+        elif c.type == 0x0700:
+            for t, q, _ in anim_subchunks(ccs, c):
+                if t == 0x0102 and nm(u32(q)) in names:
+                    flags, r = u32(q + 4), q + 8
+                    if flags & 7 == 1:
+                        out.append(r)
+                    elif flags & 7 == 2:
+                        out += [r + 4 + 16 * k + 4 for k in range(u32(r))]
+                elif t == 0x0101 and nm(u32(q)) in names and not u32(q + 4) & 2:
+                    out.append(q + 8)
+    return out

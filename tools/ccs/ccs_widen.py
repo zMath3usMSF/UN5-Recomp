@@ -1,16 +1,21 @@
-"""Stretch 4:3 menu backgrounds of UN5 CCS files horizontally for widescreen.
+"""Make 16:9 copies of UN5 menu CCS files (read only while widescreen is on).
 
 Background = flat rigid mesh (y constant, drawn in the XZ plane), few
 vertices, about a full screen wide, roughly 4:3.  Its X coordinates are
 multiplied by FACTOR around the model origin, like the UN6 mod did by hand
 (MDL_mode_back, MDL_xb_back, MDL_back_panel, MDL_char_back01: x * 1.5).
 
-Every language variant (NAME_F/_G/_I/_S/...) is processed too.  Originals
-are copied once to <ROFS>/../ROFS_widescreen_backup/<rel path> and the patch
-is always applied from that backup, so re-running is idempotent and
---restore puts the originals back.
+Animated pieces that frame a 4:3 screen (BATTLEGAUGE start-battle gears and
+pipes) are moved to the 16:9 edges instead: X of their root objects (bind pose
+and every position key) is scaled by 4/3, the inverse of the 0.75 HUD scale.
 
-usage: ccs_widen.py ROFS_DIR [--dry-run] [--restore] [--factor 1.5]
+Every language variant (NAME_F/_G/_I/_S/...) is processed too.  The results go
+to <ROFS>/../ROFS_WIDE/<rel path>; the runtime (ps2_vfs.cpp) reads that copy
+only while widescreen is on, so DATA/ROFS keeps the original files.  Older
+versions of this tool patched ROFS in place and kept the originals in
+ROFS_widescreen_backup: they are put back into ROFS.
+
+usage: ccs_widen.py ROFS_DIR [--dry-run] [--factor 1.5]
 """
 import argparse
 import gzip
@@ -39,6 +44,11 @@ FORCE = {
 PLANE_ONLY = {'MDL_back00': 0}
 # never touch (matched by the heuristic but kept 4:3 in the mod)
 SKIP = {'MDL_vschar_cover1', 'MDL_vschar_cover2'}
+
+# root objects of animated pieces: X position * ANIM_FACTOR (children follow)
+ANIM_ROOTS = {f'OBJ_xc_{n}{side}' for n in ('oya1', 'oya2', 'oya3', 'gear1', 'gear2', 'parts2')
+              for side in ('', 'r')}
+ANIM_FACTOR = 4 / 3
 
 MAX_VERTS, MIN_WIDTH, MIN_ASPECT, MAX_ASPECT = 8, 480, 1.15, 1.7
 
@@ -83,6 +93,12 @@ def widen(data, factor, log):
             xs = [p[0] for p in sel]
             log(f'    {c.name} mesh{i} {len(sel)}/{len(v)}v x {min(xs)}..{max(xs)} * {f}')
             changed += 1
+    xs = ccslib.object_position_x_offsets(ccs, ANIM_ROOTS)
+    for o in xs:
+        struct.pack_into('<f', data, o, struct.unpack_from('<f', data, o)[0] * ANIM_FACTOR)
+    if xs:
+        log(f'    {len(xs)} X positions of animated pieces * {ANIM_FACTOR:.4f}')
+        changed += 1
     return changed
 
 
@@ -101,36 +117,33 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('rofs')
     ap.add_argument('--dry-run', action='store_true')
-    ap.add_argument('--restore', action='store_true')
     ap.add_argument('--factor', type=float, default=1.5)
     a = ap.parse_args()
     root = os.path.abspath(a.rofs)
     backup = os.path.join(os.path.dirname(root), 'ROFS_widescreen_backup')
+    wide = os.path.join(os.path.dirname(root), 'ROFS_WIDE')
     total = 0
     for base in FILES:
         for rel in variants(root, base):
             src = os.path.join(root, rel)
             bak = os.path.join(backup, rel)
-            if a.restore:
-                if os.path.exists(bak):
-                    shutil.copy2(bak, src)
-                    print(f'restored {rel}')
-                continue
-            orig = bak if os.path.exists(bak) else src
-            data, gz = ccslib.load(orig)
+            if os.path.exists(bak) and not a.dry_run:
+                shutil.copy2(bak, src)  # undo the old in-place patch
+            data, gz = ccslib.load(bak if os.path.exists(bak) else src)
             print(f'{rel}{" (gz)" if gz else ""}')
             n = widen(data, a.factor, print)
             total += n
-            if a.dry_run or not n:
+            dst = os.path.join(wide, rel)
+            if a.dry_run:
                 continue
-            if not os.path.exists(bak):
-                os.makedirs(os.path.dirname(bak), exist_ok=True)
-                shutil.copy2(src, bak)
-            out = gzip.compress(bytes(data)) if gz else bytes(data)
-            with open(src, 'wb') as fp:
-                fp.write(out)
-    if not a.restore:
-        print(f'{total} meshes {"would be " if a.dry_run else ""}stretched; backup: {backup}')
+            if not n:
+                if os.path.exists(dst):
+                    os.remove(dst)
+                continue
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, 'wb') as fp:
+                fp.write(gzip.compress(bytes(data)) if gz else bytes(data))
+    print(f'{total} models {"would be " if a.dry_run else ""}changed -> {wide}')
 
 
 if __name__ == '__main__':

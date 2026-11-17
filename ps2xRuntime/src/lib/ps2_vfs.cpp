@@ -11,6 +11,10 @@
 #include <cstring>
 #include <limits>
 #include <utility>
+#include <atomic>
+#include <cwchar>
+
+extern std::atomic<bool> g_ps2Widescreen; // ps2_runtime.cpp (F1 > Video)
 
 namespace
 {
@@ -144,6 +148,26 @@ namespace
                 return false;
         }
         return true;
+    }
+
+    // Widescreen: DATA\ROFS_WIDE guarda copias dos arquivos de DATA\ROFS feitas para 16:9 (tools/ccs/ccs_widen.py:
+    // fundos dos menus esticados, pecas do BATTLEGAUGE nos cantos). Com o widescreen ligado o jogo le a copia.
+    std::filesystem::path widescreenVariant(const std::filesystem::path &path)
+    {
+        std::filesystem::path wide;
+        bool swapped = false;
+        for (const auto &part : path)
+        {
+            if (!swapped && _wcsicmp(part.c_str(), L"ROFS") == 0)
+            {
+                wide /= L"ROFS_WIDE";
+                swapped = true;
+            }
+            else
+                wide /= part;
+        }
+        std::error_code error;
+        return swapped && std::filesystem::is_regular_file(wide, error) ? wide : path;
     }
 
     std::time_t toTimeT(std::filesystem::file_time_type value)
@@ -305,6 +329,8 @@ bool PS2Vfs::resolveHostPath(std::string_view path, const PS2VfsMounts &mounts, 
     if (base.empty() || !safeRelativePath(parsed.path, relative))
         return false;
     result = (base / relative).lexically_normal();
+    if (g_ps2Widescreen.load(std::memory_order_relaxed))
+        result = widescreenVariant(result);
     return true;
 }
 
