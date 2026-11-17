@@ -504,15 +504,26 @@ namespace
         if (found == g_ujPlayCalls.end())
             lastTicks = 0;
         // quadros do stream desde o comeco = quadros do jogo * 25/fps
-        // vsyncs desde o comeco (o vsync roda no ritmo escolhido: 60 Hz, ou 120 Hz pelo override); ao menos 1 por chamada
+        // vsyncs desde o comeco (o vsync roda no ritmo escolhido: 60 Hz, ou 120 Hz pelo override); ao menos 1 por chamada.
+        // No maximo 1 quadro do stream por chamada: os golpes do UJ (0x367790) disparam quando o quadro do stream e
+        // IGUAL ao da tabela e a fila e sequencial, entao um quadro pulado perderia o golpe e travaria os seguintes. Um
+        // quadro do jogo perdido vira atraso que os quadros seguintes recuperam (a 60 sobra folga: 0,42 por quadro).
         const uint64_t ticks = std::max<uint64_t>(tick - tick0 + 1u, lastTicks + 1u);
-        const uint64_t before = lastTicks * 25u / static_cast<uint64_t>(fps);
         lastTicks = ticks;
-        const uint64_t after = ticks * 25u / static_cast<uint64_t>(fps);
+        static std::unordered_map<uint32_t, uint64_t> s_applied;
+        uint64_t &applied = s_applied[st];
+        if (found == g_ujPlayCalls.end())
+            applied = 0;
+        const uint64_t due = ticks * 25u / static_cast<uint64_t>(fps);
+        const uint64_t before = applied;
+        if (applied < due)
+            ++applied;
+        const uint64_t after = applied;
+        const bool behind = applied < due;
         const uint64_t calls = ticks;
         const int16_t step = static_cast<int16_t>((after - before) * 0x100u);
         std::memcpy(rdram + st + 0x9Cu, &step, 2);
-        g_ujFrac = static_cast<float>(calls * 25u % static_cast<uint64_t>(fps)) / static_cast<float>(fps);
+        g_ujFrac = behind ? 1.0f : static_cast<float>(calls * 25u % static_cast<uint64_t>(fps)) / static_cast<float>(fps);
         uint32_t scene = 0;
         std::memcpy(&scene, rdram + st + 0x78u, 4);
         g_ujScene = scene & 0x01FFFFFFu;
