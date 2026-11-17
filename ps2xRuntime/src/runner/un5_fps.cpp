@@ -298,9 +298,23 @@ namespace
     PS2Runtime::RecompiledFunction g_ujAnimOrig = nullptr, g_ujStreamOrig = nullptr;
     FILE *g_ujLog = nullptr;
     uint32_t g_ujLogLines = 0;
+    // UJ a 60/120 (g_uj60): no PAL o UJ inteiro (efeitos 0x368848/0x3689f4, personagens 0x733b44/0x781xxx, gerenciador
+    // de efeitos) avanca o delta cheio por quadro de 25 fps; o ritmo normal do mod de fps (delta >> shift, 30 por
+    // segundo) deixava efeitos e animacoes 20% fora do tempo do stream. Durante o UJ o delta efetivo vira delta * 25/fps,
+    // com a sobra guardada por animacao; 0x1bf9dc ainda faz >> shift, entao o valor passado e o desejado << shift.
+    std::unordered_map<uint32_t, uint32_t> g_ujAnimCarry; // sobra em 1/fps de unidade, por animacao
+    int ujActiveFps(); // abaixo
     void ujAnimLog(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1bf9a0(anim, delta, a2)
     {
         const uint32_t a = getRegU32(ctx, 4) & 0x01FFFFFFu, d = getRegU32(ctx, 5), ra = getRegU32(ctx, 31);
+        if (const int fps = ujActiveFps(); fps > 25 && a && !g_un5FpsAnimFull)
+        {
+            uint32_t &carry = g_ujAnimCarry[a];
+            const uint64_t num = static_cast<uint64_t>(d) * 25u + carry;
+            const uint32_t emit = static_cast<uint32_t>(num / static_cast<uint64_t>(fps));
+            carry = static_cast<uint32_t>(num % static_cast<uint64_t>(fps));
+            ctx->r[5] = _mm_set_epi64x(0, static_cast<int64_t>(emit << g_un5FpsShift));
+        }
         uint32_t t0 = 0, t1 = 0;
         if (a)
             std::memcpy(&t0, rdram + a + 0xF0u, 4);
@@ -568,15 +582,21 @@ namespace
         }
         g_battle = st != 0u;
         const bool uj = inUltimateJutsu(rdram);
-        if (uj && !g_ujAnimOrig && std::getenv("PS2_UN5_UJLOG"))
+        // instalados no primeiro UJ (por cima das variantes do modulo NTSC, que ja estao na tabela nessa hora)
+        static const bool s_ujLogOn = std::getenv("PS2_UN5_UJLOG") != nullptr;
+        if (uj && !g_ujAnimOrig && (s_ujLogOn || g_uj60))
         {
-            g_ujLog = std::fopen("un5_uj.log", "w");
+            if (s_ujLogOn)
+                g_ujLog = std::fopen("un5_uj.log", "w");
             g_ujAnimOrig = runtime.lookupFunction(0x001BF9A0u);
-            g_ujStreamOrig = runtime.lookupFunction(0x001B92C0u);
             if (g_ujAnimOrig)
                 runtime.replaceFunction(0x001BF9A0u, &ujAnimLog);
-            if (g_ujStreamOrig)
-                runtime.replaceFunction(0x001B92C0u, &ujStreamLog);
+            if (s_ujLogOn)
+            {
+                g_ujStreamOrig = runtime.lookupFunction(0x001B92C0u);
+                if (g_ujStreamOrig)
+                    runtime.replaceFunction(0x001B92C0u, &ujStreamLog);
+            }
         }
         if (g_ujLog && uj != g_uj)
         {
@@ -587,6 +607,7 @@ namespace
         {
             g_uj = uj;
             g_ujTrs.clear();
+            g_ujAnimCarry.clear();
             g_ujPlayCalls.clear();
             if (g_requested == 2u && wantedFps() != 30)
                 std::fprintf(stderr, "[UN5 fps] Ultimate Jutsu %s: %s\n", uj ? "comecou" : "terminou", uj ? "25 fps (PAL)" : "volta ao escolhido");
@@ -816,8 +837,26 @@ namespace
     }
 }
 
+namespace
+{
+    // UJ a 60/120 (PS2_UN5_UJ60): o fps do momento, ou 0 fora do UJ
+    int ujActiveFps()
+    {
+        if (!g_uj60 || !g_uj)
+            return 0;
+        return ps2VideoSettings().activeFps.load(std::memory_order_relaxed);
+    }
+}
+
 int un5FpsFrameStep()
 {
+    // no UJ o que roda "um de cada k quadros" (gerenciador de efeitos 0x355730 etc.) roda 25 vezes por segundo, como no
+    // PAL: anda nos quadros do jogo em que quadros * 25/fps passa de um inteiro
+    if (const int fps = ujActiveFps(); fps > 25)
+    {
+        const uint64_t f = g_ps2GameFrames.load(std::memory_order_relaxed);
+        return (f + 1u) * 25u / static_cast<uint64_t>(fps) != f * 25u / static_cast<uint64_t>(fps) ? 1 : 0;
+    }
     return g_un5FpsShift && !jkpStepNow() ? 0 : 1;
 }
 
