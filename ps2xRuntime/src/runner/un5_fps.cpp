@@ -177,6 +177,7 @@ namespace
     uint32_t g_requested = 1; // vsyncs por quadro que o jogo pediu
     uint32_t g_written = 0;   // o que o controle deixou em Disp+1 (0 = nada ainda)
     bool g_uj = false;
+    bool g_uj60 = false; // PS2_UN5_UJ60=1: UJ no ritmo escolhido com o stream a 25 quadros por segundo (ujPlayHook)
     bool g_battle = false;
     uint32_t g_battleStatus = ~0u;
     int g_appliedUs = -1;
@@ -242,7 +243,9 @@ namespace
 
     State current()
     {
-        if (g_requested == 2u && g_uj)
+        // [diag] PS2_UN5_UJ_KEEP=1: o UJ fica no ritmo escolhido (sem voltar a 25 fps)
+        static const bool s_ujKeep = std::getenv("PS2_UN5_UJ_KEEP") != nullptr;
+        if (g_requested == 2u && g_uj && !s_ujKeep && !g_uj60)
             return {0, 2u, 20000u, 25};
         static const bool s_battleOnly = []
         {
@@ -289,7 +292,75 @@ namespace
         ps2VideoSettings().activeFps.store(s.fps, std::memory_order_relaxed);
     }
 
-    void onVsync(PS2Runtime &, uint8_t *rdram, uint64_t tick)
+    // [diag] PS2_UN5_UJLOG=1: un5_uj.log com as chamadas do avanco de animacao (0x1bf9a0) e do leitor de stream
+    // (0x1b92c0) durante o Ultimate Jutsu (instalado no primeiro UJ, por cima da variante do modulo NTSC)
+    PS2Runtime::RecompiledFunction g_ujAnimOrig = nullptr, g_ujStreamOrig = nullptr;
+    FILE *g_ujLog = nullptr;
+    uint32_t g_ujLogLines = 0;
+    void ujAnimLog(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1bf9a0(anim, delta, a2)
+    {
+        const uint32_t a = getRegU32(ctx, 4) & 0x01FFFFFFu, d = getRegU32(ctx, 5), ra = getRegU32(ctx, 31);
+        uint32_t t0 = 0, t1 = 0;
+        if (a)
+            std::memcpy(&t0, rdram + a + 0xF0u, 4);
+        g_ujAnimOrig(rdram, ctx, runtime);
+        if (a)
+            std::memcpy(&t1, rdram + a + 0xF0u, 4);
+        if (g_uj && g_ujLog && g_ujLogLines < 200000u)
+        {
+            ++g_ujLogLines;
+            std::fprintf(g_ujLog, "A v%llu f%llu anim=%06x d=%u ra=%06x t=%u->%u\n", (unsigned long long)g_un5FpsVsyncTick,
+                         (unsigned long long)g_ps2GameFrames.load(std::memory_order_relaxed), a, d, ra, t0, t1);
+        }
+    }
+    void ujStreamLog(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1b92c0(anim, frame, alvo)
+    {
+        const uint32_t a = getRegU32(ctx, 4) & 0x01FFFFFFu, f0 = getRegU32(ctx, 5), f1 = getRegU32(ctx, 6), ra = getRegU32(ctx, 31);
+        g_ujStreamOrig(rdram, ctx, runtime);
+        if (g_uj && g_ujLog && g_ujLogLines < 200000u)
+        {
+            ++g_ujLogLines;
+            std::fprintf(g_ujLog, "S v%llu anim=%06x %u->%u ra=%06x\n", (unsigned long long)g_un5FpsVsyncTick, a, f0, f1, ra);
+        }
+    }
+
+    // Ultimate Jutsu a 60/120 (PS2_UN5_UJ60=1): o UJ fica no ritmo escolhido e o stream (gravado a 25 quadros, um por
+    // quadro do jogo no PAL) anda 25/fps quadro por quadro do jogo. 0x1b8f90(stream) soma a velocidade +0x9C (8.8) na
+    // sobra +0x9E, mas guarda a sobra com sinal em 8 bits: abaixo de 0x100 nunca avanca. Entao cada chamada usa 0x100
+    // quando o acumulador exato cruza um quadro e 0 nas outras (a chamada tem de acontecer: ela apaga as notas do quadro
+    // anterior, ccAnmNote::DelAll, que senao disparariam de novo).
+    PS2Runtime::RecompiledFunction g_ujPlayOrig = nullptr;
+    uint32_t g_ujPlayStream = 0;
+    uint64_t g_ujPlayCalls = 0;
+    void ujPlayHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1b8f90(stream)
+    {
+        const uint32_t st = getRegU32(ctx, 4) & 0x01FFFFFFu;
+        const int fps = ps2VideoSettings().activeFps.load(std::memory_order_relaxed);
+        int16_t speed = 0;
+        if (st)
+            std::memcpy(&speed, rdram + st + 0x9Cu, 2);
+        if (!g_uj || !st || fps <= 25 || (speed != 0x100 && st != g_ujPlayStream))
+        {
+            g_ujPlayOrig(rdram, ctx, runtime);
+            return;
+        }
+        if (st != g_ujPlayStream)
+        {
+            g_ujPlayStream = st;
+            g_ujPlayCalls = 0;
+        }
+        // quadros do stream desde o comeco = quadros do jogo * 25/fps
+        const uint64_t before = g_ujPlayCalls * 25u / static_cast<uint64_t>(fps);
+        ++g_ujPlayCalls;
+        const uint64_t after = g_ujPlayCalls * 25u / static_cast<uint64_t>(fps);
+        const int16_t step = static_cast<int16_t>((after - before) * 0x100u);
+        std::memcpy(rdram + st + 0x9Cu, &step, 2);
+        g_ujPlayOrig(rdram, ctx, runtime);
+        const int16_t normal = 0x100;
+        std::memcpy(rdram + st + 0x9Cu, &normal, 2);
+    }
+
+    void onVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
     {
         g_rdram = rdram;
         g_un5FpsVsyncTick = tick;
@@ -302,6 +373,21 @@ namespace
         }
         g_battle = st != 0u;
         const bool uj = inUltimateJutsu(rdram);
+        if (uj && !g_ujAnimOrig && std::getenv("PS2_UN5_UJLOG"))
+        {
+            g_ujLog = std::fopen("un5_uj.log", "w");
+            g_ujAnimOrig = runtime.lookupFunction(0x001BF9A0u);
+            g_ujStreamOrig = runtime.lookupFunction(0x001B92C0u);
+            if (g_ujAnimOrig)
+                runtime.replaceFunction(0x001BF9A0u, &ujAnimLog);
+            if (g_ujStreamOrig)
+                runtime.replaceFunction(0x001B92C0u, &ujStreamLog);
+        }
+        if (g_ujLog && uj != g_uj)
+        {
+            std::fprintf(g_ujLog, "== UJ %s v%llu\n", uj ? "comecou" : "terminou", (unsigned long long)tick);
+            std::fflush(g_ujLog);
+        }
         if (uj != g_uj)
         {
             g_uj = uj;
@@ -488,6 +574,15 @@ namespace
                 g_un5FpsEv = 0;
             else if (e[0] == 'p' || e[0] == 'P')
                 g_un5FpsEvPal = 1;
+        }
+        if (const char *e = std::getenv("PS2_UN5_UJ60"); e && e[0] == '1')
+        {
+            g_ujPlayOrig = runtime.lookupFunction(0x001B8F90u);
+            if (g_ujPlayOrig)
+            {
+                runtime.replaceFunction(0x001B8F90u, &ujPlayHook);
+                g_uj60 = true;
+            }
         }
         g_hitDelayOrig = runtime.lookupFunction(0x0022BBE0u);
         if (g_hitDelayOrig)
