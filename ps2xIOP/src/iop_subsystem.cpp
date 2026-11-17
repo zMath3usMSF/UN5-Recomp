@@ -7,13 +7,35 @@
 #include "module_factories.h"
 #include "ps2x/iop/ps2_path.h"
 
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
 #include <sstream>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
 namespace ps2x::iop
 {
+    namespace
+    {
+        bool iopThreadRequested()
+        {
+            static const bool s_on = []
+            {
+                const char *e = std::getenv("PS2_IOP_THREAD");
+                const bool on = !(e && e[0] == '0'); // ligado por padrao desde 2026-11-16
+                std::fprintf(stderr, "[IOP] %s\n", on ? "thread propria (PS2_IOP_THREAD=0 volta para a thread do EE)" : "na thread do EE");
+                return on;
+            }();
+            return s_on;
+        }
+    }
+
     class IopSubsystem::Impl
     {
     public:
@@ -87,7 +109,89 @@ namespace ps2x::iop
         std::string lastError;
         detail::IopModuleManager moduleManager;
         detail::IopEmulator emulator;
+
+        // O IOP roda numa thread propria (PS2_IOP_THREAD=0 desliga). O EE so soma os ciclos (orcamento) e a thread os consome em
+        // pedacos, entao o IOP nunca passa do EE. Tudo que mexe no emulador pega o mutex (recursivo: o codigo do IOP chama
+        // o host, que volta em readMemory/writeMemory). O RPC do EE alcanca o IOP antes (roda o pendente) como no modo antigo.
+        static bool threadRequested() { return iopThreadRequested(); }
+        static constexpr uint64_t kWakeEeCycles = 1u << 16;  // acorda a thread a cada ~0.2 ms de tempo do EE
+        static constexpr uint64_t kChunkEeCycles = 1u << 14; // pedaco por posse do mutex (~2k ciclos do IOP)
+        mutable std::recursive_mutex mutex;
+        std::mutex wakeMutex;
+        std::condition_variable wakeCv;
+        std::atomic<uint64_t> pendingEe{0};
+        std::atomic<bool> sleeping{false};
+        std::atomic<bool> stopping{false};
+        std::thread worker;
+
+        void runPendingLocked()
+        {
+            uint64_t take = pendingEe.exchange(0u, std::memory_order_acq_rel);
+            if (take)
+                emulator.runEeCycles(take);
+        }
+
+        void workerLoop()
+        {
+            while (!stopping.load(std::memory_order_acquire))
+            {
+                if (pendingEe.load(std::memory_order_acquire) < kWakeEeCycles)
+                {
+                    std::unique_lock<std::mutex> lock(wakeMutex);
+                    sleeping.store(true, std::memory_order_release);
+                    wakeCv.wait_for(lock, std::chrono::milliseconds(2), [&]
+                                    { return stopping.load(std::memory_order_acquire) || pendingEe.load(std::memory_order_acquire) >= kWakeEeCycles; });
+                    sleeping.store(false, std::memory_order_release);
+                }
+                uint64_t take = pendingEe.exchange(0u, std::memory_order_acq_rel);
+                while (take && !stopping.load(std::memory_order_relaxed))
+                {
+                    const uint64_t chunk = take < kChunkEeCycles ? take : kChunkEeCycles;
+                    {
+                        std::lock_guard<std::recursive_mutex> lock(mutex);
+                        emulator.runEeCycles(chunk);
+                    }
+                    take -= chunk;
+                }
+            }
+        }
+
+        void addEeCycles(uint64_t eeCycles)
+        {
+            if (!worker.joinable())
+                worker = std::thread([this] { workerLoop(); });
+            const uint64_t now = pendingEe.fetch_add(eeCycles, std::memory_order_acq_rel) + eeCycles;
+            if (now >= kWakeEeCycles && now - eeCycles < kWakeEeCycles && sleeping.load(std::memory_order_acquire))
+                wakeCv.notify_one();
+        }
+
+        void stopWorker()
+        {
+            if (!worker.joinable())
+                return;
+            stopping.store(true, std::memory_order_release);
+            wakeCv.notify_one();
+            worker.join();
+            stopping.store(false, std::memory_order_release);
+        }
+
+        ~Impl() { stopWorker(); }
     };
+
+    namespace
+    {
+        // trava o emulador so no modo com thread (no modo antigo tudo ja roda na thread do EE)
+        struct IopLock
+        {
+            std::unique_lock<std::recursive_mutex> lock;
+            explicit IopLock(std::recursive_mutex &m)
+                : lock(m, std::defer_lock)
+            {
+                if (iopThreadRequested())
+                    lock.lock();
+            }
+        };
+    }
 
     IopSubsystem::IopSubsystem(IopHost &host)
         : m_impl(std::make_unique<Impl>(host))
@@ -100,6 +204,8 @@ namespace ps2x::iop
 
     void IopSubsystem::reset()
     {
+        m_impl->stopWorker();
+        m_impl->pendingEe.store(0u);
         m_impl->moduleManager.reset();
         m_impl->loadOutcomes.clear();
         m_impl->loggedLoadPaths.clear();
@@ -117,6 +223,7 @@ namespace ps2x::iop
 
     ModuleLoadResult IopSubsystem::loadModule(std::string_view path, const void *arguments, uint32_t argumentSize)
     {
+        IopLock guard(m_impl->mutex);
         const ParsedPs2Path parsed = parsePs2Path(path);
         if (!parsed)
             return {true, -1, -1};
@@ -148,6 +255,7 @@ namespace ps2x::iop
 
     ModuleLoadResult IopSubsystem::loadModuleBuffer(uint32_t guestAddress, const void *arguments, uint32_t argumentSize)
     {
+        IopLock guard(m_impl->mutex);
         // A buffer carries no path, so name it by the library it exports (UN5's MODULES.BIN is
         // sio2man, padman, mcman, mcserv, libsd, sdrdrv, modmidi, modhsyn, cdvdstm). Modules
         // we already provide as HLE stay HLE: the physical libsd would drive SPU2 registers
@@ -182,6 +290,7 @@ namespace ps2x::iop
 
     bool IopSubsystem::stopModule(int32_t moduleId, int32_t *result)
     {
+        IopLock guard(m_impl->mutex);
         if (m_impl->moduleManager.stopHle(moduleId, result))
         {
             m_impl->rebuildRoutes();
@@ -196,7 +305,10 @@ namespace ps2x::iop
 
     void IopSubsystem::runEeCycles(uint64_t eeCycles) noexcept
     {
-        m_impl->emulator.runEeCycles(eeCycles);
+        if (Impl::threadRequested())
+            m_impl->addEeCycles(eeCycles);
+        else
+            m_impl->emulator.runEeCycles(eeCycles);
     }
 
     const ExecutionFault &IopSubsystem::fault() const noexcept
@@ -206,6 +318,7 @@ namespace ps2x::iop
 
     RpcAbi IopSubsystem::selectRpcAbi(const RpcAbiRequest &request) const
     {
+        IopLock guard(m_impl->mutex);
         for (const auto &service : m_impl->coreServices)
         {
             if (service && m_impl->serviceActive(*service))
@@ -222,6 +335,7 @@ namespace ps2x::iop
 
     bool IopSubsystem::canBindRpc(uint32_t sid) const noexcept
     {
+        IopLock guard(m_impl->mutex);
         if (m_impl->routes.find(sid) != m_impl->routes.end())
         {
             return true;
@@ -231,6 +345,9 @@ namespace ps2x::iop
 
     RpcResult IopSubsystem::handleRpc(const RpcRequest &request)
     {
+        IopLock guard(m_impl->mutex);
+        if (Impl::threadRequested())
+            m_impl->runPendingLocked();
         const auto route = m_impl->routes.find(request.sid);
         detail::IopService *hle = route != m_impl->routes.end() ? route->second : nullptr;
 
@@ -244,6 +361,7 @@ namespace ps2x::iop
 
     void IopSubsystem::onSifTransfer(const SifTransfer &transfer)
     {
+        IopLock guard(m_impl->mutex);
         for (auto &service : m_impl->coreServices)
         {
             if (service && m_impl->serviceActive(*service))
@@ -256,26 +374,31 @@ namespace ps2x::iop
 
     uint32_t IopSubsystem::allocateMemory(uint32_t size, uint32_t alignment)
     {
+        IopLock guard(m_impl->mutex);
         return m_impl->emulator.allocateMemory(size, alignment);
     }
 
     bool IopSubsystem::freeMemory(uint32_t address)
     {
+        IopLock guard(m_impl->mutex);
         return m_impl->emulator.freeMemory(address);
     }
 
     bool IopSubsystem::readMemory(uint32_t address, void *destination, size_t size) const
     {
+        IopLock guard(m_impl->mutex);
         return m_impl->emulator.readMemory(address, destination, size);
     }
 
     bool IopSubsystem::writeMemory(uint32_t address, const void *source, size_t size)
     {
+        IopLock guard(m_impl->mutex);
         return m_impl->emulator.writeMemory(address, source, size);
     }
 
     bool IopSubsystem::zeroMemory(uint32_t address, size_t size)
     {
+        IopLock guard(m_impl->mutex);
         return m_impl->emulator.zeroMemory(address, size);
     }
 
@@ -286,6 +409,7 @@ namespace ps2x::iop
 
     DebugSnapshot IopSubsystem::debugSnapshot() const
     {
+        IopLock guard(m_impl->mutex);
         DebugSnapshot snapshot;
         snapshot.emulatorCycles = m_impl->emulator.cycles();
         snapshot.emulatorInstructions = m_impl->emulator.instructions();
