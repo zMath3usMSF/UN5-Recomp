@@ -331,22 +331,31 @@ namespace
     }
     // Bloom/blur do UJ (strfilter): 0x37cab0(filtro, quadro do stream) so usa o quadro na primeira chamada; depois avanca
     // a linha do tempo (0x37c270, que move os keyframes do bloom e do blur, 0x37ec50/0x37edf0) um passo fixo +0x8B4 por
-    // quadro do jogo: 25 passos por segundo no PAL, 60/120 aqui (o bloom adiantava). No UJ o passo vira passo * 25/fps.
+    // quadro do jogo: no PAL um passo por quadro do stream, 60/120 aqui (o bloom adiantava). No UJ o passo vira passo *
+    // quadros do stream desde a chamada anterior (o argumento): preso ao stream como no PAL, sem se separar dele quando
+    // um quadro do jogo se perde (o reposicionamento absoluto do script, +0x54 < 0, saltava).
     PS2Runtime::RecompiledFunction g_ujBloomOrig = nullptr;
     struct UjBloom
     {
-        uint32_t step, emitted, carry; // passo original (+0x8B4), ultimo escrito, sobra
+        uint32_t step, emitted, frame; // passo original (+0x8B4), ultimo escrito, quadro do stream da chamada anterior
     };
     std::unordered_map<uint32_t, UjBloom> g_ujBloomCarry;
     void ujBloomHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x37cab0(filtro, quadro)
     {
-        const uint32_t f = getRegU32(ctx, 4) & 0x01FFFFFFu;
+        const uint32_t f = getRegU32(ctx, 4) & 0x01FFFFFFu, frame = getRegU32(ctx, 5);
         int32_t started = -1;
         if (f)
             std::memcpy(&started, rdram + f + 0x54u, 4);
         const int fps = ujActiveFps();
         if (!f || fps <= 25 || started < 0)
         {
+            if (f && fps > 25)
+            {
+                // reposicionado no quadro do stream: a contagem recomeca dele
+                uint32_t cur = 0;
+                std::memcpy(&cur, rdram + f + 0x8B4u, 4);
+                g_ujBloomCarry.insert_or_assign(f, UjBloom{cur, cur, frame});
+            }
             g_ujBloomOrig(rdram, ctx, runtime);
             return;
         }
@@ -355,12 +364,14 @@ namespace
         auto it = g_ujBloomCarry.find(f);
         // o passo original fica guardado: se a thread do EE trocar no meio da chamada, a restauracao abaixo nao roda e a
         // memoria fica com o passo escalado (que nao pode ser escalado de novo)
-        if (it == g_ujBloomCarry.end() || (cur != it->second.step && cur != it->second.emitted))
-            it = g_ujBloomCarry.insert_or_assign(f, UjBloom{cur, cur, 0}).first;
+        if (it == g_ujBloomCarry.end())
+            it = g_ujBloomCarry.emplace(f, UjBloom{cur, cur, frame > 0u ? frame - 1u : 0u}).first;
+        else if (cur != it->second.step && cur != it->second.emitted)
+            it->second.step = cur; // o script trocou o passo
         UjBloom &b = it->second;
-        const uint64_t num = static_cast<uint64_t>(b.step) * 25u + b.carry;
-        b.emitted = static_cast<uint32_t>(num / static_cast<uint64_t>(fps));
-        b.carry = static_cast<uint32_t>(num % static_cast<uint64_t>(fps));
+        const uint32_t frames = frame >= b.frame && frame - b.frame < 16u ? frame - b.frame : 0u;
+        b.frame = frame;
+        b.emitted = b.step * frames;
         std::memcpy(rdram + f + 0x8B4u, &b.emitted, 4);
         g_ujBloomOrig(rdram, ctx, runtime);
         std::memcpy(rdram + f + 0x8B4u, &b.step, 4);
