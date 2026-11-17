@@ -20,6 +20,7 @@
 #include <cstring>
 #include <utility>
 #include <atomic>
+#include <unordered_map>
 
 uint32_t ps2ForcedVideoMode();            // EeScheduler.cpp: 2 = NTSC forcado
 void ps2SetVBlankOverrideUs(uint32_t us); // EeScheduler.cpp: periodo do vsync por cima do modo (0 = o do modo)
@@ -329,9 +330,160 @@ namespace
     // sobra +0x9E, mas guarda a sobra com sinal em 8 bits: abaixo de 0x100 nunca avanca. Entao cada chamada usa 0x100
     // quando o acumulador exato cruza um quadro e 0 nas outras (a chamada tem de acontecer: ela apaga as notas do quadro
     // anterior, ccAnmNote::DelAll, que senao disparariam de novo).
+    // Interpolacao do stream do UJ (com o UJ a 60/120): a imagem fica um quadro do stream atras (40 ms) e anda entre o
+    // quadro anterior e o atual pela fracao exata do tempo. Os handlers do stream aplicam as transformacoes por
+    // 0x1a0270(objeto, pos, rot, escala) (ObjectFrame, 0x1b9ca0) e 0x19fb10(camera, pos, rot) (CameraFrame, 0x1ba140; FOV
+    // em camera+0xC); ambas montam a matriz na hora. No quadro real guarda o alvo e aplica a mistura; nos quadros
+    // parados chama de novo com a mistura. Saltos grandes (corte de camera, teletransporte) nao interpolam.
+    struct UjTrs
+    {
+        float prev[9], target[9]; // pos, rot (rad), escala (camera: FOV no [6])
+        bool cam;
+        uint64_t frame;  // ultimo quadro real do stream em que o handler aplicou (so esses sao reaplicados)
+        uint32_t scene;  // camera: *(stream+0x78), que guarda a copia de pos (+0x30) e rot (+0x20) da camera
+    };
+    std::unordered_map<uint32_t, UjTrs> g_ujTrs;
+    bool g_ujInterp = true; // PS2_UN5_UJ_INTERP=0 desliga
+    bool g_ujApplying = false;
+    float g_ujFrac = 0.0f;
+    uint64_t g_ujFrameSerial = 0; // quadros reais do stream aplicados (todas as streams)
+    uint32_t g_ujScene = 0;       // *(stream+0x78) do stream sendo aplicado
+    PS2Runtime::RecompiledFunction g_ujTrsOrig = nullptr, g_ujCamOrig = nullptr;
+
+    void ujMix(const UjTrs &e, float t, float out[9])
+    {
+        constexpr float kPi = 3.14159265f;
+        bool snap = false;
+        float d[9];
+        for (int i = 0; i < 9; ++i)
+        {
+            d[i] = e.target[i] - e.prev[i];
+            if (i >= 3 && i < 6)
+            {
+                while (d[i] > kPi)
+                    d[i] -= 2.0f * kPi;
+                while (d[i] < -kPi)
+                    d[i] += 2.0f * kPi;
+                snap |= std::fabs(d[i]) > 1.05f; // ~60 graus num quadro do stream
+            }
+        }
+        snap |= d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > 200.0f * 200.0f;
+        for (int i = 0; i < 9; ++i)
+            out[i] = snap ? e.target[i] : e.prev[i] + d[i] * t;
+    }
+
+    void rdVec(const uint8_t *rdram, uint32_t a, float *v) { std::memcpy(v, rdram + (a & 0x01FFFFFFu), 12); }
+    void wrVec(uint8_t *rdram, uint32_t a, const float *v) { std::memcpy(rdram + (a & 0x01FFFFFFu), v, 12); }
+
+    UjTrs &ujEntry(uint32_t obj, const float v[9], bool cam)
+    {
+        auto it = g_ujTrs.find(obj);
+        // novo, ou sem aplicacao no quadro anterior (escondido, recriado): comeca parado no valor novo
+        if (it == g_ujTrs.end() || it->second.frame + 1u < g_ujFrameSerial)
+        {
+            UjTrs e{};
+            std::memcpy(e.prev, v, sizeof(e.prev));
+            std::memcpy(e.target, v, sizeof(e.target));
+            e.cam = cam;
+            e.frame = g_ujFrameSerial;
+            e.scene = g_ujScene;
+            return g_ujTrs.insert_or_assign(obj, e).first->second;
+        }
+        std::memcpy(it->second.target, v, sizeof(it->second.target));
+        it->second.frame = g_ujFrameSerial;
+        it->second.scene = g_ujScene;
+        return it->second;
+    }
+
+    bool ujMoving(const UjTrs &e) { return std::memcmp(e.prev, e.target, sizeof(e.prev)) != 0; }
+
+    void ujTrsHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1a0270(objeto, pos, rot, escala)
+    {
+        const uint32_t ra = getRegU32(ctx, 31);
+        if (!g_ujApplying || ra < 0x1B9CA0u || ra >= 0x1BA074u)
+        {
+            g_ujTrsOrig(rdram, ctx, runtime);
+            return;
+        }
+        const uint32_t obj = getRegU32(ctx, 4) & 0x01FFFFFFu, pa = getRegU32(ctx, 5), qa = getRegU32(ctx, 6), sa = getRegU32(ctx, 7);
+        float v[9], out[9];
+        rdVec(rdram, pa, v);
+        rdVec(rdram, qa, v + 3);
+        rdVec(rdram, sa, v + 6);
+        ujMix(ujEntry(obj, v, false), g_ujFrac, out);
+        wrVec(rdram, pa, out);
+        wrVec(rdram, qa, out + 3);
+        wrVec(rdram, sa, out + 6);
+        g_ujTrsOrig(rdram, ctx, runtime);
+        wrVec(rdram, pa, v);
+        wrVec(rdram, qa, v + 3);
+        wrVec(rdram, sa, v + 6);
+    }
+
+    void ujCamHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x19fb10(camera, pos, rot)
+    {
+        const uint32_t ra = getRegU32(ctx, 31);
+        if (!g_ujApplying || ra != 0x1BA218u)
+        {
+            g_ujCamOrig(rdram, ctx, runtime);
+            return;
+        }
+        const uint32_t cam = getRegU32(ctx, 4) & 0x01FFFFFFu, pa = getRegU32(ctx, 5), qa = getRegU32(ctx, 6);
+        float v[9] = {}, out[9];
+        rdVec(rdram, pa, v);
+        rdVec(rdram, qa, v + 3);
+        std::memcpy(&v[6], rdram + cam + 0xCu, 4);
+        ujMix(ujEntry(cam, v, true), g_ujFrac, out);
+        wrVec(rdram, pa, out);
+        wrVec(rdram, qa, out + 3);
+        std::memcpy(rdram + cam + 0xCu, &out[6], 4);
+        g_ujCamOrig(rdram, ctx, runtime); // o handler copia estes vetores (ja misturados) para a cena em seguida
+    }
+
+    // quadro parado: reaplica a mistura em todos os objetos/cameras do stream (vetores numa area livre abaixo da pilha)
+    int ujReapply(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (g_ujTrs.empty() || !g_ujTrsOrig || !g_ujCamOrig)
+            return 0;
+        int n = 0;
+        const R5900Context saved = *ctx;
+        const uint32_t scratch = ((getRegU32(ctx, 29) - 0x400u) & ~0xFu) & 0x01FFFFFFu;
+        float out[9];
+        for (const auto &[obj, e] : g_ujTrs)
+        {
+            if (e.frame != g_ujFrameSerial || !ujMoving(e))
+                continue;
+            ++n;
+            ujMix(e, g_ujFrac, out);
+            wrVec(rdram, scratch, out);
+            wrVec(rdram, scratch + 0x10u, out + 3);
+            wrVec(rdram, scratch + 0x20u, out + 6);
+            ctx->r[4] = _mm_set_epi64x(0, static_cast<int64_t>(obj));
+            ctx->r[5] = _mm_set_epi64x(0, static_cast<int64_t>(scratch));
+            ctx->r[6] = _mm_set_epi64x(0, static_cast<int64_t>(scratch + 0x10u));
+            ctx->r[7] = _mm_set_epi64x(0, static_cast<int64_t>(scratch + 0x20u));
+            ctx->r[29] = _mm_set_epi64x(0, static_cast<int64_t>(scratch - 0x100u));
+            if (e.cam)
+            {
+                std::memcpy(rdram + obj + 0xCu, &out[6], 4);
+                g_ujCamOrig(rdram, ctx, runtime);
+                if (e.scene)
+                {
+                    wrVec(rdram, e.scene + 0x30u, out);
+                    wrVec(rdram, e.scene + 0x20u, out + 3);
+                }
+            }
+            else
+                g_ujTrsOrig(rdram, ctx, runtime);
+        }
+        *ctx = saved;
+        return n;
+    }
+
     PS2Runtime::RecompiledFunction g_ujPlayOrig = nullptr;
-    uint32_t g_ujPlayStream = 0;
-    uint64_t g_ujPlayCalls = 0;
+    // vsync do comeco de cada stream (um UJ pode tocar mais de um): o tempo do stream e o tempo real, entao um quadro do
+    // jogo perdido (cena pesada) avanca 2 quadros do stream de uma vez em vez de atrasar em relacao ao audio
+    std::unordered_map<uint32_t, uint64_t> g_ujPlayCalls;
     void ujPlayHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1b8f90(stream)
     {
         const uint32_t st = getRegU32(ctx, 4) & 0x01FFFFFFu;
@@ -339,23 +491,55 @@ namespace
         int16_t speed = 0;
         if (st)
             std::memcpy(&speed, rdram + st + 0x9Cu, 2);
-        if (!g_uj || !st || fps <= 25 || (speed != 0x100 && st != g_ujPlayStream))
+        if (!g_uj || !st || fps <= 25 || (speed != 0x100 && speed != 0))
         {
             g_ujPlayOrig(rdram, ctx, runtime);
             return;
         }
-        if (st != g_ujPlayStream)
-        {
-            g_ujPlayStream = st;
-            g_ujPlayCalls = 0;
-        }
+        const uint64_t tick = g_un5FpsVsyncTick;
+        const auto found = g_ujPlayCalls.find(st);
+        const uint64_t tick0 = found != g_ujPlayCalls.end() ? found->second : (g_ujPlayCalls[st] = tick);
+        static std::unordered_map<uint32_t, uint64_t> s_lastTicks;
+        uint64_t &lastTicks = s_lastTicks[st];
+        if (found == g_ujPlayCalls.end())
+            lastTicks = 0;
         // quadros do stream desde o comeco = quadros do jogo * 25/fps
-        const uint64_t before = g_ujPlayCalls * 25u / static_cast<uint64_t>(fps);
-        ++g_ujPlayCalls;
-        const uint64_t after = g_ujPlayCalls * 25u / static_cast<uint64_t>(fps);
+        // vsyncs desde o comeco (o vsync roda no ritmo escolhido: 60 Hz, ou 120 Hz pelo override); ao menos 1 por chamada
+        const uint64_t ticks = std::max<uint64_t>(tick - tick0 + 1u, lastTicks + 1u);
+        const uint64_t before = lastTicks * 25u / static_cast<uint64_t>(fps);
+        lastTicks = ticks;
+        const uint64_t after = ticks * 25u / static_cast<uint64_t>(fps);
+        const uint64_t calls = ticks;
         const int16_t step = static_cast<int16_t>((after - before) * 0x100u);
         std::memcpy(rdram + st + 0x9Cu, &step, 2);
+        g_ujFrac = static_cast<float>(calls * 25u % static_cast<uint64_t>(fps)) / static_cast<float>(fps);
+        uint32_t scene = 0;
+        std::memcpy(&scene, rdram + st + 0x78u, 4);
+        g_ujScene = scene & 0x01FFFFFFu;
+        if (step)
+        {
+            ++g_ujFrameSerial;
+            for (auto &[obj, e] : g_ujTrs)
+                std::memcpy(e.prev, e.target, sizeof(e.prev));
+        }
+        g_ujApplying = g_ujInterp;
+        const auto t0 = std::chrono::steady_clock::now();
         g_ujPlayOrig(rdram, ctx, runtime);
+        g_ujApplying = false;
+        const auto t1 = std::chrono::steady_clock::now();
+        int moved = 0;
+        if (!step && g_ujInterp)
+            moved = ujReapply(rdram, ctx, runtime);
+        if (g_ujLog && g_ujLogLines < 200000u)
+        {
+            ++g_ujLogLines;
+            const auto t2 = std::chrono::steady_clock::now();
+            std::fprintf(g_ujLog, "P v%llu f%llu st=%06x step=%d frac=%.2f objs=%zu moved=%d play=%lldus reapply=%lldus\n",
+                         (unsigned long long)tick, (unsigned long long)g_ps2GameFrames.load(std::memory_order_relaxed), st,
+                         step / 0x100, g_ujFrac, g_ujTrs.size(), moved,
+                         (long long)std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count(),
+                         (long long)std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count());
+        }
         const int16_t normal = 0x100;
         std::memcpy(rdram + st + 0x9Cu, &normal, 2);
     }
@@ -391,6 +575,8 @@ namespace
         if (uj != g_uj)
         {
             g_uj = uj;
+            g_ujTrs.clear();
+            g_ujPlayCalls.clear();
             if (g_requested == 2u && wantedFps() != 30)
                 std::fprintf(stderr, "[UN5 fps] Ultimate Jutsu %s: %s\n", uj ? "comecou" : "terminou", uj ? "25 fps (PAL)" : "volta ao escolhido");
         }
@@ -583,6 +769,17 @@ namespace
                 runtime.replaceFunction(0x001B8F90u, &ujPlayHook);
                 g_uj60 = true;
             }
+            if (const char *i = std::getenv("PS2_UN5_UJ_INTERP"); i && i[0] == '0')
+                g_ujInterp = false;
+            g_ujTrsOrig = runtime.lookupFunction(0x001A0270u);
+            g_ujCamOrig = runtime.lookupFunction(0x0019FB10u);
+            if (g_uj60 && g_ujInterp && g_ujTrsOrig && g_ujCamOrig)
+            {
+                runtime.replaceFunction(0x001A0270u, &ujTrsHook);
+                runtime.replaceFunction(0x0019FB10u, &ujCamHook);
+            }
+            else
+                g_ujInterp = false;
         }
         g_hitDelayOrig = runtime.lookupFunction(0x0022BBE0u);
         if (g_hitDelayOrig)
