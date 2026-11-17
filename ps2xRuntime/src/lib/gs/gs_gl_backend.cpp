@@ -2318,6 +2318,68 @@ struct GSGLBackend::Impl
     // A CPU vai ler (bp, bw, psm, retangulo): precisa de algo que so a GPU tem em t?
     bool readNeedsGpu(const Target &t, uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
     {
+        static const bool s_fast = [] { const char *e = std::getenv("PS2_GL_READFAST"); return !(e && e[0] == '0'); }();
+        static const bool s_check = [] { const char *e = std::getenv("PS2_GL_READCHECK"); return e && e[0] == '1'; }();
+        if (s_check)
+        {
+            const bool fast = readNeedsGpuFast(t, bp, bw, psm, x0, y0, x1, y1);
+            const bool slow = readNeedsGpuSlow(t, bp, bw, psm, x0, y0, x1, y1);
+            static uint64_t s_n = 0, s_bad = 0;
+            ++s_n;
+            if (fast != slow && ++s_bad <= 20u)
+                std::fprintf(stderr, "[GL readcheck] diferente: rapido=%d lento=%d alvo fbp=%u fbw=%u psm=%x le bp=%u bw=%u psm=%x %u,%u-%u,%u\n", fast, slow,
+                             t.fbp, t.fbw, t.psm, bp, bw, psm, x0, y0, x1, y1);
+            if ((s_n & 0xFFFFu) == 0u)
+                std::fprintf(stderr, "[GL readcheck] %llu conferidas, %llu diferentes\n", static_cast<unsigned long long>(s_n), static_cast<unsigned long long>(s_bad));
+            return slow;
+        }
+        return s_fast ? readNeedsGpuFast(t, bp, bw, psm, x0, y0, x1, y1) : readNeedsGpuSlow(t, bp, bw, psm, x0, y0, x1, y1);
+    }
+    bool readNeedsGpuFast(const Target &t, uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
+    {
+        {
+            // Mesmo percurso do footprintOn (leitura), sem montar a lista e parando no primeiro bloco que so a GPU tem.
+            BlockGeom g;
+            const int tl = layout32(t.psm);
+            if (tl < 0 || t.fbw == 0u || t.fbw * 64u > static_cast<uint32_t>(kTargetW) || !blockGeom(psm, g))
+                return true;
+            if (x1 <= x0 || y1 <= y0)
+                return false;
+            if (static_cast<uint64_t>((x1 - x0) / g.bw + 2u) * ((y1 - y0) / g.bh + 2u) > 65536u)
+                return true;
+            const uint8_t *tpos = tl == 0 ? kPosC32 : kPosZ32;
+            const uint32_t ppr = std::max<uint32_t>(1u, std::max<uint32_t>(bw, 1u) * 64u / g.pw);
+            const uint32_t tBase = t.fbp * 32u;
+            const uint32_t dy0 = t.dirtyY0, dy1 = std::min<uint32_t>(t.dirtyY1, kTargetH);
+            for (uint32_t cy0 = (y0 / g.bh) * g.bh; cy0 < y1; cy0 += g.bh)
+                for (uint32_t cx0 = (x0 / g.bw) * g.bw; cx0 < x1; cx0 += g.bw)
+                {
+                    const uint32_t blk = g.table[((cy0 % g.ph) / g.bh) * g.cols + (cx0 % g.pw) / g.bw];
+                    const uint32_t rel = (bp + ((cy0 / g.ph) * ppr + cx0 / g.pw) * 32u + blk - tBase) & 16383u;
+                    const uint32_t tp = rel >> 5, pos = tpos[rel & 31u];
+                    const uint32_t rx = (tp % t.fbw) * 64u + (pos & 7u) * 8u, ry = (tp / t.fbw) * 32u + (pos >> 3) * 8u;
+                    if (ry >= static_cast<uint32_t>(kTargetH))
+                        continue;
+                    uint32_t ry0 = ry, ry1 = ry + 8u;
+                    if (g.word32)
+                    {
+                        const uint32_t sy0 = std::max(cy0, y0), sy1 = std::min(cy0 + g.bh, y1);
+                        const bool full = sy0 == cy0 && sy1 == cy0 + g.bh && std::max(cx0, x0) == cx0 && std::min(cx0 + g.bw, x1) == cx0 + g.bw;
+                        if (!full)
+                        {
+                            ry0 = ry + (sy0 - cy0);
+                            ry1 = ry + (sy1 - cy0);
+                        }
+                    }
+                    const uint32_t a0 = std::max(ry0, dy0), a1 = std::min(ry1, dy1);
+                    if (a1 > a0 && !maskCovers(t, rx, a0, rx + 8u, a1))
+                        return true;
+                }
+            return false;
+        }
+    }
+    bool readNeedsGpuSlow(const Target &t, uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
+    {
         footRects.clear();
         if (!footprintOn(t, bp, bw, psm, x0, y0, x1, y1, false, footRects))
             return true;
