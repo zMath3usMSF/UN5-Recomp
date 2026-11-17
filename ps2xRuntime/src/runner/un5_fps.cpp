@@ -951,6 +951,37 @@ int un5FpsFrameStep()
     return g_un5FpsShift && !jkpStepNow() ? 0 : 1;
 }
 
+// Gate do gerenciador de efeitos 0x355730 (entrada da funcao, ra = quem chamou: 0x313b60 tick de interface ou o thunk
+// 0x3bd960). [diag] PS2_UN5_FX_GATE=0 desliga (anda todo quadro, como antes de f370d52); a cada 20 s loga quantas
+// chamadas foram puladas por chamador.
+int un5FpsFxStep(uint32_t ra)
+{
+    static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_FX_GATE"); return !(e && e[0] == '0'); }();
+    const int step = s_on ? un5FpsFrameStep() : 1;
+    static uint32_t s_ra[4] = {}, s_run[4] = {}, s_skip[4] = {};
+    static auto s_t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 4; ++i)
+        if (s_ra[i] == ra || s_ra[i] == 0u)
+        {
+            s_ra[i] = ra;
+            ++(step ? s_run : s_skip)[i];
+            break;
+        }
+    const auto now = std::chrono::steady_clock::now();
+    if (now - s_t0 >= std::chrono::seconds(20))
+    {
+        s_t0 = now;
+        std::fprintf(stderr, "[UN5 fx] gate %s:", s_on ? "ligado" : "DESLIGADO");
+        for (int i = 0; i < 4 && s_ra[i]; ++i)
+        {
+            std::fprintf(stderr, " ra=0x%x anda=%u pula=%u;", s_ra[i], s_run[i], s_skip[i]);
+            s_run[i] = s_skip[i] = 0u;
+        }
+        std::fprintf(stderr, "\n");
+    }
+    return step;
+}
+
 int un5FpsHitGate(uint32_t victim)
 {
     if (!g_un5FpsShift || !g_un5FpsHit)

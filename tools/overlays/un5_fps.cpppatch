@@ -41,6 +41,7 @@ float un5FpsWidgetScale();                                               // src/
 int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n); // src/runner/un5_fps.cpp
 int un5FpsFrameStep();                                                   // src/runner/un5_fps.cpp: 1 = anda neste quadro
 int un5FpsMapSw(int bit);                                                // 0x236600: PS2_UN5_FPS_MAPSW (bits 1 contadores, 2 deslocamento, 4 interpolacao)
+int un5FpsFxStep(uint32_t ra);                                           // src/runner/un5_fps.cpp: gerenciador de efeitos anda agora
 int un5FpsHitGate(uint32_t victim);                                      // src/runner/un5_fps.cpp: 1 = pode aceitar hit
 %end
 
@@ -544,7 +545,7 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 # 0x3bd960 (thunk de outro gerenciador); so avanca num de cada k quadros do jogo em 60/120 fps. O gate fica na entrada
 # da funcao (antes do prologo) para valer nos dois chamadores.
 @before 0x355730
-    if (!un5FpsFrameStep()) {
+    if (!un5FpsFxStep(GPR_U32(ctx, 31))) {
         ctx->pc = GPR_U32(ctx, 31);
         return;
     }
