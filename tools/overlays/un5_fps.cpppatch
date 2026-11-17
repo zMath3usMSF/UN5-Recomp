@@ -19,6 +19,7 @@ void un5WideCamScaleSet(uint32_t obj);
 void un5WideDiag(uint32_t func, const uint8_t *rdram, R5900Context *ctx);       // [diag] PS2_WIDE_LOG: un5_wide_rects.txt
 void un5WideSpriteFull(uint8_t *rdram, uint32_t obj);                          // src/runner/un5_overrides.cpp: sprites de tela cheia
 void un5WideSpriteRestore(uint8_t *rdram);
+void un5WideCharselPanels(uint8_t *rdram);                                      // src/runner/un5_overrides.cpp: fundo dos icones da selecao
 extern unsigned g_un5WideHits[];                                                // [diag] PS2_WIDE_LOG: execucoes por ponto
 extern uint32_t g_un5WideHitAddr[];
 #define un5WideHit(n, a) (++g_un5WideHits[n], g_un5WideHitAddr[n] = (a))
@@ -696,6 +697,19 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 # do segundo objeto de tela (o da HUD/2D); o mod troca o 1.0 de f12 por 0.75 (lui 0x3f80 -> 0x3f40). So vale no boot.
 @replace 0x10ee48
     SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3F40u : 0x3F80u) << 16));
+
+# Widescreen (mod do usuario): fundo dos icones da selecao de personagem. O init estatico 0x5e6160 calcula os dois paineis
+# (x, y, largura, altura em 0x5ba250 + 10*jogador; largura/altura tambem em 0x5dd558/0x5dd560): o mod troca a soma da
+# largura 20 -> 121 e os centros 126/386 -> 76/438. Como o init so roda no boot, 0x3c6e04 (cria os paineis a partir da
+# tabela) refaz a conta com o widescreen atual.
+@replace 0x5e6198
+    SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x42F2u : 0x41A0u) << 16));
+@replace 0x5e6210
+    SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x4298u : 0x42FCu) << 16));
+@replace 0x5e6250
+    SET_GPR_S32(ctx, 3, (int32_t)((un5WideOn() ? 0x43DBu : 0x43C1u) << 16));
+@before 0x3c6e04
+    un5WideCharselPanels(rdram);
 
 # ==== WIDESCREEN (gerado por tools/overlays/gen_wide_patch.py) ====
 # Widescreen do mod do usuario (UN6) sem a memoria extra dele: a escala X da HUD (0.75) fica em 0x10ee48 acima e

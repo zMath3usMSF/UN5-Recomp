@@ -177,6 +177,29 @@ void un5WideSpriteRestore(uint8_t *rdram)
     g_un5WideSprObj = 0u;
 }
 
+// Fundo dos icones da selecao de personagem: a mesma conta do init 0x5e6160 (com as constantes do mod no widescreen),
+// refeita quando os paineis sao criados (0x3c6e04) para seguir o widescreen em tempo real.
+void un5WideCharselPanels(uint8_t *rdram)
+{
+    const bool wide = un5WideOn() != 0;
+    int16_t s[2];
+    std::memcpy(s, rdram + 0x5BA234u, sizeof(s));
+    const float w = (216.0f + static_cast<float>(s[0] * 2) - 40.0f) + (wide ? 121.0f : 20.0f);
+    const float h = (80.0f + static_cast<float>(s[1] * 2) - 12.0f) - 34.0f;
+    const float half = w / 2.0f;
+    std::memcpy(rdram + 0x5DD558u, &w, sizeof(w));
+    std::memcpy(rdram + 0x5DD560u, &h, sizeof(h));
+    const int16_t wi = static_cast<int16_t>(static_cast<int32_t>(w)), hi = static_cast<int16_t>(static_cast<int32_t>(h));
+    const int16_t x0 = static_cast<int16_t>(static_cast<int32_t>((wide ? 76.0f : 126.0f) - half));
+    const int16_t x1 = static_cast<int16_t>(static_cast<int32_t>((wide ? 438.0f : 386.0f) - half));
+    std::memcpy(rdram + 0x5BA252u, &x0, 2);
+    std::memcpy(rdram + 0x5BA256u, &wi, 2);
+    std::memcpy(rdram + 0x5BA258u, &hi, 2);
+    std::memcpy(rdram + 0x5BA25Cu, &x1, 2);
+    std::memcpy(rdram + 0x5BA260u, &wi, 2);
+    std::memcpy(rdram + 0x5BA262u, &hi, 2);
+}
+
 namespace
 {
     uint32_t g_un5WideCams[32];
