@@ -25,11 +25,14 @@ FILES = ['CMN/GAUGE', 'CHARSEL1', 'ADV/ADVGAUGE', 'VS', 'MODESEL1', 'TITLE', 'SH
 
 # model name -> factor (None = default), applied even when the heuristic misses
 FORCE = {
-    'MDL_back00': None,       # CHARSEL1: curved 513-vertex background
+    'MDL_back00': None,       # CHARSEL1: 4-vertex quad + 509 decoration vertices
     'MDL_charline1': None,    # VS (mod)
     'MDL_charline2': None,
     'MDL_title_char': 1.357,  # TITLE (mod used 1.357)
 }
+# only the vertices on this plane (y) are stretched: the rest of the mesh are
+# decorations sharing the model (CHARSEL1 MDL_back00: quad at y=0, gears below)
+PLANE_ONLY = {'MDL_back00': 0}
 # never touch (matched by the heuristic but kept 4:3 in the mod)
 SKIP = {'MDL_vschar_cover1', 'MDL_vschar_cover2'}
 
@@ -64,13 +67,17 @@ def widen(data, factor, log):
                 f = factor
             else:
                 continue
+            plane = PLANE_ONLY.get(c.name)
             for k, (x, y, z) in enumerate(v):
+                if plane is not None and y != plane:
+                    continue
                 nx = round(x * f)
                 if not -32768 <= nx <= 32767:
                     raise ValueError(f'{c.name}: x {x}*{f} overflows int16')
                 struct.pack_into('<h', data, me.pos_off + k * 6, nx)
-            xs = [p[0] for p in v]
-            log(f'    {c.name} mesh{i} {len(v)}v x {min(xs)}..{max(xs)} * {f}')
+            sel = [p for p in v if plane is None or p[1] == plane]
+            xs = [p[0] for p in sel]
+            log(f'    {c.name} mesh{i} {len(sel)}/{len(v)}v x {min(xs)}..{max(xs)} * {f}')
             changed += 1
     return changed
 
