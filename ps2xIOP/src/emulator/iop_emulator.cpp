@@ -20,6 +20,9 @@
 #include "iop_trace.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <vector>
 #include <cctype>
 #include <map>
 #include <optional>
@@ -659,6 +662,47 @@ namespace ps2x::iop::detail
             servicingGuestCallbacks = false;
         }
 
+        // PS2_IOP_PROF=1: [IOP prof] a cada ~5 s, instrucoes por thread do IOP e os pcs onde as fatias terminam.
+        static bool iopProfOn()
+        {
+            static const bool s_on = [] { const char *e = std::getenv("PS2_IOP_PROF"); return e && e[0] == '1'; }();
+            return s_on;
+        }
+        struct IopProfThread
+        {
+            uint32_t entry = 0;
+            uint64_t instr = 0;
+            std::map<uint32_t, uint32_t> pcs;
+        };
+        std::map<int, IopProfThread> iopProf;
+        std::chrono::steady_clock::time_point iopProfLast = std::chrono::steady_clock::now();
+        void iopProfNote(int id, uint32_t entry, uint32_t pc, uint32_t ran)
+        {
+            IopProfThread &t = iopProf[id];
+            t.entry = entry;
+            t.instr += ran;
+            ++t.pcs[pc];
+            const auto now = std::chrono::steady_clock::now();
+            const double secs = std::chrono::duration<double>(now - iopProfLast).count();
+            if (secs < 5.0)
+                return;
+            iopProfLast = now;
+            uint64_t total = 0;
+            for (auto &kv : iopProf)
+                total += kv.second.instr;
+            std::fprintf(stderr, "[IOP prof] %.1f mi instr/s:", total / 1e6 / secs);
+            for (auto &kv : iopProf)
+            {
+                std::vector<std::pair<uint32_t, uint32_t>> v(kv.second.pcs.begin(), kv.second.pcs.end());
+                std::sort(v.begin(), v.end(), [](auto &a, auto &b) { return a.second > b.second; });
+                std::fprintf(stderr, " | t%d entry=%x %.2f mi/s pcs", kv.first, kv.second.entry, kv.second.instr / 1e6 / secs);
+                for (size_t i = 0; i < v.size() && i < 4u; ++i)
+                    std::fprintf(stderr, " %x:%u", v[i].first, v[i].second);
+            }
+            std::fprintf(stderr, "\n");
+            iopProf.clear();
+        }
+
         void runCycles(uint64_t cycles) noexcept
         {
             try
@@ -683,7 +727,9 @@ namespace ps2x::iop::detail
                         continue;
                     }
                     const uint64_t before = totalCycles;
-                    runCpu(next->cpu, static_cast<uint32_t>(std::min<uint64_t>(kDefaultSlice, target - totalCycles)));
+                    const uint32_t ran = runCpu(next->cpu, static_cast<uint32_t>(std::min<uint64_t>(kDefaultSlice, target - totalCycles)));
+                    if (iopProfOn())
+                        iopProfNote(next->id, next->entry, next->cpu.pc, ran);
                     kernel.endTimeslice(*next, kThreadReturnSentinel);
                     if (totalCycles == before)
                         ++totalCycles;
