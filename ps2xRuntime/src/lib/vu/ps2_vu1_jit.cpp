@@ -278,6 +278,64 @@ namespace
         static const bool s_on = [] { const char *e = std::getenv("PS2X_XGKICK_CHECK"); return e && e[0] == '1'; }();
         return s_on;
     }
+    // [diag] Pacote copiado inteiro no XGKICK com A+D para registrador inexistente (sobras de vertices: o programa grava
+    // o pacote depois do XGKICK e precisa do ritmo do PATH1, PS2X_XGKICK_PACED). Hash e endereco no stderr, poucas vezes
+    // por programa. No UN5 um A+D desses caiu no PABE (0x49) e deixou o cenario preto depois de um UJ.
+    void checkKickedPacket(const uint8_t *vu, uint32_t size, uint32_t addr, uint64_t hash)
+    {
+        if (size == 0u || (size & 15u) != 0u)
+            return;
+        static std::unordered_map<uint64_t, uint32_t> s_logged;
+        auto qw = [&](uint32_t a, uint64_t &lo, uint64_t &hi)
+        {
+            const uint32_t o = a % size;
+            std::memcpy(&lo, vu + o, 8);
+            std::memcpy(&hi, vu + o + 8, 8);
+        };
+        uint32_t a = addr;
+        for (uint32_t tags = 0; tags < 64u; ++tags)
+        {
+            uint64_t lo = 0, hi = 0;
+            qw(a, lo, hi);
+            const uint32_t nloop = static_cast<uint32_t>(lo & 0x7FFFu);
+            const bool eop = ((lo >> 15) & 1u) != 0u;
+            const uint32_t flg = static_cast<uint32_t>((lo >> 58) & 3u);
+            uint32_t nreg = static_cast<uint32_t>((lo >> 60) & 0xFu);
+            if (nreg == 0u)
+                nreg = 16u;
+            a += 16u;
+            if (flg == 0u)
+            {
+                for (uint32_t i = 0; i < nloop * nreg && i < 4096u; ++i, a += 16u)
+                {
+                    if (((hi >> ((i % nreg) * 4u)) & 0xFu) != 0xEu)
+                        continue;
+                    uint64_t dlo = 0, dhi = 0;
+                    qw(a, dlo, dhi);
+                    const uint32_t reg = static_cast<uint32_t>(dhi & 0xFFu);
+                    if (reg > 0x63u && reg != 0x7Fu)
+                    {
+                        uint32_t &n = s_logged[hash];
+                        if (n < 3u)
+                        {
+                            ++n;
+                            std::fprintf(stderr, "[vu1jit] XGKICK de %016llx em %u (qword) com A+D para o registrador inexistente 0x%02x no "
+                                                 "qword %u: o programa grava o pacote depois do XGKICK? (PS2X_XGKICK_PACED)\n",
+                                         static_cast<unsigned long long>(hash), addr / 16u, reg, (a - addr) / 16u);
+                        }
+                        return;
+                    }
+                }
+            }
+            else if (flg == 1u)
+                a += ((nloop * nreg + 1u) / 2u) * 16u;
+            else
+                a += nloop * 16u;
+            if (eop)
+                return;
+        }
+    }
+
     std::vector<uint8_t> s_xgSnap;
     uint32_t s_xgSnapSrc = 0;
     bool s_xgSnapValid = false;
@@ -463,7 +521,10 @@ void VU1Interpreter::jitXgkick(uint32_t qwordAddress)
             s_xgSnapValid = true;
         }
         if (xgkickMode() == 0 || xgkickCyclesPerQword() == 0u || !xgkickPaced(m_jitHash))
+        {
+            checkKickedPacket(m_activeVuData, size, m_xgkick.sourceAddress, m_jitHash);
             copyUpTo(~0u); // o pacote inteiro agora (modo antigo, ou programa fora da lista do ritmo)
+        }
     }
     publish();
 }
