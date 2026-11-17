@@ -1625,8 +1625,23 @@ void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
         break;
     }
     case GS_REG_PABE:
-        m_pabe = (value & 1u) != 0u;
+    {
+        const bool pabe = (value & 1u) != 0u;
+        // [diag] o UN5 deixava o PABE ligado depois de um UJ (cenario preto, efeitos brancos): cada mudanca no stderr
+        if (pabe != m_pabe)
+        {
+            static uint32_t s_logs = 0;
+            if (s_logs < 400u)
+            {
+                ++s_logs;
+                static const auto s_t0 = std::chrono::steady_clock::now();
+                std::fprintf(stderr, "[GS pabe] %d -> %d path%d t=%.3fs\n", m_pabe ? 1 : 0, pabe ? 1 : 0, g_un5CurGifPath,
+                             std::chrono::duration<double>(std::chrono::steady_clock::now() - s_t0).count());
+            }
+        }
+        m_pabe = pabe;
         break;
+    }
     case GS_REG_FOGCOL:
         m_fogR = static_cast<uint8_t>(value & 0xFFu);
         m_fogG = static_cast<uint8_t>((value >> 8) & 0xFFu);
