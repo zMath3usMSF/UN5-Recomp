@@ -1,0 +1,7 @@
+# Escritas do NTSCMode.pnach que o build_pnach.py ignora (--skip): inicio-fim em hex.
+#
+# Ultimate Jutsu: os STR do disco PAL sao gravados a 25 quadros e o UN5 roda os UJ a 50 Hz
+# (un5_fps.cpp), entao as correcoes NTSC do player de STR (constante /6 0x2AAAAAAB -> 0 em
+# 0x362F3C..0x37EE94, delay do bloom 0x133 -> 0x100 em 0x37C0FC/0x37C2A8/0x37C6C4) dessincronizavam
+# dano, efeitos e filtros de tela. Ficam os valores originais do PAL.
+362000-37FFFF

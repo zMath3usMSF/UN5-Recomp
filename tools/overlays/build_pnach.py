@@ -186,6 +186,7 @@ def main():
     ap.add_argument("--elf-name", default="SLES_556.05", help="nome do ELF para o override do jogo")
     ap.add_argument("--entry", default="0x00100008", help="entrada do ELF para o override do jogo")
     ap.add_argument("--cpp-patches", help="trocas de instrucao em C++ (ver o comeco deste arquivo)")
+    ap.add_argument("--skip", help="arquivo com faixas 'inicio-fim' (hex) cujas escritas do .pnach sao ignoradas")
     args = ap.parse_args()
 
     name = args.name.upper()
@@ -193,6 +194,16 @@ def main():
     pnach_name = os.path.basename(args.pnach)
     patches, skipped = parse_pnach(args.pnach)
     print("%s: %d escritas (%d de tipo nao suportado ignoradas)" % (pnach_name, len(patches), skipped))
+    if args.skip:
+        ranges = []
+        for ln in open(args.skip, encoding="utf-8"):
+            ln = ln.split("#")[0].strip()
+            if ln:
+                lo, _, hi = ln.partition("-")
+                ranges.append((int(lo, 16), int(hi or lo, 16)))
+        keep = [p for p in patches if not any(lo <= p[1] <= hi for lo, hi in ranges)]
+        print("--skip: %d escritas ignoradas" % (len(patches) - len(keep)))
+        patches = keep
 
     img = open(args.elf, "rb").read()
     phoff = struct.unpack_from("<I", img, 0x1C)[0]
