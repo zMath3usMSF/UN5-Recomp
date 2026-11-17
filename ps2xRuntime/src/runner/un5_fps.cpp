@@ -22,6 +22,11 @@
 #include <atomic>
 #include <unordered_map>
 
+namespace GsTrace
+{
+    void armCapture(); // gs_trace.cpp
+}
+
 uint32_t ps2ForcedVideoMode();            // EeScheduler.cpp: 2 = NTSC forcado
 void ps2SetVBlankOverrideUs(uint32_t us); // EeScheduler.cpp: periodo do vsync por cima do modo (0 = o do modo)
 
@@ -648,6 +653,16 @@ namespace
 
     void onVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
     {
+        // [diag] com PS2_GS_TRACE=1: captura da GS 3 s depois de cada UJ terminar (gs_trace/captura_N), para comparar o
+        // quadro depois do ultimo UJ bom com o do primeiro bugado. PS2_UN5_UJ_SHOT=0 desliga.
+        static uint64_t s_shotAt = 0;
+        if (s_shotAt && tick >= s_shotAt)
+        {
+            s_shotAt = 0;
+            static const bool s_shot = [] { const char *e = std::getenv("PS2_UN5_UJ_SHOT"); return !(e && e[0] == '0'); }();
+            if (s_shot)
+                GsTrace::armCapture();
+        }
         g_rdram = rdram;
         g_un5FpsVsyncTick = tick;
         const uint32_t st = battleStatus(rdram);
@@ -692,6 +707,8 @@ namespace
         }
         if (uj != g_uj)
         {
+            if (!uj)
+                s_shotAt = tick + 180u;
             g_uj = uj;
             g_ujTrs.clear();
             g_ujAnimCarry.clear();
