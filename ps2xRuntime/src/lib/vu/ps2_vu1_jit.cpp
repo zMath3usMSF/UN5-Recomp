@@ -232,6 +232,25 @@ namespace
     // pacote depois do XGKICK: sem o ritmo, quadros so com o cenario no UJ da Kyuubi). Nos outros o pacote sai inteiro
     // na hora: com o ritmo em todos, as particulas (chakra, poeira de corrida) ficavam erradas mesmo com os pacotes
     // iguais aos da memoria do XGKICK (PS2X_XGKICK_CHECK=1). PS2X_XGKICK_PACED=all (todos) ou lista de hashes.
+    // Imagens com a rotina dos volumes de sombra (0x700-0xa00 iguais as de 2bef6b122ab7aac0): o UN5 tem dezenas, a
+    // mesma imagem com patches de efeito em outras faixas (UJ da Hinata: 158b4a02480727fe). Sem o ritmo, as sobras de
+    // vertices do pacote saiam como A+D e uma caiu no PABE (cenario preto e efeitos brancos ate reiniciar).
+    std::mutex s_shadowMutex;
+    std::unordered_set<uint64_t> s_shadowFamily;
+    void noteShadowFamily(const uint8_t *code, uint32_t codeSize, uint64_t hash)
+    {
+        if (!code || codeSize < 0xA00u)
+            return;
+        uint64_t h = 0xcbf29ce484222325ull;
+        for (uint32_t i = 0x700u; i < 0xA00u; ++i)
+            h = (h ^ code[i]) * 0x100000001b3ull;
+        if (h != 0x6993611d00c6dc9bull)
+            return;
+        std::lock_guard<std::mutex> lock(s_shadowMutex);
+        if (s_shadowFamily.insert(hash).second && hash != 0x2bef6b122ab7aac0ull)
+            std::fprintf(stderr, "[vu1jit] %016llx tem a rotina da sombra: XGKICK no ritmo do PATH1\n", static_cast<unsigned long long>(hash));
+    }
+
     bool xgkickPaced(uint64_t hash)
     {
         static const std::vector<uint64_t> s_list = []
@@ -239,7 +258,7 @@ namespace
             std::vector<uint64_t> v;
             const char *e = std::getenv("PS2X_XGKICK_PACED");
             if (!e)
-                return std::vector<uint64_t>{0x2bef6b122ab7aac0ull};
+                return std::vector<uint64_t>{0x2bef6b122ab7aac0ull, ~1ull}; // ~1 = familia da sombra
             if (std::strcmp(e, "all") == 0)
                 return std::vector<uint64_t>{~0ull};
             for (const char *p = e; *p;)
@@ -253,8 +272,16 @@ namespace
             return v;
         }();
         for (uint64_t h : s_list)
+        {
             if (h == hash || h == ~0ull)
                 return true;
+            if (h == ~1ull)
+            {
+                std::lock_guard<std::mutex> lock(s_shadowMutex);
+                if (s_shadowFamily.count(hash))
+                    return true;
+            }
+        }
         return false;
     }
 
@@ -601,6 +628,8 @@ int VU1Interpreter::jitTryRun(const uint8_t *vuCode, uint32_t codeSize, uint8_t 
     {
         m_jitHash = vu1JitHash(vuCode, codeSize);
         m_jitFn = vu1JitLookup(m_jitHash, vu0);
+        if (!vu0)
+            noteShadowFamily(vuCode, codeSize, m_jitHash);
         m_jitCode = vuCode;
         m_jitGeneration = generation;
         m_jitHashValid = tracked;
