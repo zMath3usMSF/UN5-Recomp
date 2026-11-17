@@ -45,6 +45,12 @@ PLANE_ONLY = {'MDL_back00': 0}
 # never touch (matched by the heuristic but kept 4:3 in the mod)
 SKIP = {'MDL_vschar_cover1', 'MDL_vschar_cover2'}
 
+# models whose outer edge stops short of 16:9 but whose middle must keep its
+# shape (VS: background with circular cut-outs, character panels): only the
+# vertices with |world x| >= EDGE_MIN are pushed out, world x * EDGE_FACTOR
+EDGE = {'MDL_vs_back3', 'MDL_char1_back1', 'MDL_char2_back1'}
+EDGE_MIN, EDGE_FACTOR = 300.0, 1.4
+
 # root objects of animated pieces: X position * ANIM_FACTOR (children follow)
 ANIM_ROOTS = {f'OBJ_xc_{n}{side}' for n in ('oya1', 'oya2', 'oya3', 'gear1', 'gear2', 'parts2')
               for side in ('', 'r')}
@@ -66,6 +72,21 @@ def is_background(model, verts):
     return h > 0 and w >= MIN_WIDTH and MIN_ASPECT <= w / h <= MAX_ASPECT
 
 
+def widen_edge(ccs, c, m, log):
+    unit = m['scale'] / 4096           # raw vertex -> world units
+    base = ccslib.model_world_x(ccs, c)
+    moved = 0
+    for me in m['meshes']:
+        for k, (x, y, z) in enumerate(ccslib.verts(ccs, me)):
+            wx = base + x * unit
+            if abs(wx) >= EDGE_MIN:
+                nx = round((wx * EDGE_FACTOR - base) / unit)
+                struct.pack_into('<h', ccs.data, me.pos_off + k * 6, nx)
+                moved += 1
+    log(f'    {c.name} edge: {moved} vertices at |x| >= {EDGE_MIN} (world x0 {base:.1f}) * {EDGE_FACTOR}')
+    return 1 if moved else 0
+
+
 def widen(data, factor, log):
     ccs = ccslib.CCS(data)
     changed = 0
@@ -73,6 +94,9 @@ def widen(data, factor, log):
         if c.name in SKIP:
             continue
         m = ccslib.parse_model(ccs, c)
+        if c.name in EDGE:
+            changed += widen_edge(ccs, c, m, log)
+            continue
         for i, me in enumerate(m['meshes']):
             v = ccslib.verts(ccs, me)
             if c.name in FORCE:

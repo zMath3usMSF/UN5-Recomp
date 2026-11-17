@@ -183,3 +183,17 @@ def object_position_x_offsets(ccs, names):
                 elif t == 0x0101 and nm(u32(q)) in names and not u32(q + 4) & 2:
                     out.append(q + 8)
     return out
+
+
+def model_world_x(ccs, model):
+    """X of the clump bind pose of the object that draws this model (0 if none)."""
+    d = ccs.data
+    u32 = lambda o: struct.unpack_from('<I', d, o)[0]
+    objs = {c.index for c in ccs.chunks if c.type == T_OBJECT and u32(c.off + 8) == model.index}
+    for c in ccs.chunks:
+        if c.type == T_CLUMP and ccs.version > 0x110:
+            n = u32(c.off + 4)
+            for j in range(n):
+                if u32(c.off + 8 + 4 * j) in objs:
+                    return struct.unpack_from('<f', d, c.off + 8 + 4 * n + j * 36)[0]
+    return 0.0
