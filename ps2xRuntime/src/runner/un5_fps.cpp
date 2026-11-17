@@ -152,6 +152,7 @@ int g_un5FpsMove = 1;
 // vsyncs do hit anterior nela (a grade de 30 fps): o contato visto num quadro so vira hit no seguinte, 2 vsyncs em 30 e 1
 // em 60, e cada intervalo entre hits de um golpe encolhia 1 vsync (golpes longos davam hits a mais).
 int g_un5FpsHit = 1;
+void ps2WatchArm(uint8_t *rdram, uint32_t guestAddr); // lib/Kernel/ee_watchpoint.cpp
 int un5FpsFrameStep(); // abaixo: anda neste quadro do jogo (paridade do contador do flip)
 int un5FpsHitGate(uint32_t victim); // abaixo: 1 = a vitima pode aceitar um contato agora
 int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n)
@@ -529,6 +530,13 @@ namespace
         // atrasava em relacao ao audio). +1: como no PAL, a primeira chamada ja mostra o quadro 1.
         uint32_t frame = 0;
         std::memcpy(&frame, rdram + st + 0x90u, 4);
+        // [diag] PS2_UN5_UJWATCH=1: watchpoint no quadro do stream (+0x90), escritores em un5_uj_watch.txt
+        if (static bool s_watched = false; !s_watched && std::getenv("PS2_UN5_UJWATCH"))
+        {
+            s_watched = true;
+            std::freopen("un5_uj_watch.txt", "w", stderr);
+            ps2WatchArm(rdram, st + 0x90u);
+        }
         const uint64_t due = ticks * 25u / static_cast<uint64_t>(fps) + 1u;
         const uint64_t before = 0;
         const uint64_t after = frame < due ? 1u : 0u;
@@ -546,14 +554,17 @@ namespace
             for (auto &[obj, e] : g_ujTrs)
                 std::memcpy(e.prev, e.target, sizeof(e.prev));
         }
-        g_ujApplying = g_ujInterp;
+        // quadro parado: a mistura vai ANTES da chamada (que so apaga as notas): a thread do EE as vezes troca no meio do
+        // player e o runtime retoma direto no codigo original, pulando o resto deste hook (~1 vez a cada 12 vsyncs)
         const auto t0 = std::chrono::steady_clock::now();
-        g_ujPlayOrig(rdram, ctx, runtime);
-        g_ujApplying = false;
-        const auto t1 = std::chrono::steady_clock::now();
         int moved = 0;
+        g_ujApplying = false;
         if (!step && g_ujInterp)
             moved = ujReapply(rdram, ctx, runtime);
+        const auto t1 = std::chrono::steady_clock::now();
+        g_ujApplying = g_ujInterp && step;
+        g_ujPlayOrig(rdram, ctx, runtime);
+        g_ujApplying = false;
         if (g_ujLog && g_ujLogLines < 200000u)
         {
             ++g_ujLogLines;
@@ -561,8 +572,8 @@ namespace
             std::fprintf(g_ujLog, "P v%llu f%llu st=%06x step=%d frac=%.2f objs=%zu moved=%d play=%lldus reapply=%lldus\n",
                          (unsigned long long)tick, (unsigned long long)g_ps2GameFrames.load(std::memory_order_relaxed), st,
                          step / 0x100, g_ujFrac, g_ujTrs.size(), moved,
-                         (long long)std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count(),
-                         (long long)std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count());
+                         (long long)std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count(),
+                         (long long)std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count());
         }
         const int16_t normal = 0x100;
         std::memcpy(rdram + st + 0x9Cu, &normal, 2);
