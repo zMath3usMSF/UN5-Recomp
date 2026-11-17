@@ -45,6 +45,9 @@ float g_un5AdvBandX = -224.0f;               // widescreen do ADV: x das faixas 
 // argumentos e um hash da matriz); quando o widescreen muda, o flip refaz as que ainda tem a mesma matriz.
 namespace
 {
+    // PS2_UN5_DIAG=1: liga os hooks de diagnostico antigos (logs de sprite/camera/angulos/animacao) em applyUn5Overrides.
+    const bool g_un5Diag = [] { const char *e = std::getenv("PS2_UN5_DIAG"); return e && e[0] == '1'; }();
+
     struct Un5ScreenSetup
     {
         uint32_t obj;
@@ -1830,7 +1833,7 @@ namespace
     uint32_t g_un5Frame = 0u;
     std::FILE *un5AxisFile()
     {
-        static std::FILE *f = std::fopen("un5_axis.txt", "w");
+        static std::FILE *f = g_un5Diag ? std::fopen("un5_axis.txt", "w") : nullptr;
         return f;
     }
     void un5DumpAng(uint32_t frame);
@@ -2759,7 +2762,7 @@ namespace
 
     void un5DumpAng(uint32_t frame)
     {
-        static std::FILE *f = std::fopen("un5_ang.txt", "w");
+        static std::FILE *f = g_un5Diag ? std::fopen("un5_ang.txt", "w") : nullptr;
         if (!f)
             return;
         std::lock_guard<std::mutex> lock(g_un5AngMutex);
@@ -3111,8 +3114,11 @@ namespace
         g_origFadeDraw = runtime.lookupFunction(0x003141D0u);
         if (g_origFadeDraw)
             runtime.replaceFunction(0x003141D0u, &loggedFadeDraw);
-        g_orig1021d0 = runtime.lookupFunction(0x001021D0u);
-        runtime.replaceFunction(0x001021D0u, &counted1021d0);
+        if (g_un5Diag)
+        {
+            g_orig1021d0 = runtime.lookupFunction(0x001021D0u);
+            runtime.replaceFunction(0x001021D0u, &counted1021d0);
+        }
 
         // Diagnostico: loga os erros do ROFS (montagem do DATA.CVM com a senha cc2fuku).
         g_origRfmaiError = runtime.lookupFunction(0x0011F9B0u);
@@ -3133,35 +3139,41 @@ namespace
         g_origSrdExecServer = runtime.lookupFunction(0x001415E0u);
         runtime.replaceFunction(0x001415E0u, &countedSrdExecServer);
 
-        g_origSpriteFlush = runtime.lookupFunction(0x001D1180u);
-        runtime.replaceFunction(0x001D1180u, &loggedSpriteFlush);
-        g_origSpriteMakePacketStr = runtime.lookupFunction(0x001D14D0u);
-        runtime.replaceFunction(0x001D14D0u, &countedSpriteMakePacketStr);
-        g_origSpriteSetPrim = runtime.lookupFunction(0x001D0F30u);
-        runtime.replaceFunction(0x001D0F30u, &countedSpriteSetPrim);
-        g_un5Draw[0].orig = runtime.lookupFunction(g_un5Draw[0].addr);
-        runtime.replaceFunction(g_un5Draw[0].addr, &un5CountedDraw<0>);
-        g_un5Draw[1].orig = runtime.lookupFunction(g_un5Draw[1].addr);
-        runtime.replaceFunction(g_un5Draw[1].addr, &un5CountedDraw<1>);
-        g_origVisTest = runtime.lookupFunction(0x00195AA0u);
-        runtime.replaceFunction(0x00195AA0u, &loggedVisTest);
-        g_origCamScreenSetup = runtime.lookupFunction(0x0010EEE0u);
-        runtime.replaceFunction(0x0010EEE0u, &loggedCamScreenSetup);
-        g_origVu0MulMatrix = runtime.lookupFunction(0x00152DD8u);
-        runtime.replaceFunction(0x00152DD8u, &loggedVu0MulMatrix);
+        // Diagnosticos antigos (sprites, desenho 3D, camera, angulos, trilhas de animacao, tempos): envolvem funcoes
+        // quentes (sinf/cosf/dmul, matrizes, animacao) e gravam un5_axis.txt sem parar. Na luta a 60 fps custavam
+        // uma boa parte da GameThread. PS2_UN5_DIAG=1 liga de novo.
+        if (g_un5Diag)
+        {
+            g_origSpriteFlush = runtime.lookupFunction(0x001D1180u);
+            runtime.replaceFunction(0x001D1180u, &loggedSpriteFlush);
+            g_origSpriteMakePacketStr = runtime.lookupFunction(0x001D14D0u);
+            runtime.replaceFunction(0x001D14D0u, &countedSpriteMakePacketStr);
+            g_origSpriteSetPrim = runtime.lookupFunction(0x001D0F30u);
+            runtime.replaceFunction(0x001D0F30u, &countedSpriteSetPrim);
+            g_un5Draw[0].orig = runtime.lookupFunction(g_un5Draw[0].addr);
+            runtime.replaceFunction(g_un5Draw[0].addr, &un5CountedDraw<0>);
+            g_un5Draw[1].orig = runtime.lookupFunction(g_un5Draw[1].addr);
+            runtime.replaceFunction(g_un5Draw[1].addr, &un5CountedDraw<1>);
+            g_origVisTest = runtime.lookupFunction(0x00195AA0u);
+            runtime.replaceFunction(0x00195AA0u, &loggedVisTest);
+            g_origCamScreenSetup = runtime.lookupFunction(0x0010EEE0u);
+            runtime.replaceFunction(0x0010EEE0u, &loggedCamScreenSetup);
+            g_origVu0MulMatrix = runtime.lookupFunction(0x00152DD8u);
+            runtime.replaceFunction(0x00152DD8u, &loggedVu0MulMatrix);
 
-        un5InstallProf(runtime, std::make_index_sequence<kUn5ProfCount>{});
-        un5InstallAng(runtime, std::make_index_sequence<kUn5AngCount>{});
-        un5InstallTrack(runtime, std::make_index_sequence<sizeof(g_un5TrackFns) / sizeof(g_un5TrackFns[0])>{});
-        g_origAnimInit1 = runtime.lookupFunction(0x001A8280u);
-        if (g_origAnimInit1)
-            runtime.replaceFunction(0x001A8280u, &un5AnimInit1);
-        g_origAnimInit2 = runtime.lookupFunction(0x001BC1F0u);
-        if (g_origAnimInit2)
-            runtime.replaceFunction(0x001BC1F0u, &un5AnimInit2);
-        g_origClipPlay = runtime.lookupFunction(0x001BF9A0u);
-        if (g_origClipPlay)
-            runtime.replaceFunction(0x001BF9A0u, &un5ClipPlay);
+            un5InstallProf(runtime, std::make_index_sequence<kUn5ProfCount>{});
+            un5InstallAng(runtime, std::make_index_sequence<kUn5AngCount>{});
+            un5InstallTrack(runtime, std::make_index_sequence<sizeof(g_un5TrackFns) / sizeof(g_un5TrackFns[0])>{});
+            g_origAnimInit1 = runtime.lookupFunction(0x001A8280u);
+            if (g_origAnimInit1)
+                runtime.replaceFunction(0x001A8280u, &un5AnimInit1);
+            g_origAnimInit2 = runtime.lookupFunction(0x001BC1F0u);
+            if (g_origAnimInit2)
+                runtime.replaceFunction(0x001BC1F0u, &un5AnimInit2);
+            g_origClipPlay = runtime.lookupFunction(0x001BF9A0u);
+            if (g_origClipPlay)
+                runtime.replaceFunction(0x001BF9A0u, &un5ClipPlay);
+        }
         if (g_un5CcsLog)
         {
             g_origCcsLoad = runtime.lookupFunction(0x00116FE0u);
