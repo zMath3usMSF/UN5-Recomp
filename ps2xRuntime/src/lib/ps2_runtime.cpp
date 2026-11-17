@@ -2877,10 +2877,17 @@ uint16_t PS2Runtime::Load16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr)
     }
 }
 
+extern uint32_t g_ps2FenceReadPc, g_ps2FenceReadRa; // ps2_memory.cpp (PS2_FENCE_STATS)
+
 uint32_t PS2Runtime::Load32(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr)
 {
     try
     {
+        if ((vaddr & 0xFFFFF000u) == 0x10003000u && ctx)
+        {
+            g_ps2FenceReadPc = ctx->pc;
+            g_ps2FenceReadRa = GPR_U32(ctx, 31);
+        }
         return m_memory.read32(vaddr);
     }
     catch (const std::exception &)

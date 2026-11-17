@@ -2927,13 +2927,68 @@ int PS2Memory::pollDmaRegisters()
     return 0;
 }
 
+uint32_t g_ps2FenceReadPc = 0u, g_ps2FenceReadRa = 0u; // PS2Runtime::Load32: pc/ra do ultimo lw em 0x10003xxx
+
+// PS2_FENCE_STATS=1: [fence leitura] a cada ~5 s, quais registradores lidos pelo EE o fizeram esperar o VIF1/GIF.
+namespace
+{
+    const bool s_fenceStats = [] { const char *e = std::getenv("PS2_FENCE_STATS"); return e && e[0] == '1'; }();
+    struct FenceStat
+    {
+        uint32_t addr;
+        uint32_t count;
+        uint64_t ns;
+        uint32_t pc, ra;
+    };
+    FenceStat s_fenceStat[16];
+
+    void fenceStatAdd(uint32_t address, uint64_t ns)
+    {
+        for (FenceStat &f : s_fenceStat)
+        {
+            if (f.count == 0u || (f.addr == address && f.pc == g_ps2FenceReadPc && f.ra == g_ps2FenceReadRa))
+            {
+                f.addr = address;
+                f.pc = g_ps2FenceReadPc;
+                f.ra = g_ps2FenceReadRa;
+                ++f.count;
+                f.ns += ns;
+                break;
+            }
+        }
+        static auto s_last = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        const double secs = std::chrono::duration<double>(now - s_last).count();
+        if (secs < 5.0)
+            return;
+        s_last = now;
+        std::fprintf(stderr, "[fence leitura] por s:");
+        for (FenceStat &f : s_fenceStat)
+        {
+            if (f.count)
+                std::fprintf(stderr, " 0x%08x(pc %x ra %x)=%.0fx/%.1fms", f.addr, f.pc, f.ra, f.count / secs, f.ns / 1e6 / secs);
+            f = {};
+        }
+        std::fprintf(stderr, "\n");
+    }
+}
+
 uint32_t PS2Memory::readIORegister(uint32_t address)
 {
     if (vif1async::g_inFlight.load(std::memory_order_relaxed) != 0u || vif1async::g_completed.load(std::memory_order_relaxed) != 0u)
     {
         if ((address >= 0x10003000u && address < 0x10003800u) || (address >= 0x10003C00u && address < 0x10004000u) ||
             (address >= 0x10005000u && address < 0x10007000u))
-            ps2Vif1AsyncFence();
+        {
+            if (s_fenceStats)
+            {
+                const auto t0 = std::chrono::steady_clock::now();
+                ps2Vif1AsyncFence();
+                fenceStatAdd(address, static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()));
+            }
+            else
+                ps2Vif1AsyncFence();
+        }
         if (address >= 0x10008000u && address < 0x1000F000u)
             ps2Vif1AsyncApply(*this);
     }

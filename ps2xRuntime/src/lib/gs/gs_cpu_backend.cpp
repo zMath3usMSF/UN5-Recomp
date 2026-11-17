@@ -3187,6 +3187,34 @@ namespace
         }();
         return s_inv;
     }
+    // T8 por bloco: bloco de 16x16 texels = 256 bytes seguidos da VRAM. Cada byte do bloco vem de (x, y) da tabela
+    // inversa da columnTable8 e e escrito uma vez (o caminho por linha procurava a tabela da pagina texel a texel).
+    struct T8BlockInv
+    {
+        uint8_t x[256];
+        uint8_t y[256];
+    };
+    const T8BlockInv &t8BlockInv()
+    {
+        static const T8BlockInv s_inv = []
+        {
+            T8BlockInv inv{};
+            for (uint32_t y = 0; y < 16u; ++y)
+                for (uint32_t x = 0; x < 16u; ++x)
+                {
+                    const uint32_t n = GSPSMT8::columnTable8[y][x];
+                    inv.x[n] = static_cast<uint8_t>(x);
+                    inv.y[n] = static_cast<uint8_t>(y);
+                }
+            return inv;
+        }();
+        return s_inv;
+    }
+    bool uploadT8BlockOn()
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_UPLOAD_T8BLOCK"); return !(e && e[0] == '0'); }();
+        return s_on;
+    }
     bool uploadT4BlockOn()
     {
         static const bool s_on = [] { const char *e = std::getenv("PS2_UPLOAD_T4BLOCK"); return !(e && e[0] == '0'); }();
@@ -3335,6 +3363,54 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
                 const uint32_t rowBytes = un5C32RowBytes(dbp, dbw, ty);
                 for (uint32_t i = 0; i < run; ++i)
                     m_vram[((rowBytes + un5C32ColBytes(tx + i)) & kUn5VramMask4) + 3u] = data[offset + i];
+            }
+            else if (dpsm == GS_PSM_T8 && m_vramSize >= 0x400000u && uploadT8BlockOn() && tx == dsax && (dsax & 15u) == 0u &&
+                     (ty & 15u) == 0u && (rrw & 15u) == 0u && sizeBytes - offset >= 16u * rrw &&
+                     m_transferState.totalPixels - m_transferState.copiedPixels >= 16u * rrw)
+            {
+                // 16 linhas inteiras de blocos alinhados: bloco a bloco. Endereco do bloco igual ao caminho por linha abaixo.
+                const T8BlockInv &inv = t8BlockInv();
+                static uint32_t s_offRrw = ~0u;
+                static uint32_t s_off[256];
+                if (s_offRrw != rrw)
+                {
+                    for (uint32_t n = 0; n < 256u; ++n)
+                        s_off[n] = inv.y[n] * rrw + inv.x[n];
+                    s_offRrw = rrw;
+                }
+                const uint16_t *table = GSMem::PageTableP8Data() + (ty & 63u) * 128u;
+                const uint32_t rowPage = (dbp >> 5u) + (ty >> 6u) * ((dbw * 64u) / 128u);
+                const uint32_t blockBase = (dbp & 31u) * 256u;
+                const uint8_t *src = data + offset;
+                for (uint32_t bx = 0; bx < rrw; bx += 16u)
+                {
+                    const uint32_t x = dsax + bx;
+                    const uint32_t pixel = (rowPage + (x >> 7u)) * 8192u + blockBase + table[x & 127u];
+                    uint8_t *dstBlock = m_vram + (pixel & (0x400000u - 256u));
+                    const uint8_t *srcBlock = src + bx;
+                    for (uint32_t b = 0; b < 256u; ++b)
+                        dstBlock[b] = srcBlock[s_off[b]];
+                }
+                if (uploadCheckOn())
+                {
+                    static uint64_t s_checked = 0, s_bad = 0;
+                    for (uint32_t yy = 0; yy < 16u; ++yy)
+                        for (uint32_t xx = 0; xx < rrw; ++xx)
+                        {
+                            const uint32_t want = src[yy * rrw + xx];
+                            const uint32_t got = m_readVramFuncs[GS_PSM_T8](m_vram, dbp, dbw, dsax + xx, ty + yy) & 0xFFu;
+                            ++s_checked;
+                            if (want != got && ++s_bad <= 10u)
+                                std::fprintf(stderr, "[upload T8 bloco] diferente em (%u,%u) dbp=%u dbw=%u: %u em vez de %u\n", dsax + xx, ty + yy,
+                                             dbp, dbw, got, want);
+                        }
+                    if ((s_checked & ((1ull << 26) - 1u)) < 16u * rrw)
+                        std::fprintf(stderr, "[upload T8 bloco] %llu texels conferidos, %llu diferentes\n", static_cast<unsigned long long>(s_checked),
+                                     static_cast<unsigned long long>(s_bad));
+                }
+                offset += 16u * rrw;
+                advancePixel(16u * rrw);
+                break;
             }
             else if (dpsm == GS_PSM_T8 && m_vramSize >= 0x400000u)
             {
