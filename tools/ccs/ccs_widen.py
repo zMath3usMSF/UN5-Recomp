@@ -19,6 +19,7 @@ usage: ccs_widen.py ROFS_DIR [--dry-run] [--factor 1.5]
 """
 import argparse
 import gzip
+import json
 import os
 import shutil
 import struct
@@ -126,6 +127,42 @@ def widen(data, factor, log):
     return changed
 
 
+# Ultimate Jutsu scenes: STR/<scene>E.CCS backgrounds found by ccs_ujbg.py
+# (projection of every frame with the scene camera)
+UJ_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uj_backgrounds.json')
+
+
+def stretch_axis(ccs, c, mesh_index, axis, f, log):
+    """Scale one in-plane axis ('both' = every non-flat axis) of a mesh around the
+    model origin; the model scale is raised when int16 would overflow."""
+    m = ccslib.parse_model(ccs, c)
+    me = m['meshes'][mesh_index]
+    v = ccslib.verts(ccs, me)
+    flat = [j for j in range(3) if len({p[j] for p in v}) == 1]
+    axes = [j for j in range(3) if j not in flat] if axis == 'both' else [axis]
+    new = [[round(p[j] * (f if j in axes else 1)) for j in range(3)] for p in v]
+    peak = max(abs(x) for p in new for x in p)
+    if peak > 32767:
+        raise ValueError(f'{c.name}: stretch {f} overflows int16 ({peak})')
+    for k, p in enumerate(new):
+        struct.pack_into('<hhh', ccs.data, me.pos_off + k * 6, *p)
+    log(f'    {c.name} mesh{mesh_index} axis {"xyz"[axis] if axis != "both" else "both"} * {f}')
+
+
+def widen_uj(data, entries, log):
+    ccs = ccslib.CCS(data)
+    models = {c.name: c for c in ccs.models()}
+    n = 0
+    for name, meshes in entries.items():
+        if name not in models:
+            log(f'    {name}: not in this file')
+            continue
+        for mi, (axis, f) in meshes.items():
+            stretch_axis(ccs, models[name], int(mi), axis, f, log)
+            n += 1
+    return n
+
+
 def variants(root, base):
     d, name = os.path.split(base)
     folder = os.path.join(root, d)
@@ -163,6 +200,19 @@ def main():
             if not n:
                 if os.path.exists(dst):
                     os.remove(dst)
+                continue
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, 'wb') as fp:
+                fp.write(gzip.compress(bytes(data)) if gz else bytes(data))
+    uj = json.load(open(UJ_TABLE)) if os.path.exists(UJ_TABLE) else {}
+    for scene, entries in sorted(uj.items()):
+        for rel in variants(root, 'STR/' + scene):
+            data, gz = ccslib.load(os.path.join(root, rel))
+            print(rel)
+            n = widen_uj(data, entries, print)
+            total += n
+            dst = os.path.join(wide, rel)
+            if a.dry_run or not n:
                 continue
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             with open(dst, 'wb') as fp:

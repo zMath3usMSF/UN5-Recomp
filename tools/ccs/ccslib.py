@@ -197,3 +197,34 @@ def model_world_x(ccs, model):
                 if u32(c.off + 8 + 4 * j) in objs:
                     return struct.unpack_from('<f', d, c.off + 8 + 4 * n + j * 36)[0]
     return 0.0
+
+
+def read_track(d, r, mode, kind):
+    """Decode one controller track at r. kind: 'vec' (3 floats), 'quat', 'float'.
+    Returns (keys, next offset); keys = {frame: tuple}."""
+    n = {'vec': 3, 'quat': 4, 'float': 1}[kind]
+    if mode == 1 and kind != 'quat':
+        return {0: struct.unpack_from(f'<{n}f', d, r)}, r + 4 * n
+    if (mode == 2 and kind != 'quat') or (mode == 4 and kind == 'quat'):
+        cnt = struct.unpack_from('<I', d, r)[0]
+        keys = {}
+        for k in range(cnt):
+            o = r + 4 + k * (4 + 4 * n)
+            keys[struct.unpack_from('<i', d, o)[0]] = struct.unpack_from(f'<{n}f', d, o + 4)
+        return keys, r + 4 + cnt * (4 + 4 * n)
+    return {}, r
+
+
+def object_controller(d, q):
+    """Parse an object controller (0x0102) payload: dict of tracks + offsets."""
+    obj, flags = struct.unpack_from('<II', d, q)
+    r = q + 8
+    out = {'obj': obj, 'flags': flags}
+    out['pos_off'] = r
+    out['pos'], r = read_track(d, r, flags & 7, 'vec')
+    out['rot'], r = read_track(d, r, (flags >> 3) & 7, 'vec')
+    out['quat'], r = read_track(d, r, (flags >> 3) & 7, 'quat')
+    out['scale_off'] = r
+    out['scale'], r = read_track(d, r, (flags >> 6) & 7, 'vec')
+    out['opacity'], r = read_track(d, r, (flags >> 9) & 7, 'float')
+    return out
