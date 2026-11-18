@@ -130,6 +130,9 @@ def widen(data, factor, log):
 # Ultimate Jutsu scenes: STR/<scene>E.CCS backgrounds found by ccs_ujbg.py
 # (projection of every frame with the scene camera)
 UJ_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uj_backgrounds.json')
+# screen overlays (speed lines, rings, frames, flashes: planes facing the camera that reach both sides of the 4:3
+# screen) found by ccs_ujoverlay.py: 4/3 along the screen-horizontal axis; they win over uj_backgrounds.json
+UJ_OVERLAYS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uj_overlays.json')
 
 
 def stretch_axis(ccs, c, mesh_index, axis, f, log):
@@ -205,6 +208,10 @@ def main():
             with open(dst, 'wb') as fp:
                 fp.write(gzip.compress(bytes(data)) if gz else bytes(data))
     uj = json.load(open(UJ_TABLE)) if os.path.exists(UJ_TABLE) else {}
+    if os.path.exists(UJ_OVERLAYS):
+        for scene, models in json.load(open(UJ_OVERLAYS)).items():
+            for name, meshes in models.items():
+                uj.setdefault(scene, {}).setdefault(name, {}).update(meshes)
     for scene, entries in sorted(uj.items()):
         for rel in variants(root, 'STR/' + scene):
             data, gz = ccslib.load(os.path.join(root, rel))
