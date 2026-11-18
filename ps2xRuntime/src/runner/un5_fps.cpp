@@ -158,6 +158,7 @@ int g_un5FpsMove = 1;
 // em 60, e cada intervalo entre hits de um golpe encolhia 1 vsync (golpes longos davam hits a mais).
 int g_un5FpsHit = 1;
 void ps2WatchArm(uint8_t *rdram, uint32_t guestAddr); // lib/Kernel/ee_watchpoint.cpp
+int un5WideOn(); // un5_overrides.cpp
 int un5FpsFrameStep(); // abaixo: anda neste quadro do jogo (paridade do contador do flip)
 int un5FpsHitGate(uint32_t victim); // abaixo: 1 = a vitima pode aceitar um contato agora
 int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n)
@@ -397,6 +398,31 @@ namespace
             ctx->r[5] = _mm_set_epi64x(0, static_cast<int64_t>(emit));
         }
         g_ujTimelineOrig(rdram, ctx, runtime);
+    }
+
+    // Widescreen: formas de tela do script dos UJ (BIN_strfilter): 0x37ae00 (leque central + aneis de 16 pontos, a
+    // "moldura") e 0x37acf0 (cortina) desenham pela API 2D (0x183fc0 abre, x/y do vertice em *(gp-0x394)+0xE0/+0xE4,
+    // 0x1831c0 emite). As coordenadas sao da tela logica de 512 e o widescreen comprime o 2D em 0.75; as formas foram
+    // feitas para encher o 4:3, entao cada vertice delas tem o x descomprimido em volta do centro (256), qualquer que
+    // seja o formato. Muda so o vertice em preparo (regravado antes de cada emissao): nada fica para tras.
+    PS2Runtime::RecompiledFunction g_ujVertOrig = nullptr;
+    void ujShapeVertexHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1831c0
+    {
+        const uint32_t ra = getRegU32(ctx, 31);
+        if (un5WideOn() && ((ra >= 0x37ACF0u && ra < 0x37ADF8u) || (ra >= 0x37AE00u && ra < 0x37B188u)))
+        {
+            uint32_t v = 0;
+            std::memcpy(&v, rdram + ((getRegU32(ctx, 28) - 0x394u) & 0x01FFFFFFu), 4);
+            v &= 0x01FFFFFFu;
+            if (v)
+            {
+                float x;
+                std::memcpy(&x, rdram + v + 0xE0u, 4);
+                x = 256.0f + (x - 256.0f) * (4.0f / 3.0f);
+                std::memcpy(rdram + v + 0xE0u, &x, 4);
+            }
+        }
+        g_ujVertOrig(rdram, ctx, runtime);
     }
 
     void ujStreamLog(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1b92c0(anim, frame, alvo)
@@ -676,6 +702,12 @@ namespace
         const bool uj = inUltimateJutsu(rdram);
         // instalados no primeiro UJ (por cima das variantes do modulo NTSC, que ja estao na tabela nessa hora)
         static const bool s_ujLogOn = std::getenv("PS2_UN5_UJLOG") != nullptr;
+        if (uj && !g_ujVertOrig)
+        {
+            g_ujVertOrig = runtime.lookupFunction(0x001831C0u);
+            if (g_ujVertOrig)
+                runtime.replaceFunction(0x001831C0u, &ujShapeVertexHook);
+        }
         if (uj && !g_ujAnimOrig && (s_ujLogOn || g_ujHooks))
         {
             if (s_ujLogOn)

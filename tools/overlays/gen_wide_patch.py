@@ -344,12 +344,9 @@ def build(g, linker):
         g.emit("replace", ov, a, "if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f) { ctx->f[13] = 0.0f; ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; } else ctx->f[13] = ctx->f[12];")
 
     # --- ELF: outros retangulos
-    g.text("", "# ELF 0x37acf0: cantos da cortina (x < 512 -> x - 128, senao x + 768; codigo antigo 0x93bcd0/0x93bd30).")
-    for a, ld, ld0 in ((0x37AD60, 0xC4410004, 0xC4400000), (0x37AD98, 0xC441000C, 0xC4400008)):
-        g.check("ELF", a, orig=ld)
-        g.check("ELF", a + 4, orig=ld0, mod=0)
-        g.emit("after", "ELF", a + 4, "if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;")
-    g.text("# ELF 0x3cf3f0: retangulo escuro de tela cheia (x 0 -> -256, largura 512 -> 1024).")
+    # ELF 0x37acf0 (cortina do strfilter dos UJ): a correcao do mod (cantos x < 512 -> x - 128, senao x + 768) nao entra;
+    # as formas do strfilter (0x37acf0 e 0x37ae00) sao alargadas por vertice em src/runner/un5_fps.cpp (ujShapeVertexHook).
+    g.text("", "# ELF 0x3cf3f0: retangulo escuro de tela cheia (x 0 -> -256, largura 512 -> 1024).")
     for a in (0x3CF41C, 0x3CF5A4):
         g.check("ELF", a, orig=0x0000202D, mod=0x2404FF00)
         g.emit("replace", "ELF", a, "SET_GPR_S32(ctx, 4, un5WideOn() ? -256 : 0);")

@@ -1622,11 +1622,6 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 @replace ETC:0x6d41bc
     un5WideHit(435, 0x306D41BCu); if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f) { ctx->f[13] = 0.0f; ctx->f[12] = -128.0f; ctx->f[14] = 768.0f; } else ctx->f[13] = ctx->f[12];
 
-# ELF 0x37acf0: cantos da cortina (x < 512 -> x - 128, senao x + 768; codigo antigo 0x93bcd0/0x93bd30).
-@after 0x37ad64
-    un5WideHit(436, 0x37AD64u); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
-@after 0x37ad9c
-    un5WideHit(437, 0x37AD9Cu); if (un5WideOn()) ctx->f[0] += (ctx->f[0] < 512.0f) ? -128.0f : 768.0f;
 # ELF 0x3cf3f0: retangulo escuro de tela cheia (x 0 -> -256, largura 512 -> 1024).
 @replace 0x3cf41c
     un5WideHit(438, 0x3CF41Cu); SET_GPR_S32(ctx, 4, un5WideOn() ? -256 : 0);
