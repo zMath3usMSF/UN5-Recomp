@@ -13,6 +13,10 @@
 #include <cstring>
 #include <iostream>
 #include <sstream>
+#include <chrono>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
 
 namespace
 {
@@ -1350,6 +1354,39 @@ void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
 
     if (GsTrace::on())
         GsTrace::reg(regAddr, value);
+
+    // [diag] Registradores que o jogo escreve uma vez e nao reescreve todo quadro: um A+D de lixo da VU1 neles fica para
+    // sempre (no UN5 o PABE deixou o cenario preto depois de um UJ). Cada valor novo (primeira vez que aparece) no
+    // stderr, com o caminho; ate 64 valores por registrador.
+    switch (regAddr)
+    {
+    case GS_REG_PRMODECONT:
+    case GS_REG_SCANMSK:
+    case GS_REG_TEXA:
+    case GS_REG_FOGCOL:
+    case GS_REG_DIMX:
+    case GS_REG_DTHE:
+    case GS_REG_COLCLAMP:
+    case GS_REG_PABE:
+    case GS_REG_FBA_1:
+    case GS_REG_FBA_2:
+    {
+        static std::mutex s_m;
+        static std::unordered_map<uint32_t, std::vector<uint64_t>> s_seen;
+        std::lock_guard<std::mutex> lock(s_m);
+        std::vector<uint64_t> &seen = s_seen[regAddr];
+        if (seen.size() < 64u && std::find(seen.begin(), seen.end(), value) == seen.end())
+        {
+            seen.push_back(value);
+            static const auto s_t0 = std::chrono::steady_clock::now();
+            std::fprintf(stderr, "[GS reg] 0x%02x valor novo 0x%016llx path%d t=%.3fs\n", regAddr, static_cast<unsigned long long>(value),
+                         g_un5CurGifPath, std::chrono::duration<double>(std::chrono::steady_clock::now() - s_t0).count());
+        }
+        break;
+    }
+    default:
+        break;
+    }
 
     switch (regAddr)
     {
