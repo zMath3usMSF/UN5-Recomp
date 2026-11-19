@@ -406,11 +406,51 @@ namespace
     // feitas para encher o 4:3, entao cada vertice delas tem o x descomprimido em volta do centro (256), qualquer que
     // seja o formato. Muda so o vertice em preparo (regravado antes de cada emissao): nada fica para tras.
     PS2Runtime::RecompiledFunction g_ujVertOrig = nullptr;
+    // [diag] PS2_UN5_UJSHAPE=1: por chamador de 0x1831c0 durante o UJ, vertices e faixa de x (un5_uj_shapes.txt no fim)
+    struct UjShapeStat
+    {
+        uint64_t n = 0;
+        float lo = 1e30f, hi = -1e30f;
+        bool widened = false;
+    };
+    std::unordered_map<uint32_t, UjShapeStat> g_ujShapeStats;
+    void ujShapeDump()
+    {
+        if (g_ujShapeStats.empty())
+            return;
+        if (FILE *f = std::fopen("un5_uj_shapes.txt", "a"))
+        {
+            std::fprintf(f, "== UJ (widescreen %d)\n", un5WideOn());
+            for (const auto &[ra, st] : g_ujShapeStats)
+                std::fprintf(f, "ra=%06x vertices=%llu x=%.1f..%.1f %s\n", ra, (unsigned long long)st.n, st.lo, st.hi,
+                             st.widened ? "alargado" : "");
+            std::fclose(f);
+        }
+        g_ujShapeStats.clear();
+    }
     void ujShapeVertexHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1831c0
     {
         const uint32_t ra = getRegU32(ctx, 31);
+        static const bool s_stats = std::getenv("PS2_UN5_UJSHAPE") != nullptr;
+        if (s_stats && g_uj)
+        {
+            uint32_t v = 0;
+            std::memcpy(&v, rdram + ((getRegU32(ctx, 28) - 0x394u) & 0x01FFFFFFu), 4);
+            v &= 0x01FFFFFFu;
+            if (v)
+            {
+                float x;
+                std::memcpy(&x, rdram + v + 0xE0u, 4);
+                UjShapeStat &st = g_ujShapeStats[ra];
+                ++st.n;
+                st.lo = std::min(st.lo, x);
+                st.hi = std::max(st.hi, x);
+            }
+        }
         if (un5WideOn() && ((ra >= 0x37ACF0u && ra < 0x37ADF8u) || (ra >= 0x37AE00u && ra < 0x37B188u)))
         {
+            if (s_stats && g_uj)
+                g_ujShapeStats[ra].widened = true;
             uint32_t v = 0;
             std::memcpy(&v, rdram + ((getRegU32(ctx, 28) - 0x394u) & 0x01FFFFFFu), 4);
             v &= 0x01FFFFFFu;
@@ -741,6 +781,8 @@ namespace
         {
             if (!uj)
                 s_shotAt = tick + 180u;
+            if (!uj)
+                ujShapeDump();
             g_uj = uj;
             g_ujTrs.clear();
             g_ujAnimCarry.clear();
