@@ -383,8 +383,23 @@ namespace
             // um quadro atras (como os objetos), dentro do quadro do stream aplicado
             const double now = std::clamp(g_ujStreamT - 1.0, frame - 1.0, frame);
             double dt = now - b.t;
-            if (dt < 0.0)
-                dt = 0.0; // reposicionado a frente do relogio: espera
+            if (dt < -1.5)
+            {
+                // o stream voltou (outro stream do UJ no mesmo filtro, ou recomecou): recomeca daqui. Esperar o relogio
+                // alcancar o tempo antigo deixava o passo em 0 ate o fim do UJ, e a linha do tempo parada = tela preta
+                static uint32_t s_logs = 0;
+                if (s_logs < 40u)
+                {
+                    ++s_logs;
+                    std::fprintf(stderr, "[UN5 fps] bloom do UJ: stream voltou (filtro 0x%x, %.2f -> %.2f), linha do tempo recomeca\n",
+                                 g_ujBloomCur, b.t, now);
+                }
+                b.t = now;
+                b.carry = 0.0;
+                dt = 0.0;
+            }
+            else if (dt < 0.0)
+                dt = 0.0; // reposicionado um pouco a frente do relogio: espera
             else if (dt > 16.0)
             {
                 dt = 0.0;
