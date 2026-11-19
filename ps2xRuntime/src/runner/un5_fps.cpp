@@ -428,56 +428,64 @@ namespace
         }
         g_ujShapeStats.clear();
     }
+    // o vertice em preparo fica na scratchpad do EE (0x70000000), fora da RAM principal: lido/escrito pelo runtime
+    uint32_t ujLoad32(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t a)
+    {
+        if (PS2Runtime::isSpecialAddress(a))
+            return runtime->Load32(rdram, ctx, a);
+        uint32_t v;
+        std::memcpy(&v, rdram + (a & 0x01FFFFFFu), 4);
+        return v;
+    }
+    void ujStore32(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t a, uint32_t v)
+    {
+        if (PS2Runtime::isSpecialAddress(a))
+            runtime->Store32(rdram, ctx, a, v);
+        else
+            std::memcpy(rdram + (a & 0x01FFFFFFu), &v, 4);
+    }
     void ujShapeVertexHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1831c0
     {
         const uint32_t ra = getRegU32(ctx, 31);
         static const bool s_stats = std::getenv("PS2_UN5_UJSHAPE") != nullptr;
-        if (s_stats && g_uj)
+        const bool shape = (ra >= 0x37ACF0u && ra < 0x37ADF8u) || (ra >= 0x37AE00u && ra < 0x37B188u);
+        const uint32_t v = (s_stats && g_uj) || (shape && un5WideOn()) ? ujLoad32(rdram, ctx, runtime, getRegU32(ctx, 28) - 0x394u) : 0u;
+        if (s_stats && g_uj && v)
         {
-            uint32_t v = 0;
-            std::memcpy(&v, rdram + ((getRegU32(ctx, 28) - 0x394u) & 0x01FFFFFFu), 4);
-            v &= 0x01FFFFFFu;
-            if (v)
-            {
-                float x;
-                std::memcpy(&x, rdram + v + 0xE0u, 4);
-                UjShapeStat &st = g_ujShapeStats[ra];
-                ++st.n;
-                st.lo = std::min(st.lo, x);
-                st.hi = std::max(st.hi, x);
-            }
+            const uint32_t bits = ujLoad32(rdram, ctx, runtime, v + 0xE0u);
+            float x;
+            std::memcpy(&x, &bits, 4);
+            UjShapeStat &st = g_ujShapeStats[ra];
+            ++st.n;
+            st.lo = std::min(st.lo, x);
+            st.hi = std::max(st.hi, x);
         }
-        uint32_t v = 0, rawBits = 0;
+        uint32_t rawBits = 0;
         bool widen = false;
-        if (un5WideOn() && ((ra >= 0x37ACF0u && ra < 0x37ADF8u) || (ra >= 0x37AE00u && ra < 0x37B188u)))
+        if (shape && un5WideOn() && v)
         {
             if (s_stats && g_uj)
                 g_ujShapeStats[ra].widened = true;
-            std::memcpy(&v, rdram + ((getRegU32(ctx, 28) - 0x394u) & 0x01FFFFFFu), 4);
-            v &= 0x01FFFFFFu;
             // a troca de thread do EE pode retomar o vertice do comeco do 0x1831c0 (passa de novo por aqui com o x ja
             // alargado): o x alargado e reconhecido e nao e alargado de novo
             static uint32_t s_lastV = 0, s_lastWide = 0, s_lastRaw = 0;
-            if (v)
-            {
-                std::memcpy(&rawBits, rdram + v + 0xE0u, 4);
-                if (v == s_lastV && rawBits == s_lastWide)
-                    rawBits = s_lastRaw;
-                float x;
-                std::memcpy(&x, &rawBits, 4);
-                x = 256.0f + (x - 256.0f) * (4.0f / 3.0f);
-                uint32_t wide;
-                std::memcpy(&wide, &x, 4);
-                std::memcpy(rdram + v + 0xE0u, &wide, 4);
-                s_lastV = v;
-                s_lastWide = wide;
-                s_lastRaw = rawBits;
-                widen = true;
-            }
+            rawBits = ujLoad32(rdram, ctx, runtime, v + 0xE0u);
+            if (v == s_lastV && rawBits == s_lastWide)
+                rawBits = s_lastRaw;
+            float x;
+            std::memcpy(&x, &rawBits, 4);
+            x = 256.0f + (x - 256.0f) * (4.0f / 3.0f);
+            uint32_t wide;
+            std::memcpy(&wide, &x, 4);
+            ujStore32(rdram, ctx, runtime, v + 0xE0u, wide);
+            s_lastV = v;
+            s_lastWide = wide;
+            s_lastRaw = rawBits;
+            widen = true;
         }
         g_ujVertOrig(rdram, ctx, runtime);
         if (widen)
-            std::memcpy(rdram + v + 0xE0u, &rawBits, 4); // o jogo volta a ver o x dele
+            ujStore32(rdram, ctx, runtime, v + 0xE0u, rawBits); // o jogo volta a ver o x dele
     }
 
     void ujStreamLog(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1b92c0(anim, frame, alvo)
