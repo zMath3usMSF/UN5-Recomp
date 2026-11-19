@@ -25,9 +25,22 @@ struct GSRegisters;
 
 namespace GsTrace
 {
-    extern std::atomic<int> g_level; // 0 = desligado
+    extern std::atomic<int> g_level; // 0 = desligado, 1 = completo, 2 = leve (PS2_GS_TRACE=lite: so durante uma captura)
+    extern std::atomic<bool> g_liteBusy; // modo leve: captura pedida ou em curso
 
-    inline bool on() { return g_level.load(std::memory_order_relaxed) != 0; }
+    inline bool on()
+    {
+        const int l = g_level.load(std::memory_order_relaxed);
+        return l == 1 || (l == 2 && g_liteBusy.load(std::memory_order_relaxed));
+    }
+
+    // Modo leve: olha o F11 (barato, no maximo a cada 50 ms). Chamado pelo frontend a cada pacote.
+    void litePoll();
+    inline void liteTick()
+    {
+        if (g_level.load(std::memory_order_relaxed) == 2 && !g_liteBusy.load(std::memory_order_relaxed))
+            litePoll();
+    }
 
     // Caminho do pacote: 1 = PATH1 (VU1 XGKICK), 2 = PATH2 (VIF1 DIRECT), 3 = PATH3 (DMA GIF),
     // 4 = PATH3 "nativo" (ps2_memory processa a cadeia direto, sem passar pelo arbitro), -1 = desconhecido.

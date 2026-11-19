@@ -785,6 +785,7 @@ void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
     ++s_un5PktSeq;
     s_un5TagCount = 0;
 
+    GsTrace::liteTick();
     const bool trace = GsTrace::on();
     if (trace)
         GsTrace::packetBegin(g_un5CurGifPath, data, sizeBytes, m_privRegs);

@@ -28,6 +28,8 @@ namespace GsTrace
         int levelFromEnv()
         {
             const char *e = std::getenv("PS2_GS_TRACE");
+            if (e && (std::strcmp(e, "lite") == 0 || std::strcmp(e, "leve") == 0))
+                return 2;
             if (e && e[0] && e[0] != '0')
                 return 1;
             const char *at = std::getenv("PS2_GS_TRACE_AT");
@@ -36,6 +38,7 @@ namespace GsTrace
     }
 
     std::atomic<int> g_level{levelFromEnv()};
+    std::atomic<bool> g_liteBusy{false};
 
     namespace
     {
@@ -506,6 +509,8 @@ namespace GsTrace
                 s.capture = nullptr;
                 dumpIssuesUnlocked(s);
                 std::fprintf(stderr, "[GS trace] captura terminada\n");
+                if (g_level.load(std::memory_order_relaxed) == 2 && !s.captureArmed)
+                    g_liteBusy.store(false, std::memory_order_relaxed);
             }
             if (!s.capture && s.captureArmed)
                 startCaptureUnlocked(s);
@@ -553,13 +558,14 @@ namespace GsTrace
     // (EeScheduler.cpp, PS2_UN5_UJ_TRACE), para nao mexer no gs_trace.h.
     void armCapture()
     {
-        if (!on())
+        if (g_level.load(std::memory_order_relaxed) == 0)
             return;
         State &s = S();
         std::lock_guard<std::mutex> lock(s.mutex);
         if (!s.capture)
         {
             s.captureArmed = true;
+            g_liteBusy.store(true, std::memory_order_relaxed);
             std::fprintf(stderr, "[GS trace] captura pedida pelo diagnostico do UJ\n");
         }
     }
@@ -1001,9 +1007,36 @@ namespace GsTrace
             jit ? "jit" : "INTERP", static_cast<unsigned long long>(hash), static_cast<unsigned long long>(cycles), xgkicks, top, itop, ns / 1e6);
     }
 
+    void litePoll()
+    {
+#if defined(_WIN32)
+        static std::atomic<int64_t> s_lastMs{0};
+        static std::atomic<bool> s_wasDown{false};
+        const int64_t ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
+        if (ms - s_lastMs.load(std::memory_order_relaxed) < 50)
+            return;
+        s_lastMs.store(ms, std::memory_order_relaxed);
+        const bool down = (GetAsyncKeyState(VK_F11) & 0x8000) != 0;
+        const bool was = s_wasDown.exchange(down, std::memory_order_relaxed);
+        if (down && !was)
+        {
+            State &s = S();
+            std::lock_guard<std::mutex> lock(s.mutex);
+            initUnlocked(s);
+            if (!s.capture)
+            {
+                s.captureArmed = true;
+                s.keyWasDown = true; // o poll do modo completo nao arma de novo pelo mesmo aperto
+                g_liteBusy.store(true, std::memory_order_relaxed);
+                std::fprintf(stderr, "[GS trace] F11 (modo leve): captura no proximo quadro\n");
+            }
+        }
+#endif
+    }
+
     bool takeShot(std::string &path)
     {
-        if (!on())
+        if (g_level.load(std::memory_order_relaxed) == 0)
             return false;
         State &s = S();
         std::lock_guard<std::mutex> lock(s.mutex);
