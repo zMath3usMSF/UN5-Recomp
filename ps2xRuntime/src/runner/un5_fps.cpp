@@ -511,31 +511,54 @@ namespace
     }
 
     // Widescreen: sprites de fundo de tela cheia do desenhista generico 0x38ab40 (x +0x50, y +0x54, largura +0x58, altura
-    // +0x5c), como o fundo da loja (TEX_buybg): x ~0, largura 511/512 e altura >= 380 viram x -128, largura 768 so durante
-    // o desenho 0x1d1480 (como a faixa de descricao 0x38ea7c). O fundo da tela de idioma (0x1f1a9c) nao passa por aqui.
+    // +0x5c), como o fundo da loja (TEX_buybg): x ~0, largura 511/512, altura >= 380. Mudar a largura do sprite com textura
+    // faz o MakePacketStr (0x1d14d0) descarta-lo; em vez disso, so durante o desenho a escala X da matriz 2D da tela
+    // (camera *(s3+0x3C), s3 = sprite+0xD0 ou *(gp-0x3FC); matriz em +0x1C0, translacao em +0x1F0) volta a cobrir a tela
+    // toda (x 4/3 em volta do centro 256). A matriz e de todo o HUD: se a troca de thread pular a restauracao, o proximo
+    // vsync restaura. O fundo da tela de idioma (0x1f1a9c) nao passa por aqui.
     PS2Runtime::RecompiledFunction g_wideSprDrawOrig = nullptr;
+    uint32_t g_wideBgCam = 0;   // camera com a matriz alterada (0 = nenhuma)
+    float g_wideBgSave[2] = {}; // escala x (+0x1C0) e translacao x (+0x1F0) originais
+    void wideBgRestore(uint8_t *rdram)
+    {
+        if (!g_wideBgCam)
+            return;
+        std::memcpy(rdram + g_wideBgCam + 0x1C0u, &g_wideBgSave[0], 4);
+        std::memcpy(rdram + g_wideBgCam + 0x1F0u, &g_wideBgSave[1], 4);
+        g_wideBgCam = 0;
+    }
     void wideBgSpriteHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1d1480(sprite, a1)
     {
+        static const bool s_off = [] { const char *e = std::getenv("PS2_WIDE_BGSPR"); return e && e[0] == '0'; }();
+        wideBgRestore(rdram);
         const uint32_t obj = getRegU32(ctx, 4) & 0x01FFFFFFu;
-        float r[4] = {};
-        bool wide = false;
-        if (getRegU32(ctx, 31) == 0x38ABB4u && un5WideOn() && obj)
+        if (!s_off && getRegU32(ctx, 31) == 0x38ABB4u && un5WideOn() && obj)
         {
+            float r[4];
             std::memcpy(r, rdram + obj + 0x50u, sizeof(r)); // x, y, largura, altura
-            if (std::fabs(r[0]) <= 0.5f && r[2] >= 510.0f && r[2] <= 513.0f && r[3] >= 380.0f)
+            uint32_t s3 = 0, cam = 0;
+            std::memcpy(&s3, rdram + obj + 0xD0u, 4);
+            if (!s3)
+                std::memcpy(&s3, rdram + ((getRegU32(ctx, 28) - 0x3FCu) & 0x01FFFFFFu), 4);
+            s3 &= 0x01FFFFFFu;
+            if (s3)
+                std::memcpy(&cam, rdram + s3 + 0x3Cu, 4);
+            cam &= 0x01FFFFFFu;
+            if (cam && std::fabs(r[0]) <= 0.5f && r[2] >= 510.0f && r[2] <= 513.0f && r[3] >= 380.0f)
             {
-                const float x = -128.0f, w = 768.0f;
-                std::memcpy(rdram + obj + 0x50u, &x, 4);
-                std::memcpy(rdram + obj + 0x58u, &w, 4);
-                wide = true;
+                float sx, tx;
+                std::memcpy(&sx, rdram + cam + 0x1C0u, 4);
+                std::memcpy(&tx, rdram + cam + 0x1F0u, 4);
+                g_wideBgSave[0] = sx;
+                g_wideBgSave[1] = tx;
+                g_wideBgCam = cam;
+                const float nsx = sx * (4.0f / 3.0f), ntx = tx + (sx - nsx) * 256.0f;
+                std::memcpy(rdram + cam + 0x1C0u, &nsx, 4);
+                std::memcpy(rdram + cam + 0x1F0u, &ntx, 4);
             }
         }
         g_wideSprDrawOrig(rdram, ctx, runtime);
-        if (wide)
-        {
-            std::memcpy(rdram + obj + 0x50u, &r[0], 4);
-            std::memcpy(rdram + obj + 0x58u, &r[2], 4);
-        }
+        wideBgRestore(rdram);
     }
 
     void ujStreamLog(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1b92c0(anim, frame, alvo)
@@ -841,6 +864,7 @@ namespace
 
     void onVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
     {
+        wideBgRestore(rdram); // matriz do HUD alterada por um desenho interrompido (wideBgSpriteHook)
         // [diag] com PS2_GS_TRACE=1: captura da GS 3 s depois de cada UJ terminar (gs_trace/captura_N), para comparar o
         // quadro depois do ultimo UJ bom com o do primeiro bugado. PS2_UN5_UJ_SHOT=0 desliga.
         static uint64_t s_shotAt = 0;
