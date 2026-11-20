@@ -77,8 +77,16 @@ ANIM_ROOTS = {f'OBJ_xc_{n}{side}' for n in ('oya1', 'oya2', 'oya3', 'gear1', 'ge
 # OUGI (cut-in do UJ): texto, rastro branco e retrato voltam a ficar perto das bordas como no 4:3
 ANIM_ROOTS |= {'OBJ_ougi_text_a1', 'OBJ_ougi_white01', 'OBJ_ougi_char', 'OBJ_ougi_char02'}
 # ADVGAUGE: transicao de mapa do RPG (tiras, rastro, linha do titulo)
-ANIM_ROOTS |= {'OBJ_black01', 'OBJ_black02', 'OBJ_black03', 'OBJ_black04', 'OBJ_bf_01', 'OBJ_bf_02', 'OBJ_bf_03',
-               'OBJ_bf_04', 'OBJ_bf_05', 'OBJ_flash01', 'OBJ_line01'}
+ADV_TRANSITION_OBJS = {'OBJ_black01', 'OBJ_black02', 'OBJ_black03', 'OBJ_black04', 'OBJ_bf_01', 'OBJ_bf_02',
+                       'OBJ_bf_03', 'OBJ_bf_04', 'OBJ_bf_05', 'OBJ_flash01', 'OBJ_line01'}
+ANIM_ROOTS |= ADV_TRANSITION_OBJS
+# names that also exist in other files (TITLE_T2 has MDL_black01/02...): rule only for that file
+SCOPE = {n: 'ADV/ADVGAUGE' for n in ADV_TRANSITION_OBJS | {'MDL_black01', 'MDL_black02', 'MDL_black03',
+         'MDL_black04', 'MDL_bf_01', 'MDL_bf_02', 'MDL_bf_03', 'MDL_bf_04', 'MDL_bf_05', 'MDL_flash01', 'MDL_line01'}}
+
+
+def in_scope(name, base):
+    return SCOPE.get(name, base) == base
 ANIM_FACTOR = 4 / 3
 # pieces anchored to a side of the screen (same size): X position moved by the difference between the 16:9 and
 # 4:3 half widths (256 -> 341.3 units), away from the center. OPTION: Hokage monument picture (bottom right).
@@ -117,7 +125,7 @@ def widen_edge(ccs, c, m, log):
     return 1 if moved else 0
 
 
-def widen(data, factor, log):
+def widen(data, factor, log, base=''):
     ccs = ccslib.CCS(data)
     changed = 0
     for c in ccs.models():
@@ -145,7 +153,7 @@ def widen(data, factor, log):
                 log(f'    {c.name} mesh{i} {len(v)}v x,y * {factor}')
                 changed += 1
                 continue
-            if c.name in FORCE:
+            if c.name in FORCE and in_scope(c.name, base):
                 f = FORCE[c.name] or factor
             elif is_background(m, v):
                 f = factor
@@ -173,7 +181,7 @@ def widen(data, factor, log):
     if es:
         log(f'    {len(es)} X positions moved to the 16:9 edge (+-{EDGE_SHIFT:.1f})')
         changed += 1
-    xs = ccslib.object_position_x_offsets(ccs, ANIM_ROOTS)
+    xs = ccslib.object_position_x_offsets(ccs, {n for n in ANIM_ROOTS if in_scope(n, base)})
     for o in xs:
         struct.pack_into('<f', data, o, struct.unpack_from('<f', data, o)[0] * ANIM_FACTOR)
     if xs:
@@ -250,7 +258,7 @@ def main():
                 shutil.copy2(bak, src)  # undo the old in-place patch
             data, gz = ccslib.load(bak if os.path.exists(bak) else src)
             print(f'{rel}{" (gz)" if gz else ""}')
-            n = widen(data, a.factor, print)
+            n = widen(data, a.factor, print, base)
             total += n
             dst = os.path.join(wide, rel)
             if a.dry_run:
