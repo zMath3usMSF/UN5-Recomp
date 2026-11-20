@@ -563,6 +563,20 @@ namespace
         wideBgRestore(rdram);
     }
 
+    // Widescreen: efeitos de tela cheia (fade/flash, 0x184e60, retangulo x/y/largura/altura em f12..f15) que chegam com
+    // x 0 e largura 512 viram x -128 e largura 768 (o fixScrenFx do mod, mas para qualquer chamador: ex. o flash do menu
+    // da loja em ETC:0x6ec6c4, que piscava em 4:3). Instalado no primeiro vsync (por cima da variante do modulo NTSC).
+    PS2Runtime::RecompiledFunction g_wideFxOrig = nullptr;
+    void wideScreenFxHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x184e60
+    {
+        if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f)
+        {
+            ctx->f[12] = -128.0f;
+            ctx->f[14] = 768.0f;
+        }
+        g_wideFxOrig(rdram, ctx, runtime);
+    }
+
     void ujStreamLog(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1b92c0(anim, frame, alvo)
     {
         const uint32_t a = getRegU32(ctx, 4) & 0x01FFFFFFu, f0 = getRegU32(ctx, 5), f1 = getRegU32(ctx, 6), ra = getRegU32(ctx, 31);
@@ -866,6 +880,12 @@ namespace
 
     void onVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
     {
+        if (!g_wideFxOrig)
+        {
+            g_wideFxOrig = runtime.lookupFunction(0x00184E60u);
+            if (g_wideFxOrig)
+                runtime.replaceFunction(0x00184E60u, &wideScreenFxHook);
+        }
         // matriz do HUD alterada por um desenho interrompido (wideBgSpriteHook): a troca de thread retoma o desenho mais
         // tarde, entao so restaura se ficou pendente por mais de 2 vsyncs (senao o resto do fundo sairia em 4:3)
         if (g_wideBgCam && tick - g_wideBgTick > 2u)
