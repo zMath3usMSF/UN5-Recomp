@@ -46,6 +46,11 @@ FORCE = {
     'MDL_obi_b01': None, 'MDL_obi_b02': None,
     'MDL_ougi_back': None, 'MDL_back_pt01': None, 'MDL_back_pt02': None, 'MDL_back_pt03': None,
     'MDL_ougi_white': None, 'MDL_ougi_fl_b01': None, 'MDL_ougi_flash': None,
+    # ADV/ADVGAUGE (troca de mapa no RPG): tiras pretas/coloridas, rastro e linha do titulo, feitas para +-256:
+    # largura x4/3 (e as posicoes nas animacoes, ANIM_ROOTS)
+    'MDL_black01': 4 / 3, 'MDL_black02': 4 / 3, 'MDL_black03': 4 / 3, 'MDL_black04': 4 / 3,
+    'MDL_bf_02': 4 / 3, 'MDL_bf_03': 4 / 3, 'MDL_bf_04': 4 / 3, 'MDL_bf_05': 4 / 3,
+    'MDL_bf_01': 4 / 3, 'MDL_flash01': 4 / 3, 'MDL_line01': 4 / 3,
 }
 # only the vertices at this |x| (world units) are stretched by the factor: the rectangle corners of a background
 # that also carries a shape (HOME MDL_haikei, collection screens: 4:3 cream rectangle +-265 with the orange circle)
@@ -71,6 +76,9 @@ ANIM_ROOTS = {f'OBJ_xc_{n}{side}' for n in ('oya1', 'oya2', 'oya3', 'gear1', 'ge
               for side in ('', 'r')}
 # OUGI (cut-in do UJ): texto, rastro branco e retrato voltam a ficar perto das bordas como no 4:3
 ANIM_ROOTS |= {'OBJ_ougi_text_a1', 'OBJ_ougi_white01', 'OBJ_ougi_char', 'OBJ_ougi_char02'}
+# ADVGAUGE: transicao de mapa do RPG (tiras, rastro, linha do titulo)
+ANIM_ROOTS |= {'OBJ_black01', 'OBJ_black02', 'OBJ_black03', 'OBJ_black04', 'OBJ_bf_01', 'OBJ_bf_02', 'OBJ_bf_03',
+               'OBJ_bf_04', 'OBJ_bf_05', 'OBJ_flash01', 'OBJ_line01'}
 ANIM_FACTOR = 4 / 3
 # pieces anchored to a side of the screen (same size): X position moved by the difference between the 16:9 and
 # 4:3 half widths (256 -> 341.3 units), away from the center. OPTION: Hokage monument picture (bottom right).
