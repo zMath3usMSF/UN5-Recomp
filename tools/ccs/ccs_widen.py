@@ -47,6 +47,10 @@ FORCE = {
     'MDL_ougi_back': None, 'MDL_back_pt01': None, 'MDL_back_pt02': None, 'MDL_back_pt03': None,
     'MDL_ougi_white': None, 'MDL_ougi_fl_b01': None, 'MDL_ougi_flash': None,
 }
+# only the vertices at this |x| (world units) are stretched by the factor: the rectangle corners of a background
+# that also carries a shape (HOME MDL_haikei, collection screens: 4:3 cream rectangle +-265 with the orange circle)
+CORNERS_AT = {'MDL_haikei': 265.0}
+
 # models scaled on both screen axes (x and y): round shapes stay round (OUGI smoke ring / light behind the portrait)
 FORCE_BOTH = {'MDL_ougismk_a01', 'MDL_ougismk_b01', 'MDL_ougismk_light'}
 
@@ -117,6 +121,16 @@ def widen(data, factor, log):
             continue
         for i, me in enumerate(m['meshes']):
             v = ccslib.verts(ccs, me)
+            if c.name in CORNERS_AT:
+                unit = m['scale'] / 4096
+                n = 0
+                for k, (x, y, z) in enumerate(v):
+                    if abs(abs(x * unit) - CORNERS_AT[c.name]) < 1.0:
+                        struct.pack_into('<h', data, me.pos_off + k * 6, round(x * factor))
+                        n += 1
+                log(f'    {c.name} mesh{i} {n} corner vertices at |x|={CORNERS_AT[c.name]} * {factor}')
+                changed += 1
+                continue
             if c.name in FORCE_BOTH:
                 for k, (x, y, z) in enumerate(v):
                     struct.pack_into('<hh', data, me.pos_off + k * 6, round(x * factor), round(y * factor))
