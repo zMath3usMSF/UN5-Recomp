@@ -65,6 +65,8 @@ EDGE_MIN, EDGE_FACTOR = 300.0, 1.4
 # root objects of animated pieces: X position * ANIM_FACTOR (children follow)
 ANIM_ROOTS = {f'OBJ_xc_{n}{side}' for n in ('oya1', 'oya2', 'oya3', 'gear1', 'gear2', 'parts2')
               for side in ('', 'r')}
+# OUGI (cut-in do UJ): texto, rastro branco e retrato voltam a ficar perto das bordas como no 4:3
+ANIM_ROOTS |= {'OBJ_ougi_text_a1', 'OBJ_ougi_white01', 'OBJ_ougi_char', 'OBJ_ougi_char02'}
 ANIM_FACTOR = 4 / 3
 
 MAX_VERTS, MIN_WIDTH, MIN_ASPECT, MAX_ASPECT = 8, 480, 1.15, 1.7
