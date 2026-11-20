@@ -567,12 +567,25 @@ namespace
             std::memcpy(r, rdram + obj + 0x50u, sizeof(r));
             uint32_t flags = 0;
             std::memcpy(&flags, rdram + obj + 0x4u, 4);
-            if (std::fabs(r[0]) <= 0.5f && r[2] >= 510.0f)
+            uint32_t s3 = 0, cam = 0;
+            float sx = 0.0f, tx = 0.0f;
+            std::memcpy(&s3, rdram + obj + 0xD0u, 4);
+            if (!s3)
+                std::memcpy(&s3, rdram + ((getRegU32(ctx, 28) - 0x3FCu) & 0x01FFFFFFu), 4);
+            if (s3 & 0x01FFFFFFu)
+                std::memcpy(&cam, rdram + (s3 & 0x01FFFFFFu) + 0x3Cu, 4);
+            if (cam & 0x01FFFFFFu)
+            {
+                std::memcpy(&sx, rdram + (cam & 0x01FFFFFFu) + 0x1C0u, 4);
+                std::memcpy(&tx, rdram + (cam & 0x01FFFFFFu) + 0x1F0u, 4);
+            }
+            if ((std::fabs(r[0]) <= 0.5f && r[2] >= 510.0f) || wideLangSprite(obj))
                 if (FILE *f = std::fopen("un5_wide_bg.txt", "a"))
                 {
                     ++s_logged;
-                    std::fprintf(f, "v%llu ra=%06x obj=%06x flags=%x x=%g y=%g w=%g h=%g pendente=%d\n",
-                                 (unsigned long long)g_un5FpsVsyncTick, getRegU32(ctx, 31), obj, flags, r[0], r[1], r[2], r[3], pending ? 1 : 0);
+                    std::fprintf(f, "v%llu ra=%06x obj=%06x flags=%x x=%g y=%g w=%g h=%g pendente=%d cam=%06x sx=%g tx=%g\n",
+                                 (unsigned long long)g_un5FpsVsyncTick, getRegU32(ctx, 31), obj, flags, r[0], r[1], r[2], r[3],
+                                 pending ? 1 : 0, cam & 0x01FFFFFFu, sx, tx);
                     std::fclose(f);
                 }
         }
