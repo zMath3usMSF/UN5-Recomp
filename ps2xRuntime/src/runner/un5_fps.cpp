@@ -558,7 +558,11 @@ namespace
         }
         snap |= d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > 200.0f * 200.0f;
         for (int i = 0; i < 9; ++i)
+        {
             out[i] = snap ? e.target[i] : e.prev[i] + d[i] * t;
+            if (!std::isfinite(out[i]))
+                out[i] = e.target[i]; // nunca manda NaN/inf para a camera ou um objeto
+        }
     }
 
     void rdVec(const uint8_t *rdram, uint32_t a, float *v) { std::memcpy(v, rdram + (a & 0x01FFFFFFu), 12); }
@@ -793,7 +797,9 @@ namespace
             g_ujAnimOrig = runtime.lookupFunction(0x001BF9A0u);
             if (g_ujAnimOrig)
                 runtime.replaceFunction(0x001BF9A0u, &ujAnimLog);
-            if (g_ujHooks)
+            // [diag] PS2_UN5_UJ_BLOOM=0: bloom/blur do UJ sem o hook (passo fixo por quadro do jogo, como sem interpolacao)
+            static const bool s_bloomHook = [] { const char *e = std::getenv("PS2_UN5_UJ_BLOOM"); return !(e && e[0] == '0'); }();
+            if (g_ujHooks && s_bloomHook)
             {
                 g_ujBloomOrig = runtime.lookupFunction(0x0037CAB0u);
                 g_ujTimelineOrig = runtime.lookupFunction(0x0037C270u);
