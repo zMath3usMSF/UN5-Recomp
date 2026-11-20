@@ -512,7 +512,7 @@ namespace
 
     // Widescreen: sprites de fundo de tela cheia do desenhista generico 0x38ab40 (x +0x50, y +0x54, largura +0x58, altura
     // +0x5c), como o fundo da loja (TEX_buybg): x ~0, largura 511/512, altura >= 380. Mudar a largura do sprite com textura
-    // faz o MakePacketStr (0x1d14d0) descarta-lo; em vez disso, so durante o desenho a escala X da matriz 2D da tela
+    // faz o MakePacketStr (0x1d14d0) descarta-lo (vale tambem para SpriteDrawBackground 0x1f1a00); em vez disso, so durante o desenho a escala X da matriz 2D da tela
     // (camera *(s3+0x3C), s3 = sprite+0xD0 ou *(gp-0x3FC); matriz em +0x1C0, translacao em +0x1F0) volta a cobrir a tela
     // toda (x 4/3 em volta do centro 256). A matriz e de todo o HUD: se a troca de thread pular a restauracao, o proximo
     // vsync restaura. O fundo da tela de idioma (0x1f1a9c) nao passa por aqui.
@@ -552,7 +552,10 @@ namespace
                     std::fclose(f);
                 }
         }
-        if (!s_off && getRegU32(ctx, 31) == 0x38ABB4u && un5WideOn() && obj)
+        // 0x38abb4: desenhista generico 0x38ab40 (fundo da loja); 0x1f1aa4: SpriteDrawBackground 0x1f1a00 (fundo da tela
+        // de idioma e outros fundos de tela cheia)
+        const uint32_t ra = getRegU32(ctx, 31);
+        if (!s_off && (ra == 0x38ABB4u || ra == 0x1F1AA4u) && un5WideOn() && obj)
         {
             float r[4];
             std::memcpy(r, rdram + obj + 0x50u, sizeof(r)); // x, y, largura, altura
