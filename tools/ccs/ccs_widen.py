@@ -27,7 +27,7 @@ import sys
 
 import ccslib
 
-FILES = ['OUGI', 'BATTLEGAUGE', 'CMN/GAUGE', 'CHARSEL1', 'ADV/ADVGAUGE', 'VS', 'MODESEL1', 'TITLE', 'SHOP', 'HOME']
+FILES = ['OPTION', 'OUGI', 'BATTLEGAUGE', 'CMN/GAUGE', 'CHARSEL1', 'ADV/ADVGAUGE', 'VS', 'MODESEL1', 'TITLE', 'SHOP', 'HOME']
 
 # model name -> factor (None = default), applied even when the heuristic misses
 FORCE = {
