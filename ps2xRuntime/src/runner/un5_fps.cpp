@@ -510,6 +510,34 @@ namespace
             ujStore32(rdram, ctx, runtime, v + 0xE0u, rawBits); // o jogo volta a ver o x dele
     }
 
+    // Widescreen: sprites de fundo de tela cheia do desenhista generico 0x38ab40 (x +0x50, y +0x54, largura +0x58, altura
+    // +0x5c), como o fundo da loja (TEX_buybg): x ~0, largura 511/512 e altura >= 380 viram x -128, largura 768 so durante
+    // o desenho 0x1d1480 (como a faixa de descricao 0x38ea7c). O fundo da tela de idioma (0x1f1a9c) nao passa por aqui.
+    PS2Runtime::RecompiledFunction g_wideSprDrawOrig = nullptr;
+    void wideBgSpriteHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1d1480(sprite, a1)
+    {
+        const uint32_t obj = getRegU32(ctx, 4) & 0x01FFFFFFu;
+        float r[4] = {};
+        bool wide = false;
+        if (getRegU32(ctx, 31) == 0x38ABB4u && un5WideOn() && obj)
+        {
+            std::memcpy(r, rdram + obj + 0x50u, sizeof(r)); // x, y, largura, altura
+            if (std::fabs(r[0]) <= 0.5f && r[2] >= 510.0f && r[2] <= 513.0f && r[3] >= 380.0f)
+            {
+                const float x = -128.0f, w = 768.0f;
+                std::memcpy(rdram + obj + 0x50u, &x, 4);
+                std::memcpy(rdram + obj + 0x58u, &w, 4);
+                wide = true;
+            }
+        }
+        g_wideSprDrawOrig(rdram, ctx, runtime);
+        if (wide)
+        {
+            std::memcpy(rdram + obj + 0x50u, &r[0], 4);
+            std::memcpy(rdram + obj + 0x58u, &r[2], 4);
+        }
+    }
+
     void ujStreamLog(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1b92c0(anim, frame, alvo)
     {
         const uint32_t a = getRegU32(ctx, 4) & 0x01FFFFFFu, f0 = getRegU32(ctx, 5), f1 = getRegU32(ctx, 6), ra = getRegU32(ctx, 31);
@@ -1091,6 +1119,9 @@ namespace
             else
                 g_ujInterp = false;
         }
+        g_wideSprDrawOrig = runtime.lookupFunction(0x001D1480u);
+        if (g_wideSprDrawOrig)
+            runtime.replaceFunction(0x001D1480u, &wideBgSpriteHook);
         g_hitDelayOrig = runtime.lookupFunction(0x0022BBE0u);
         if (g_hitDelayOrig)
             runtime.replaceFunction(0x0022BBE0u, &hitDelayFpsHook);
