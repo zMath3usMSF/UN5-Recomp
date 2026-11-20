@@ -528,6 +528,30 @@ namespace
         std::memcpy(rdram + g_wideBgCam + 0x1F0u, &g_wideBgSave[1], 4);
         g_wideBgCam = 0;
     }
+    // Tela de idioma (0x3d0c60): o fundo (logo e Naruto, 0x3d0d94) e esticado acima, mas as opcoes (destacada 0x3d0e0c,
+    // demais 0x3d0e74) e o pincel (0x3d0ed4) ficavam nas posicoes do 4:3. Os sprites delas (anotados aqui, a cada chamada)
+    // tem o centro levado x4/3 em volta de 256 (mesmo tamanho), acompanhando o fundo. Sem uso por 2 vsyncs, esquecidos.
+    PS2Runtime::RecompiledFunction g_wideLangOrig = nullptr;
+    uint32_t g_wideLangSpr[3] = {};
+    uint64_t g_wideLangTick = 0;
+    void wideLangDrawHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1f1a00(sprite, quadro, x, y, ...)
+    {
+        const uint32_t ra = getRegU32(ctx, 31), spr = getRegU32(ctx, 4) & 0x01FFFFFFu;
+        const int slot = ra == 0x3D0E14u ? 0 : ra == 0x3D0E7Cu ? 1 : ra == 0x3D0EDCu ? 2 : -1;
+        if (slot >= 0)
+        {
+            g_wideLangSpr[slot] = spr;
+            g_wideLangTick = g_un5FpsVsyncTick;
+        }
+        g_wideLangOrig(rdram, ctx, runtime);
+    }
+    bool wideLangSprite(uint32_t obj)
+    {
+        if (!obj || g_un5FpsVsyncTick - g_wideLangTick > 2u)
+            return false;
+        return obj == g_wideLangSpr[0] || obj == g_wideLangSpr[1] || obj == g_wideLangSpr[2];
+    }
+
     void wideBgSpriteHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1d1480(sprite, a1)
     {
         static const bool s_off = [] { const char *e = std::getenv("PS2_WIDE_BGSPR"); return e && e[0] == '0'; }();
@@ -567,7 +591,9 @@ namespace
             if (s3)
                 std::memcpy(&cam, rdram + s3 + 0x3Cu, 4);
             cam &= 0x01FFFFFFu;
-            if (cam && std::fabs(r[0]) <= 0.5f && r[2] >= 510.0f && r[2] <= 513.0f && r[3] >= 380.0f)
+            const bool full = std::fabs(r[0]) <= 0.5f && r[2] >= 510.0f && r[2] <= 513.0f && r[3] >= 380.0f;
+            const bool lang = !full && ra == 0x1F1AA4u && wideLangSprite(obj);
+            if (cam && (full || lang))
             {
                 float sx, tx;
                 std::memcpy(&sx, rdram + cam + 0x1C0u, 4);
@@ -576,7 +602,9 @@ namespace
                 g_wideBgSave[1] = tx;
                 g_wideBgCam = cam;
                 g_wideBgTick = g_un5FpsVsyncTick;
-                const float nsx = sx * (4.0f / 3.0f), ntx = tx + (sx - nsx) * 256.0f;
+                // tela cheia: escala x4/3 em volta de 256; opcao da tela de idioma: so o centro vai x4/3
+                const float nsx = full ? sx * (4.0f / 3.0f) : sx;
+                const float ntx = full ? tx + (sx - nsx) * 256.0f : tx + sx * ((r[0] + r[2] * 0.5f - 256.0f) / 3.0f);
                 std::memcpy(rdram + cam + 0x1C0u, &nsx, 4);
                 std::memcpy(rdram + cam + 0x1F0u, &ntx, 4);
             }
@@ -1190,6 +1218,9 @@ namespace
             else
                 g_ujInterp = false;
         }
+        g_wideLangOrig = runtime.lookupFunction(0x001F1A00u);
+        if (g_wideLangOrig)
+            runtime.replaceFunction(0x001F1A00u, &wideLangDrawHook);
         g_wideSprDrawOrig = runtime.lookupFunction(0x001D1480u);
         if (g_wideSprDrawOrig)
             runtime.replaceFunction(0x001D1480u, &wideBgSpriteHook);
