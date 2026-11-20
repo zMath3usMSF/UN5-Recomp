@@ -150,6 +150,7 @@ float un5FpsWidgetScale()
 int g_un5FpsJkp = 1;
 uint64_t g_un5FpsVsyncTick = 0;               // vsync atual (onVsync)
 extern std::atomic<uint64_t> g_ps2GameFrames; // ps2_runtime.cpp: quadros do jogo (flip)
+extern bool g_ps2GuestUnwinding;              // ps2_runtime.cpp: a chamada recompilada voltou por preempcao
 int g_un5FpsAnimFull = 0; // 0x1bf9dc/0x1bfd88 sem o fator (funcao que roda numa de cada k chamadas)
 
 // Empurrao dos golpes (0x221b30, modo reserva $s0 = 1): aceita o quadro N quando anterior <= N < atual no bloco de
@@ -533,7 +534,8 @@ namespace
     void wideLangDrawHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1f1a00(sprite, quadro, x, y, ...)
     {
         const uint32_t ra = getRegU32(ctx, 31), spr = getRegU32(ctx, 4) & 0x01FFFFFFu;
-        const int slot = ra == 0x3D0E14u ? 0 : ra == 0x3D0E7Cu ? 1 : ra == 0x3D0EDCu ? 2 : -1;
+        // retomada no meio (depois de preempcao): registradores nao sao mais os argumentos
+        const int slot = ctx->pc != 0x001F1A00u ? -1 : ra == 0x3D0E14u ? 0 : ra == 0x3D0E7Cu ? 1 : ra == 0x3D0EDCu ? 2 : -1;
         if (slot >= 0)
         {
             g_wideLangSpr[slot] = spr;
@@ -571,8 +573,9 @@ namespace
                     std::fclose(lf);
                 }
         }
-        // 0x38abb4: desenhista generico 0x38ab40; 0x1f1aa4: SpriteDrawBackground 0x1f1a00
-        if (s_off || !obj || (ra != 0x38ABB4u && ra != 0x1F1AA4u) || !un5WideOn())
+        // 0x38abb4: desenhista generico 0x38ab40; 0x1f1aa4: SpriteDrawBackground 0x1f1a00. Retomada no meio (depois de
+        // preempcao, ctx->pc fora da entrada): segue com os campos ja gravados.
+        if (ctx->pc != 0x001D1480u || s_off || !obj || (ra != 0x38ABB4u && ra != 0x1F1AA4u) || !un5WideOn())
         {
             g_wideSprDrawOrig(rdram, ctx, runtime);
             return;
@@ -616,6 +619,10 @@ namespace
         std::memcpy(rdram + obj + 0x50u, &w.wrote[0], 4);
         std::memcpy(rdram + obj + 0x58u, &w.wrote[1], 4);
         g_wideSprDrawOrig(rdram, ctx, runtime);
+        // preemptado no meio do MakePacketStr: a retomada ainda vai ler dx/largura, entao nao volta agora (a proxima
+        // chamada reconhece os valores gravados em g_wideSpr). Voltar aqui fazia o resto do desenho sair em 4:3 (piscada).
+        if (g_ps2GuestUnwinding)
+            return;
         // volta aos valores do jogo (so se ninguem mudou no meio); o MakePacketStr avanca dx pela largura no fim
         float now[2];
         std::memcpy(&now[0], rdram + obj + 0x50u, 4);
@@ -635,7 +642,7 @@ namespace
     PS2Runtime::RecompiledFunction g_wideFxOrig = nullptr;
     void wideScreenFxHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x184e60
     {
-        if (un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f)
+        if (ctx->pc == 0x00184E60u && un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f)
         {
             ctx->f[12] = -128.0f;
             ctx->f[14] = 768.0f;
