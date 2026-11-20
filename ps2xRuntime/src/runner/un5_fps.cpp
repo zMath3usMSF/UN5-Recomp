@@ -553,6 +553,24 @@ namespace
         static const bool s_off = [] { const char *e = std::getenv("PS2_WIDE_BGSPR"); return e && e[0] == '0'; }();
         const uint32_t obj = getRegU32(ctx, 4) & 0x01FFFFFFu;
         const uint32_t ra = getRegU32(ctx, 31);
+        // [diag] PS2_WIDE_LOG: todo sprite grande (largura >= 300) ou da tela de idioma, de qualquer chamador, antes da regra
+        static const bool s_log = std::getenv("PS2_WIDE_LOG") != nullptr;
+        static int s_logged = 0;
+        if (s_log && obj && s_logged < 20000)
+        {
+            float g[4], gcx;
+            std::memcpy(g, rdram + obj + 0x50u, sizeof(g));
+            std::memcpy(&gcx, rdram + obj + 0x44u, 4);
+            if (g[2] >= 300.0f || wideLangSprite(obj))
+                if (FILE *lf = std::fopen("un5_wide_bg.txt", "a"))
+                {
+                    ++s_logged;
+                    std::fprintf(lf, "v%llu ra=%06x obj=%06x x=%g cx=%g y=%g w=%g h=%g pend=%d\n",
+                                 (unsigned long long)g_un5FpsVsyncTick, ra, obj, g[0], gcx, g[1], g[2], g[3],
+                                 g_wideSpr.count(obj) ? 1 : 0);
+                    std::fclose(lf);
+                }
+        }
         // 0x38abb4: desenhista generico 0x38ab40; 0x1f1aa4: SpriteDrawBackground 0x1f1a00
         if (s_off || !obj || (ra != 0x38ABB4u && ra != 0x1F1AA4u) || !un5WideOn())
         {
@@ -576,17 +594,6 @@ namespace
         }
         const bool full = std::fabs(f[0]) <= 0.5f && f[2] >= 510.0f && f[2] <= 513.0f && f[3] >= 380.0f;
         const bool lang = !full && ra == 0x1F1AA4u && wideLangSprite(obj);
-        // [diag] PS2_WIDE_LOG: cada desenho alterado, quadro a quadro
-        static const bool s_log = std::getenv("PS2_WIDE_LOG") != nullptr;
-        static int s_logged = 0;
-        if (s_log && (full || lang) && s_logged < 3000)
-            if (FILE *lf = std::fopen("un5_wide_bg.txt", "a"))
-            {
-                ++s_logged;
-                std::fprintf(lf, "v%llu ra=%06x obj=%06x x=%g cx=%g y=%g w=%g h=%g\n", (unsigned long long)g_un5FpsVsyncTick, ra, obj,
-                             f[0], cx, f[1], f[2], f[3]);
-                std::fclose(lf);
-            }
         if (!full && !lang)
         {
             g_wideSprDrawOrig(rdram, ctx, runtime);
