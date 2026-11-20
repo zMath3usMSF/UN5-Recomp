@@ -68,6 +68,10 @@ ANIM_ROOTS = {f'OBJ_xc_{n}{side}' for n in ('oya1', 'oya2', 'oya3', 'gear1', 'ge
 # OUGI (cut-in do UJ): texto, rastro branco e retrato voltam a ficar perto das bordas como no 4:3
 ANIM_ROOTS |= {'OBJ_ougi_text_a1', 'OBJ_ougi_white01', 'OBJ_ougi_char', 'OBJ_ougi_char02'}
 ANIM_FACTOR = 4 / 3
+# pieces anchored to a side of the screen (same size): X position moved by the difference between the 16:9 and
+# 4:3 half widths (256 -> 341.3 units), away from the center. OPTION: Hokage monument picture (bottom right).
+ANIM_EDGE = {'OBJ_op_face'}
+EDGE_SHIFT = 256 * 4 / 3 - 256
 
 MAX_VERTS, MIN_WIDTH, MIN_ASPECT, MAX_ASPECT = 8, 480, 1.15, 1.7
 
@@ -136,6 +140,13 @@ def widen(data, factor, log):
             xs = [p[0] for p in sel]
             log(f'    {c.name} mesh{i} {len(sel)}/{len(v)}v x {min(xs)}..{max(xs)} * {f}')
             changed += 1
+    es = ccslib.object_position_x_offsets(ccs, ANIM_EDGE)
+    for o in es:
+        x = struct.unpack_from('<f', data, o)[0]
+        struct.pack_into('<f', data, o, x + (EDGE_SHIFT if x >= 0 else -EDGE_SHIFT))
+    if es:
+        log(f'    {len(es)} X positions moved to the 16:9 edge (+-{EDGE_SHIFT:.1f})')
+        changed += 1
     xs = ccslib.object_position_x_offsets(ccs, ANIM_ROOTS)
     for o in xs:
         struct.pack_into('<f', data, o, struct.unpack_from('<f', data, o)[0] * ANIM_FACTOR)
