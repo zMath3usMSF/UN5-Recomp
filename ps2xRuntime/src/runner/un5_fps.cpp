@@ -22,6 +22,13 @@
 #include <atomic>
 #include <unordered_map>
 
+void sceVu0RotMatrix_0x153368(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void sceVu0TransMatrix_0x153028(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void sceVu0RotMatrixX_0x153218(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void sceVu0RotMatrixY_0x1532c0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void sceVu0RotMatrixZ_0x153170(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void sceVu0InversMatrix_0x152ef0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+
 namespace GsTrace
 {
     void armCapture(); // gs_trace.cpp
@@ -590,6 +597,68 @@ namespace
 
     bool ujMoving(const UjTrs &e) { return std::memcmp(e.prev, e.target, sizeof(e.prev)) != 0; }
 
+    // SetTRS 0x1a0270 e o setter de camera 0x19fb10 refeitos em C++ com as mesmas funcoes de matriz (stubs nativos
+    // sceVu0*, sem desvio do guest). Chamar as originais de dentro dos hooks (e do ujReapply, com contexto falso e a
+    // pilha movida) deixava uma troca de thread do EE no meio retomar o codigo original com esse contexto: pilha e ra
+    // errados, a pilha de matrizes (*(gp-0x3F4)+0x1C0) sem devolver o espaco, e a tela ficava preta no meio de um UJ
+    // depois de um tempo. As matrizes de trabalho ficam na mesma pilha de matrizes do jogo, acima do topo (nada e
+    // chamado no meio, entao ninguem mais a usa).
+    void ujVu0(void (*fn)(uint8_t *, R5900Context *, PS2Runtime *), uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t a0,
+               uint32_t a1, uint32_t a2, float f12 = 0.0f)
+    {
+        R5900Context t = *ctx;
+        t.r[4] = _mm_set_epi64x(0, static_cast<int64_t>(a0));
+        t.r[5] = _mm_set_epi64x(0, static_cast<int64_t>(a1));
+        t.r[6] = _mm_set_epi64x(0, static_cast<int64_t>(a2));
+        t.f[12] = f12;
+        fn(rdram, &t, runtime);
+    }
+    uint32_t ujMatScratch(uint8_t *rdram, R5900Context *ctx)
+    {
+        uint32_t base = 0, top = 0;
+        std::memcpy(&base, rdram + ((getRegU32(ctx, 28) - 0x3F4u) & 0x01FFFFFFu), 4);
+        std::memcpy(&top, rdram + ((base + 0x1C0u) & 0x01FFFFFFu), 4);
+        return ((top + 15u) & ~15u) & 0x01FFFFFFu;
+    }
+    void ujWr4(uint8_t *rdram, uint32_t a, float x, float y, float z, float w)
+    {
+        const float v[4] = {x, y, z, w};
+        std::memcpy(rdram + (a & 0x01FFFFFFu), v, 16);
+    }
+    void ujSetTrsNative(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t obj, const float out[9])
+    {
+        const uint32_t m = ujMatScratch(rdram, ctx), pos = m + 0x40u, rot = m + 0x50u;
+        ujWr4(rdram, m + 0x00u, out[6], 0.0f, 0.0f, 0.0f);
+        ujWr4(rdram, m + 0x10u, 0.0f, out[7], 0.0f, 0.0f);
+        ujWr4(rdram, m + 0x20u, 0.0f, 0.0f, out[8], 0.0f);
+        ujWr4(rdram, m + 0x30u, 0.0f, 0.0f, 0.0f, 1.0f);
+        ujWr4(rdram, pos, out[0], out[1], out[2], 0.0f);
+        ujWr4(rdram, rot, out[3], out[4], out[5], 0.0f);
+        ujVu0(sceVu0RotMatrix_0x153368, rdram, ctx, runtime, m, m, rot);
+        ujVu0(sceVu0TransMatrix_0x153028, rdram, ctx, runtime, obj + 0x40u, m, pos);
+        rdram[(obj + 0x8Du) & 0x01FFFFFFu] = 1u;
+    }
+    void ujSetCamNative(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t cam, const float out[9])
+    {
+        std::memcpy(rdram + ((cam + 0xCu) & 0x01FFFFFFu), &out[6], 4); // FOV
+        const uint32_t s0 = ujMatScratch(rdram, ctx), m = s0 + 0x10u;
+        ujWr4(rdram, m + 0x00u, 1.0f, 0.0f, 0.0f, 0.0f);
+        ujWr4(rdram, m + 0x10u, 0.0f, 1.0f, 0.0f, 0.0f);
+        ujWr4(rdram, m + 0x20u, 0.0f, 0.0f, 1.0f, 0.0f);
+        ujWr4(rdram, m + 0x30u, 0.0f, 0.0f, 0.0f, 1.0f);
+        float pi;
+        const uint32_t piBits = 0x40490FDBu;
+        std::memcpy(&pi, &piBits, 4);
+        ujVu0(sceVu0RotMatrixX_0x153218, rdram, ctx, runtime, m, m, 0u, pi);
+        ujVu0(sceVu0RotMatrixX_0x153218, rdram, ctx, runtime, m, m, 0u, out[3]);
+        ujVu0(sceVu0RotMatrixY_0x1532c0, rdram, ctx, runtime, m, m, 0u, out[4]);
+        ujVu0(sceVu0RotMatrixZ_0x153170, rdram, ctx, runtime, m, m, 0u, out[5]);
+        ujWr4(rdram, s0, out[0], out[1], out[2], 1.0f);
+        ujVu0(sceVu0TransMatrix_0x153028, rdram, ctx, runtime, m, m, s0);
+        ujVu0(sceVu0InversMatrix_0x152ef0, rdram, ctx, runtime, m, m, 0u);
+        std::memcpy(rdram + ((cam + 0x10u) & 0x01FFFFFFu), rdram + (m & 0x01FFFFFFu), 0x40);
+    }
+
     void ujTrsHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1a0270(objeto, pos, rot, escala)
     {
         const uint32_t ra = getRegU32(ctx, 31);
@@ -604,13 +673,8 @@ namespace
         rdVec(rdram, qa, v + 3);
         rdVec(rdram, sa, v + 6);
         ujMix(ujEntry(obj, v, false), g_ujFrac, out);
-        wrVec(rdram, pa, out);
-        wrVec(rdram, qa, out + 3);
-        wrVec(rdram, sa, out + 6);
-        g_ujTrsOrig(rdram, ctx, runtime);
-        wrVec(rdram, pa, v);
-        wrVec(rdram, qa, v + 3);
-        wrVec(rdram, sa, v + 6);
+        ujSetTrsNative(rdram, ctx, runtime, obj, out);
+        ctx->pc = ra;
     }
 
     void ujCamHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x19fb10(camera, pos, rot)
@@ -629,18 +693,16 @@ namespace
         ujMix(ujEntry(cam, v, true), g_ujFrac, out);
         wrVec(rdram, pa, out);
         wrVec(rdram, qa, out + 3);
-        std::memcpy(rdram + cam + 0xCu, &out[6], 4);
-        g_ujCamOrig(rdram, ctx, runtime); // o handler copia estes vetores (ja misturados) para a cena em seguida
+        ujSetCamNative(rdram, ctx, runtime, cam, out); // o handler copia pa/qa (ja misturados) para a cena em seguida
+        ctx->pc = ra;
     }
 
     // quadro parado: reaplica a mistura em todos os objetos/cameras do stream (vetores numa area livre abaixo da pilha)
     int ujReapply(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        if (g_ujTrs.empty() || !g_ujTrsOrig || !g_ujCamOrig)
+        if (g_ujTrs.empty())
             return 0;
         int n = 0;
-        const R5900Context saved = *ctx;
-        const uint32_t scratch = ((getRegU32(ctx, 29) - 0x400u) & ~0xFu) & 0x01FFFFFFu;
         float out[9];
         for (const auto &[obj, e] : g_ujTrs)
         {
@@ -648,18 +710,9 @@ namespace
                 continue;
             ++n;
             ujMix(e, g_ujFrac, out);
-            wrVec(rdram, scratch, out);
-            wrVec(rdram, scratch + 0x10u, out + 3);
-            wrVec(rdram, scratch + 0x20u, out + 6);
-            ctx->r[4] = _mm_set_epi64x(0, static_cast<int64_t>(obj));
-            ctx->r[5] = _mm_set_epi64x(0, static_cast<int64_t>(scratch));
-            ctx->r[6] = _mm_set_epi64x(0, static_cast<int64_t>(scratch + 0x10u));
-            ctx->r[7] = _mm_set_epi64x(0, static_cast<int64_t>(scratch + 0x20u));
-            ctx->r[29] = _mm_set_epi64x(0, static_cast<int64_t>(scratch - 0x100u));
             if (e.cam)
             {
-                std::memcpy(rdram + obj + 0xCu, &out[6], 4);
-                g_ujCamOrig(rdram, ctx, runtime);
+                ujSetCamNative(rdram, ctx, runtime, obj, out);
                 if (e.scene)
                 {
                     wrVec(rdram, e.scene + 0x30u, out);
@@ -667,9 +720,8 @@ namespace
                 }
             }
             else
-                g_ujTrsOrig(rdram, ctx, runtime);
+                ujSetTrsNative(rdram, ctx, runtime, obj, out);
         }
-        *ctx = saved;
         return n;
     }
 
