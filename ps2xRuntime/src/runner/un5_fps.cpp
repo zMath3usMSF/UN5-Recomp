@@ -510,24 +510,20 @@ namespace
             ujStore32(rdram, ctx, runtime, v + 0xE0u, rawBits); // o jogo volta a ver o x dele
     }
 
-    // Widescreen: sprites de fundo de tela cheia do desenhista generico 0x38ab40 (x +0x50, y +0x54, largura +0x58, altura
-    // +0x5c), como o fundo da loja (TEX_buybg): x ~0, largura 511/512, altura >= 380. Mudar a largura do sprite com textura
-    // faz o MakePacketStr (0x1d14d0) descarta-lo (vale tambem para SpriteDrawBackground 0x1f1a00); em vez disso, so durante o desenho a escala X da matriz 2D da tela
-    // (camera *(s3+0x3C), s3 = sprite+0xD0 ou *(gp-0x3FC); matriz em +0x1C0, translacao em +0x1F0) volta a cobrir a tela
-    // toda (x 4/3 em volta do centro 256). A matriz e de todo o HUD: se a troca de thread pular a restauracao, o proximo
-    // vsync restaura. O fundo da tela de idioma (0x1f1a9c) nao passa por aqui.
+    // Widescreen: sprites de fundo de tela cheia (x ~0, largura 511/512, altura >= 380) do desenhista generico 0x38ab40
+    // (fundo da loja TEX_buybg) e da SpriteDrawBackground 0x1f1a00 (fundo da tela de idioma e outros). MakePacketStr
+    // (0x1d14d0) projeta x = dx + cx (+0x50, +0x44) e largura +0x58 pela matriz 2D da tela (escala 0.75 no widescreen) e
+    // descarta o que sai de 0x7000..0x9000: o fundo vai para x 256 + (x - 256) * 4/3 e largura x4/3 (x -85.3, largura
+    // 682.7: exatamente a tela 16:9). So os campos do proprio sprite mudam, antes do desenho (alterar a matriz, que e de
+    // todo o HUD, piscava quando uma troca de thread deixava a matriz alterada); voltam depois. Se a troca de thread pular
+    // a volta, a proxima chamada reconhece os valores gravados (g_wideSpr, tambem ja avancados) e parte dos originais.
     PS2Runtime::RecompiledFunction g_wideSprDrawOrig = nullptr;
-    uint32_t g_wideBgCam = 0;   // camera com a matriz alterada (0 = nenhuma)
-    uint64_t g_wideBgTick = 0;  // vsync em que a matriz foi alterada (um desenho interrompido continua depois)
-    float g_wideBgSave[2] = {}; // escala x (+0x1C0) e translacao x (+0x1F0) originais
-    void wideBgRestore(uint8_t *rdram)
+    struct WideSpr
     {
-        if (!g_wideBgCam)
-            return;
-        std::memcpy(rdram + g_wideBgCam + 0x1C0u, &g_wideBgSave[0], 4);
-        std::memcpy(rdram + g_wideBgCam + 0x1F0u, &g_wideBgSave[1], 4);
-        g_wideBgCam = 0;
-    }
+        float orig[2];  // dx, largura do jogo
+        float wrote[2]; // dx, largura gravados
+    };
+    std::unordered_map<uint32_t, WideSpr> g_wideSpr;
     // Tela de idioma (0x3d0c60): o fundo (logo e Naruto, 0x3d0d94) e esticado acima, mas as opcoes (destacada 0x3d0e0c,
     // demais 0x3d0e74) e o pincel (0x3d0ed4) ficavam nas posicoes do 4:3. Os sprites delas (anotados aqui, a cada chamada)
     // tem o centro levado x4/3 em volta de 256 (mesmo tamanho), acompanhando o fundo. Sem uso por 2 vsyncs, esquecidos.
@@ -555,75 +551,75 @@ namespace
     void wideBgSpriteHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1d1480(sprite, a1)
     {
         static const bool s_off = [] { const char *e = std::getenv("PS2_WIDE_BGSPR"); return e && e[0] == '0'; }();
-        const bool pending = g_wideBgCam != 0u;
-        wideBgRestore(rdram);
         const uint32_t obj = getRegU32(ctx, 4) & 0x01FFFFFFu;
-        // [diag] PS2_WIDE_LOG: cada desenho de sprite de tela cheia (x ~0, largura >= 510), quadro a quadro
+        const uint32_t ra = getRegU32(ctx, 31);
+        // 0x38abb4: desenhista generico 0x38ab40; 0x1f1aa4: SpriteDrawBackground 0x1f1a00
+        if (s_off || !obj || (ra != 0x38ABB4u && ra != 0x1F1AA4u) || !un5WideOn())
+        {
+            g_wideSprDrawOrig(rdram, ctx, runtime);
+            return;
+        }
+        float f[4]; // dx, dy, largura, altura
+        std::memcpy(f, rdram + obj + 0x50u, sizeof(f));
+        float cx;
+        std::memcpy(&cx, rdram + obj + 0x44u, 4);
+        auto it = g_wideSpr.find(obj);
+        if (it != g_wideSpr.end())
+        {
+            const WideSpr &o = it->second;
+            if (f[2] == o.wrote[1] && (f[0] == o.wrote[0] || f[0] == o.wrote[0] + o.wrote[1]))
+            {
+                f[0] = o.orig[0]; // volta pulada por uma troca de thread
+                f[2] = it->second.orig[1];
+            }
+            g_wideSpr.erase(it);
+        }
+        const bool full = std::fabs(f[0]) <= 0.5f && f[2] >= 510.0f && f[2] <= 513.0f && f[3] >= 380.0f;
+        const bool lang = !full && ra == 0x1F1AA4u && wideLangSprite(obj);
+        // [diag] PS2_WIDE_LOG: cada desenho alterado, quadro a quadro
         static const bool s_log = std::getenv("PS2_WIDE_LOG") != nullptr;
         static int s_logged = 0;
-        if (s_log && obj && s_logged < 3000)
-        {
-            float r[4];
-            std::memcpy(r, rdram + obj + 0x50u, sizeof(r));
-            uint32_t flags = 0;
-            std::memcpy(&flags, rdram + obj + 0x4u, 4);
-            uint32_t s3 = 0, cam = 0;
-            float sx = 0.0f, tx = 0.0f;
-            std::memcpy(&s3, rdram + obj + 0xD0u, 4);
-            if (!s3)
-                std::memcpy(&s3, rdram + ((getRegU32(ctx, 28) - 0x3FCu) & 0x01FFFFFFu), 4);
-            if (s3 & 0x01FFFFFFu)
-                std::memcpy(&cam, rdram + (s3 & 0x01FFFFFFu) + 0x3Cu, 4);
-            if (cam & 0x01FFFFFFu)
+        if (s_log && (full || lang) && s_logged < 3000)
+            if (FILE *lf = std::fopen("un5_wide_bg.txt", "a"))
             {
-                std::memcpy(&sx, rdram + (cam & 0x01FFFFFFu) + 0x1C0u, 4);
-                std::memcpy(&tx, rdram + (cam & 0x01FFFFFFu) + 0x1F0u, 4);
+                ++s_logged;
+                std::fprintf(lf, "v%llu ra=%06x obj=%06x x=%g cx=%g y=%g w=%g h=%g\n", (unsigned long long)g_un5FpsVsyncTick, ra, obj,
+                             f[0], cx, f[1], f[2], f[3]);
+                std::fclose(lf);
             }
-            if ((std::fabs(r[0]) <= 0.5f && r[2] >= 510.0f) || wideLangSprite(obj))
-                if (FILE *f = std::fopen("un5_wide_bg.txt", "a"))
-                {
-                    ++s_logged;
-                    std::fprintf(f, "v%llu ra=%06x obj=%06x flags=%x x=%g y=%g w=%g h=%g pendente=%d cam=%06x sx=%g tx=%g\n",
-                                 (unsigned long long)g_un5FpsVsyncTick, getRegU32(ctx, 31), obj, flags, r[0], r[1], r[2], r[3],
-                                 pending ? 1 : 0, cam & 0x01FFFFFFu, sx, tx);
-                    std::fclose(f);
-                }
-        }
-        // 0x38abb4: desenhista generico 0x38ab40 (fundo da loja); 0x1f1aa4: SpriteDrawBackground 0x1f1a00 (fundo da tela
-        // de idioma e outros fundos de tela cheia)
-        const uint32_t ra = getRegU32(ctx, 31);
-        if (!s_off && (ra == 0x38ABB4u || ra == 0x1F1AA4u) && un5WideOn() && obj)
+        if (!full && !lang)
         {
-            float r[4];
-            std::memcpy(r, rdram + obj + 0x50u, sizeof(r)); // x, y, largura, altura
-            uint32_t s3 = 0, cam = 0;
-            std::memcpy(&s3, rdram + obj + 0xD0u, 4);
-            if (!s3)
-                std::memcpy(&s3, rdram + ((getRegU32(ctx, 28) - 0x3FCu) & 0x01FFFFFFu), 4);
-            s3 &= 0x01FFFFFFu;
-            if (s3)
-                std::memcpy(&cam, rdram + s3 + 0x3Cu, 4);
-            cam &= 0x01FFFFFFu;
-            const bool full = std::fabs(r[0]) <= 0.5f && r[2] >= 510.0f && r[2] <= 513.0f && r[3] >= 380.0f;
-            const bool lang = !full && ra == 0x1F1AA4u && wideLangSprite(obj);
-            if (cam && (full || lang))
-            {
-                float sx, tx;
-                std::memcpy(&sx, rdram + cam + 0x1C0u, 4);
-                std::memcpy(&tx, rdram + cam + 0x1F0u, 4);
-                g_wideBgSave[0] = sx;
-                g_wideBgSave[1] = tx;
-                g_wideBgCam = cam;
-                g_wideBgTick = g_un5FpsVsyncTick;
-                // tela cheia: escala x4/3 em volta de 256; opcao da tela de idioma: so o centro vai x4/3
-                const float nsx = full ? sx * (4.0f / 3.0f) : sx;
-                const float ntx = full ? tx + (sx - nsx) * 256.0f : tx + sx * ((r[0] + r[2] * 0.5f - 256.0f) / 3.0f);
-                std::memcpy(rdram + cam + 0x1C0u, &nsx, 4);
-                std::memcpy(rdram + cam + 0x1F0u, &ntx, 4);
-            }
+            g_wideSprDrawOrig(rdram, ctx, runtime);
+            return;
         }
+        WideSpr w;
+        w.orig[0] = f[0];
+        w.orig[1] = f[2];
+        if (full) // tela cheia: posicao e largura x4/3 em volta de 256
+        {
+            w.wrote[0] = 256.0f + (f[0] + cx - 256.0f) * (4.0f / 3.0f) - cx;
+            w.wrote[1] = f[2] * (4.0f / 3.0f);
+        }
+        else // opcao da tela de idioma: so o centro vai x4/3
+        {
+            w.wrote[0] = f[0] + (f[0] + cx + f[2] * 0.5f - 256.0f) / 3.0f;
+            w.wrote[1] = f[2];
+        }
+        g_wideSpr[obj] = w;
+        std::memcpy(rdram + obj + 0x50u, &w.wrote[0], 4);
+        std::memcpy(rdram + obj + 0x58u, &w.wrote[1], 4);
         g_wideSprDrawOrig(rdram, ctx, runtime);
-        wideBgRestore(rdram);
+        // volta aos valores do jogo (so se ninguem mudou no meio); o MakePacketStr avanca dx pela largura no fim
+        float now[2];
+        std::memcpy(&now[0], rdram + obj + 0x50u, 4);
+        std::memcpy(&now[1], rdram + obj + 0x58u, 4);
+        if (now[1] == w.wrote[1] && (now[0] == w.wrote[0] || now[0] == w.wrote[0] + w.wrote[1]))
+        {
+            const float dx = now[0] == w.wrote[0] ? w.orig[0] : w.orig[0] + w.orig[1];
+            std::memcpy(rdram + obj + 0x50u, &dx, 4);
+            std::memcpy(rdram + obj + 0x58u, &w.orig[1], 4);
+        }
+        g_wideSpr.erase(obj);
     }
 
     // Widescreen: efeitos de tela cheia (fade/flash, 0x184e60, retangulo x/y/largura/altura em f12..f15) que chegam com
@@ -949,10 +945,6 @@ namespace
             if (g_wideFxOrig)
                 runtime.replaceFunction(0x00184E60u, &wideScreenFxHook);
         }
-        // matriz do HUD alterada por um desenho interrompido (wideBgSpriteHook): a troca de thread retoma o desenho mais
-        // tarde, entao so restaura se ficou pendente por mais de 2 vsyncs (senao o resto do fundo sairia em 4:3)
-        if (g_wideBgCam && tick - g_wideBgTick > 2u)
-            wideBgRestore(rdram);
         // [diag] com PS2_GS_TRACE=1: captura da GS 3 s depois de cada UJ terminar (gs_trace/captura_N), para comparar o
         // quadro depois do ultimo UJ bom com o do primeiro bugado. PS2_UN5_UJ_SHOT=0 desliga.
         static uint64_t s_shotAt = 0;
