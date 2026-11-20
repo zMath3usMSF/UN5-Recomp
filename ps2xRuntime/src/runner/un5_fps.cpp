@@ -518,6 +518,7 @@ namespace
     // vsync restaura. O fundo da tela de idioma (0x1f1a9c) nao passa por aqui.
     PS2Runtime::RecompiledFunction g_wideSprDrawOrig = nullptr;
     uint32_t g_wideBgCam = 0;   // camera com a matriz alterada (0 = nenhuma)
+    uint64_t g_wideBgTick = 0;  // vsync em que a matriz foi alterada (um desenho interrompido continua depois)
     float g_wideBgSave[2] = {}; // escala x (+0x1C0) e translacao x (+0x1F0) originais
     void wideBgRestore(uint8_t *rdram)
     {
@@ -552,6 +553,7 @@ namespace
                 g_wideBgSave[0] = sx;
                 g_wideBgSave[1] = tx;
                 g_wideBgCam = cam;
+                g_wideBgTick = g_un5FpsVsyncTick;
                 const float nsx = sx * (4.0f / 3.0f), ntx = tx + (sx - nsx) * 256.0f;
                 std::memcpy(rdram + cam + 0x1C0u, &nsx, 4);
                 std::memcpy(rdram + cam + 0x1F0u, &ntx, 4);
@@ -864,7 +866,10 @@ namespace
 
     void onVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
     {
-        wideBgRestore(rdram); // matriz do HUD alterada por um desenho interrompido (wideBgSpriteHook)
+        // matriz do HUD alterada por um desenho interrompido (wideBgSpriteHook): a troca de thread retoma o desenho mais
+        // tarde, entao so restaura se ficou pendente por mais de 2 vsyncs (senao o resto do fundo sairia em 4:3)
+        if (g_wideBgCam && tick - g_wideBgTick > 2u)
+            wideBgRestore(rdram);
         // [diag] com PS2_GS_TRACE=1: captura da GS 3 s depois de cada UJ terminar (gs_trace/captura_N), para comparar o
         // quadro depois do ultimo UJ bom com o do primeiro bugado. PS2_UN5_UJ_SHOT=0 desliga.
         static uint64_t s_shotAt = 0;
