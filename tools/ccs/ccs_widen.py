@@ -27,7 +27,7 @@ import sys
 
 import ccslib
 
-FILES = ['BATTLEGAUGE', 'CMN/GAUGE', 'CHARSEL1', 'ADV/ADVGAUGE', 'VS', 'MODESEL1', 'TITLE', 'SHOP', 'HOME']
+FILES = ['OUGI', 'BATTLEGAUGE', 'CMN/GAUGE', 'CHARSEL1', 'ADV/ADVGAUGE', 'VS', 'MODESEL1', 'TITLE', 'SHOP', 'HOME']
 
 # model name -> factor (None = default), applied even when the heuristic misses
 FORCE = {
@@ -39,7 +39,17 @@ FORCE = {
     'MDL_xc_line1': None,
     'MDL_xc_line2': None,
     'MDL_xc_line3': None,
+    # OUGI (cut-in do Ultimate Jutsu, planos XY de 512): faixas, fundos e flashes; o retrato (MDL_ougi_char01/02),
+    # o texto (MDL_ougi_text_a1) e as faiscas ficam como estao
+    'MDL_obi01': None, 'MDL_obi01b1': None, 'MDL_obi01b2': None, 'MDL_obi01b3': None,
+    'MDL_obi02': None, 'MDL_obi02b1': None, 'MDL_obi02b2': None, 'MDL_obi02b3': None,
+    'MDL_obi_b01': None, 'MDL_obi_b02': None,
+    'MDL_ougi_back': None, 'MDL_back_pt01': None, 'MDL_back_pt02': None, 'MDL_back_pt03': None,
+    'MDL_ougi_white': None, 'MDL_ougi_fl_b01': None, 'MDL_ougi_flash': None,
 }
+# models scaled on both screen axes (x and y): round shapes stay round (OUGI smoke ring / light behind the portrait)
+FORCE_BOTH = {'MDL_ougismk_a01', 'MDL_ougismk_b01', 'MDL_ougismk_light'}
+
 # only the vertices on this plane (y) are stretched: the rest of the mesh are
 # decorations sharing the model (CHARSEL1 MDL_back00: quad at y=0, gears below)
 PLANE_ONLY = {'MDL_back00': 0}
@@ -100,6 +110,12 @@ def widen(data, factor, log):
             continue
         for i, me in enumerate(m['meshes']):
             v = ccslib.verts(ccs, me)
+            if c.name in FORCE_BOTH:
+                for k, (x, y, z) in enumerate(v):
+                    struct.pack_into('<hh', data, me.pos_off + k * 6, round(x * factor), round(y * factor))
+                log(f'    {c.name} mesh{i} {len(v)}v x,y * {factor}')
+                changed += 1
+                continue
             if c.name in FORCE:
                 f = FORCE[c.name] or factor
             elif is_background(m, v):
