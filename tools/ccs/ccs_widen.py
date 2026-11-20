@@ -78,7 +78,9 @@ ANIM_ROOTS = {f'OBJ_xc_{n}{side}' for n in ('oya1', 'oya2', 'oya3', 'gear1', 'ge
 ANIM_ROOTS |= {'OBJ_ougi_text_a1', 'OBJ_ougi_white01', 'OBJ_ougi_char', 'OBJ_ougi_char02'}
 # ADVGAUGE: transicao de mapa do RPG (tiras, rastro, linha do titulo)
 ADV_TRANSITION_OBJS = {'OBJ_black01', 'OBJ_black02', 'OBJ_black03', 'OBJ_black04', 'OBJ_bf_01', 'OBJ_bf_02',
-                       'OBJ_bf_03', 'OBJ_bf_04', 'OBJ_bf_05', 'OBJ_flash01', 'OBJ_line01'}
+                       'OBJ_bf_03', 'OBJ_bf_04', 'OBJ_bf_05', 'OBJ_flash01', 'OBJ_line01', 'OBJ_logo'}
+# copias do rastro presas as tiras (deslocamento fixo): mesma proporcao que OBJ_flash01
+ADV_TRANSITION_OBJS |= {f'OBJ_flash{i:02d}' for i in range(2, 25)}
 ANIM_ROOTS |= ADV_TRANSITION_OBJS
 # names that also exist in other files (TITLE_T2 has MDL_black01/02...): rule only for that file
 SCOPE = {n: 'ADV/ADVGAUGE' for n in ADV_TRANSITION_OBJS | {'MDL_black01', 'MDL_black02', 'MDL_black03',
