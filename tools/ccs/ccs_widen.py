@@ -70,8 +70,9 @@ ANIM_ROOTS |= {'OBJ_ougi_text_a1', 'OBJ_ougi_white01', 'OBJ_ougi_char', 'OBJ_oug
 ANIM_FACTOR = 4 / 3
 # pieces anchored to a side of the screen (same size): X position moved by the difference between the 16:9 and
 # 4:3 half widths (256 -> 341.3 units), away from the center. OPTION: Hokage monument picture (bottom right).
-ANIM_EDGE = {'OBJ_op_face'}
 EDGE_SHIFT = 256 * 4 / 3 - 256
+# object -> extra shift: the 4:3 layout left a small gap (the monument picture stopped 6 units short of the edge)
+ANIM_EDGE = {'OBJ_op_face': 10.0}
 
 MAX_VERTS, MIN_WIDTH, MIN_ASPECT, MAX_ASPECT = 8, 480, 1.15, 1.7
 
@@ -140,10 +141,13 @@ def widen(data, factor, log):
             xs = [p[0] for p in sel]
             log(f'    {c.name} mesh{i} {len(sel)}/{len(v)}v x {min(xs)}..{max(xs)} * {f}')
             changed += 1
-    es = ccslib.object_position_x_offsets(ccs, ANIM_EDGE)
-    for o in es:
-        x = struct.unpack_from('<f', data, o)[0]
-        struct.pack_into('<f', data, o, x + (EDGE_SHIFT if x >= 0 else -EDGE_SHIFT))
+    es = []
+    for name, extra in ANIM_EDGE.items():
+        for o in ccslib.object_position_x_offsets(ccs, {name}):
+            x = struct.unpack_from('<f', data, o)[0]
+            d = EDGE_SHIFT + extra
+            struct.pack_into('<f', data, o, x + (d if x >= 0 else -d))
+            es.append(o)
     if es:
         log(f'    {len(es)} X positions moved to the 16:9 edge (+-{EDGE_SHIFT:.1f})')
         changed += 1
