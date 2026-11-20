@@ -531,8 +531,27 @@ namespace
     void wideBgSpriteHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1d1480(sprite, a1)
     {
         static const bool s_off = [] { const char *e = std::getenv("PS2_WIDE_BGSPR"); return e && e[0] == '0'; }();
+        const bool pending = g_wideBgCam != 0u;
         wideBgRestore(rdram);
         const uint32_t obj = getRegU32(ctx, 4) & 0x01FFFFFFu;
+        // [diag] PS2_WIDE_LOG: cada desenho de sprite de tela cheia (x ~0, largura >= 510), quadro a quadro
+        static const bool s_log = std::getenv("PS2_WIDE_LOG") != nullptr;
+        static int s_logged = 0;
+        if (s_log && obj && s_logged < 3000)
+        {
+            float r[4];
+            std::memcpy(r, rdram + obj + 0x50u, sizeof(r));
+            uint32_t flags = 0;
+            std::memcpy(&flags, rdram + obj + 0x4u, 4);
+            if (std::fabs(r[0]) <= 0.5f && r[2] >= 510.0f)
+                if (FILE *f = std::fopen("un5_wide_bg.txt", "a"))
+                {
+                    ++s_logged;
+                    std::fprintf(f, "v%llu ra=%06x obj=%06x flags=%x x=%g y=%g w=%g h=%g pendente=%d\n",
+                                 (unsigned long long)g_un5FpsVsyncTick, getRegU32(ctx, 31), obj, flags, r[0], r[1], r[2], r[3], pending ? 1 : 0);
+                    std::fclose(f);
+                }
+        }
         if (!s_off && getRegU32(ctx, 31) == 0x38ABB4u && un5WideOn() && obj)
         {
             float r[4];
