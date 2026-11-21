@@ -271,8 +271,21 @@ void un5FpsSkillForceNow(uint32_t skill)
 {
     g_skillForce = skill;
 }
+std::vector<uint32_t> g_skillNew; // criados e ainda sem update (primeiro update completo)
+void un5FpsSkillNew(uint32_t skill)
+{
+    if (g_skillNew.size() >= 16) // criados sem nunca rodar o update
+        g_skillNew.erase(g_skillNew.begin());
+    g_skillNew.push_back(skill);
+    g_skillAnims.erase(skill); // endereco reaproveitado de um skill antigo
+}
 int un5FpsSkillForceFull(uint32_t skill)
 {
+    if (auto it = std::find(g_skillNew.begin(), g_skillNew.end(), skill); it != g_skillNew.end())
+    {
+        g_skillNew.erase(it);
+        return 1;
+    }
     if (!skill || g_skillForce != skill)
         return 0;
     g_skillForce = 0;
@@ -329,10 +342,19 @@ int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint
         std::memcpy(&acc, rdram + skill + 0x1E4u, 4);
         std::memcpy(&fr, rdram + skill + 4u, 4);
         std::memcpy(&ph, rdram + skill + 8u, 4);
-        std::fprintf(f, "v%llu f%llu skill=%06x id=%d acc=%.3f %s fase=%d q=%d shift=%d modo=%d\n",
+        float p[6] = {}; // posicao (+0x30) do dono (+0x31C) e do outro (+0x4CC)
+        for (int c = 0; c < 2; ++c)
+        {
+            uint32_t ch;
+            std::memcpy(&ch, rdram + skill + (c ? 0x4CCu : 0x31Cu), 4);
+            ch &= 0x01FFFFFFu;
+            if (ch && ch < 0x2000000u - 0x40u)
+                std::memcpy(&p[c * 3], rdram + ch + 0x30u, 12);
+        }
+        std::fprintf(f, "v%llu f%llu skill=%06x id=%d acc=%.3f %s fase=%d q=%d shift=%d modo=%d | dono %.1f %.1f %.1f | outro %.1f %.1f %.1f\n",
                      static_cast<unsigned long long>(g_un5FpsVsyncTick),
                      static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), skill, id, acc,
-                     full ? "TICK" : "parcial", ph, fr, g_un5FpsShift, g_un5FpsSkill);
+                     full ? "TICK" : "parcial", ph, fr, g_un5FpsShift, g_un5FpsSkill, p[0], p[1], p[2], p[3], p[4], p[5]);
         std::fflush(f);
     }
     if (full)

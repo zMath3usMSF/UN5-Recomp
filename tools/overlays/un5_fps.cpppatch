@@ -49,7 +49,8 @@ void un5FpsSkillDiag(uint8_t *rdram, int tag, uint32_t skill, uint32_t a1, uint3
 void un5FpsSkillClock(uint8_t *rdram, uint32_t skill, int hide);           // src/runner/un5_fps.cpp: modo 3
 int un5FpsSkillClockHold();
 int un5FpsSkillForceFull(uint32_t skill);
-void un5FpsSkillForceNow(uint32_t skill);                                // src/runner/un5_fps.cpp
+void un5FpsSkillForceNow(uint32_t skill);
+void un5FpsSkillNew(uint32_t skill);                                // src/runner/un5_fps.cpp
 void un5FpsSkillSeekNote(uint8_t *rdram, uint32_t motion, uint32_t target, uint32_t flags, uint32_t ra);
 extern int g_un5FpsSkillRec;                                             // src/runner/un5_fps.cpp: grava os avancos de animacao do tick
 int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t a2, uint32_t ra);
@@ -283,6 +284,11 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
 @before BTL:0x7aded8
     if (un5FpsSkillTick(rdram, ctx, runtime, GPR_U32(ctx, 18), 0))
         return;
+# construtor base do ccSkill (0x79d770, todos os jutsus): o primeiro update do skill e completo, como em 30 fps (o
+# acumulador comeca em 0: o primeiro tick atrasava e o adversario jogado para cima da Shizune subia mais antes de ser
+# preso na cena, ficando acima do chao)
+@after BTL:0x79d780
+    un5FpsSkillNew(GPR_U32(ctx, 17));
 # 0x7abd30 (comeco de todo update do skill, antes do 0x7ada90): aplica os pedidos de troca de motion do skill (+0x16C
 # bit 0 -> motion +0x320 e gatilho +0x358; +0x1A0 bit 0 -> +0x4D0 e +0x508; os bits ficam ligados). Quando o gatilho
 # muda o update e completo:
