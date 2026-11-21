@@ -50,7 +50,7 @@ void un5FpsSkillClock(uint8_t *rdram, uint32_t skill, int hide);           // sr
 int un5FpsSkillClockHold();
 int un5FpsSkillForceFull(uint32_t skill);
 void un5FpsSkillForceNow(uint32_t skill);
-void un5FpsSkillNew(uint32_t skill);                                // src/runner/un5_fps.cpp
+void un5FpsSkillNew(uint32_t skill);
 void un5FpsSkillSeekNote(uint8_t *rdram, uint32_t motion, uint32_t target, uint32_t flags, uint32_t ra);
 extern int g_un5FpsSkillRec;                                             // src/runner/un5_fps.cpp: grava os avancos de animacao do tick
 int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t a2, uint32_t ra);
@@ -638,6 +638,13 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
     GPR_U64(ctx, 5) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
 @cond 0x31b508
     GPR_S64(ctx, 2) <= 0 || !un5FpsFrameStep()
+
+# (1b) A animacao desses elementos (0x31b4e0 -> 0x1bf9a0, motion +0x1A0, velocidade +0x94) anda em quadros inteiros: um
+# passo k vezes maior num de cada k quadros do jogo, como em 30 fps. Com meio passo a pose dos quadros x.5 interpola entre
+# as chaves e, em giros grandes por chave (espiral do Rasengan, 15 quadros em laco), a rotacao voltava pelo caminho curto:
+# o espiral ia e voltava a cada quadro (parecia rapido demais tambem).
+@before 0x31b640
+    SET_GPR_U32(ctx, 5, g_un5FpsShift ? (un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u) : GPR_U32(ctx, 5));
 
 # (2) Widget vtable 0x5E8C40, update 0x33a450: os angulos +0xD0/+0xD4/+0xD8 somam a velocidade +0xF0/+0xF4/+0xF8 por
 # quadro e os contadores +0xBC (limite 0x14) e +0xC0 (0x1E) sobem 1 por quadro. Velocidade 1/k e contadores num de cada
