@@ -21,6 +21,7 @@
 #include <utility>
 #include <atomic>
 #include <unordered_map>
+#include <vector>
 
 void sceVu0RotMatrix_0x153368(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
 void sceVu0TransMatrix_0x153028(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
@@ -168,6 +169,235 @@ int g_un5FpsHit = 1;
 void ps2WatchArm(uint8_t *rdram, uint32_t guestAddr); // lib/Kernel/ee_watchpoint.cpp
 int un5WideOn(); // un5_overrides.cpp
 int un5FpsFrameStep(); // abaixo: anda neste quadro do jogo (paridade do contador do flip)
+
+// Jutsus (ccSkill, update 0x7ada90 no BTL): a logica do skill so roda quando o acumulador +0x1E4 (+= 1AC do dono) passa
+// de 1.0; em 60/120 o 1AC e 1/k, entao ela fica na grade de 30 fps (contador da fase skill+4 e eventos "quadro == N" no
+// tempo certo). g_un5FpsSkill: 2 (padrao) = os avancos de animacao (0x1bf9a0) feitos no tick andam 1/k e sao repetidos
+// em cada quadro parcial ate o proximo tick (animacao a 60/120, eventos de chave da animacao cruzados uma vez so);
+// 1 = animacao do tick com o quadro inteiro (g_un5FpsAnimFull, fica a 30); 0 (PS2_UN5_FPS_SKILL=0) = o 1.0 do codigo do
+// usuario (logica todo quadro, k vezes rapida). [diag] PS2_UN5_SKILLLOG=1: un5_skill.log.
+int g_un5FpsSkill = 2;
+// Modo 3: logica do jutsu todo quadro (1AC 1.0 em 0x7adc30, como o codigo do usuario) e so o relogio +0x1DC na grade de
+// 30 fps: sobe num de cada k quadros do jogo (0x7ae9d8) e, nos outros, fica escondido durante as comparacoes
+// "+0x1DC == N" dos eventos (voz, efeito, SE) para disparar uma vez so.
+void un5FpsSkillClock(uint8_t *rdram, uint32_t skill, int hide);
+int un5FpsSkillClockHold()
+{
+    return g_un5FpsSkill == 3 && g_un5FpsShift && !un5FpsFrameStep();
+}
+void un5FpsSkillClock(uint8_t *rdram, uint32_t skill, int hide)
+{
+    static uint32_t s_skill = 0;
+    static int32_t s_saved = 0;
+    if (s_skill && rdram) // restaura (tambem se a anterior ficou aberta por preempcao)
+    {
+        std::memcpy(rdram + s_skill + 0x1DCu, &s_saved, 4);
+        s_skill = 0;
+    }
+    if (!hide || !rdram || skill >= 0x2000000u - 0x600u || !un5FpsSkillClockHold())
+        return;
+    std::memcpy(&s_saved, rdram + skill + 0x1DCu, 4);
+    const int32_t off = -0x40000000;
+    std::memcpy(rdram + skill + 0x1DCu, &off, 4);
+    s_skill = skill;
+}
+int g_un5FpsSkillRec = 0;
+namespace
+{
+    struct SkillAnim
+    {
+        uint32_t motion, delta, a2, anim, ra;
+    };
+    struct SkillAnims
+    {
+        std::vector<SkillAnim> list; // avancos do ultimo tick
+        size_t next = 0;             // repeticao em andamento: proximo avanco (uma troca de thread volta no meio)
+        bool replaying = false;
+    };
+    std::unordered_map<uint32_t, SkillAnims> g_skillAnims; // por skill
+    struct SkillPre
+    {
+        uint32_t anim;
+        int32_t pre; // quanto os quadros parciais adiantaram (8.8) desde o ultimo tick
+    };
+    std::unordered_map<uint32_t, SkillPre> g_skillPre; // por motion
+    uint32_t g_skillCur = 0;
+    FILE *skillLog()
+    {
+        static FILE *s_log = [] {
+            const char *e = std::getenv("PS2_UN5_SKILLLOG");
+            return (e && e[0] == '1') ? std::fopen("un5_skill.log", "w") : nullptr;
+        }();
+        return s_log;
+    }
+}
+// [diag] 0x1bfd70 (posiciona o motion no quadro a1, 8.8) chamado do BTL com um jutsu ativo (update nos ultimos 4 vsyncs)
+uint64_t g_skillLastVsync = 0;
+void un5FpsSkillSeekNote(uint8_t *rdram, uint32_t motion, uint32_t target, uint32_t flags, uint32_t ra)
+{
+    FILE *f = skillLog();
+    if (!f || !rdram || ra < 0x6C6D00u || ra >= 0x8F3D00u || g_un5FpsVsyncTick - g_skillLastVsync > 4u ||
+        motion >= 0x2000000u - 0x200u)
+        return;
+    uint32_t cur;
+    std::memcpy(&cur, rdram + motion + 0xF0u, 4);
+    std::fprintf(f, "    seek motion=%06x alvo=%u atual=%u flags=%u ra=%06x tick=%d\n", motion, target, cur, flags, ra,
+                 g_un5FpsSkillRec);
+}
+int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t a2, uint32_t ra)
+{
+    const int32_t normal = static_cast<int32_t>(delta >> g_un5FpsShift);
+    // so os chamados do codigo do jutsu (BTL); os internos do motor (0x1bfd70 etc.) ja vem dentro deles
+    if (!g_skillCur || !rdram || motion >= 0x2000000u - 0x200u || ra < 0x6C6D00u || ra >= 0x8F3D00u)
+        return normal;
+    uint32_t anim;
+    std::memcpy(&anim, rdram + motion + 0x90u, 4);
+    g_skillAnims[g_skillCur].list.push_back({motion, delta, a2, anim, ra});
+    // o tick anda o passo inteiro menos o que os quadros parciais ja adiantaram neste motion (com o mesmo anim)
+    int32_t step = static_cast<int32_t>(delta);
+    if (auto it = g_skillPre.find(motion); it != g_skillPre.end())
+    {
+        if (it->second.anim == anim && it->second.pre > 0 && it->second.pre < step)
+            step -= it->second.pre;
+        g_skillPre.erase(it);
+    }
+    if (FILE *f = skillLog())
+        std::fprintf(f, "    anim motion=%06x delta=%u a2=%u ra=%06x passo=%d\n", motion, delta, a2, ra, step);
+    return step;
+}
+// update completo forcado (uma vez) depois de um tick com hit do skill ou golpe final da ComboBase
+uint32_t g_skillForce = 0;
+void un5FpsSkillForceNow(uint32_t skill)
+{
+    g_skillForce = skill;
+}
+int un5FpsSkillForceFull(uint32_t skill)
+{
+    if (!skill || g_skillForce != skill)
+        return 0;
+    g_skillForce = 0;
+    return 1;
+}
+void un5FpsSkillDiag(uint8_t *rdram, int tag, uint32_t skill, uint32_t a1, uint32_t a2, uint32_t a3)
+{
+    if (tag == 2 || (tag == 5 && a1 == 10u))
+        g_skillForce = skill; // 0x7a1af0 (this) / 0x7b45a0 ($s2 = this)
+    FILE *f = skillLog();
+    if (!f || !rdram)
+        return;
+    if (tag >= 4)
+    {
+        std::fprintf(f, "  v%llu f%llu %s skill=%06x %08x %08x %08x\n", static_cast<unsigned long long>(g_un5FpsVsyncTick),
+                     static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)),
+                     tag == 4 ? "combo-valida(aceito,idx,val)" : tag == 5 ? "combo-evento(tipo)" : "msg(ra=skill,id,codigo,obj)", skill, a1, a2, a3);
+        std::fflush(f);
+        return;
+    }
+    if (skill >= 0x2000000u - 0x600u)
+        return;
+    int32_t id, fr, ph;
+    std::memcpy(&id, rdram + skill + 0x56Cu, 4);
+    std::memcpy(&fr, rdram + skill + 4u, 4);
+    std::memcpy(&ph, rdram + skill + 8u, 4);
+    std::fprintf(f, "  v%llu hit%s skill=%06x id=%d fase=%d q=%d a1=%06x a2=%06x hit=%06x\n",
+                 static_cast<unsigned long long>(g_un5FpsVsyncTick), tag == 1 ? "Combo" : "Skill", skill, id, ph, fr,
+                 a1, a2, a3);
+    std::fflush(f);
+}
+int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t skill, int full)
+{
+    static int s_open = 0;
+    if (full < 0)
+    {
+        un5FpsSkillClock(rdram, 0, 0);
+        if (s_open == 1)
+            --g_un5FpsAnimFull;
+        s_open = 0;
+        g_skillCur = 0;
+        g_un5FpsSkillRec = 0;
+        return 0;
+    }
+    const bool on = g_un5FpsSkill && g_un5FpsShift;
+    g_skillLastVsync = g_un5FpsVsyncTick;
+    auto it = g_skillAnims.find(skill);
+    const bool resuming = !full && it != g_skillAnims.end() && it->second.replaying;
+    if (FILE *f = skillLog(); f && !resuming && rdram && skill && skill < 0x2000000u - 0x600u)
+    {
+        int32_t id, fr, ph;
+        float acc;
+        std::memcpy(&id, rdram + skill + 0x56Cu, 4);
+        std::memcpy(&acc, rdram + skill + 0x1E4u, 4);
+        std::memcpy(&fr, rdram + skill + 4u, 4);
+        std::memcpy(&ph, rdram + skill + 8u, 4);
+        std::fprintf(f, "v%llu f%llu skill=%06x id=%d acc=%.3f %s fase=%d q=%d shift=%d modo=%d\n",
+                     static_cast<unsigned long long>(g_un5FpsVsyncTick),
+                     static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), skill, id, acc,
+                     full ? "TICK" : "parcial", ph, fr, g_un5FpsShift, g_un5FpsSkill);
+        std::fflush(f);
+    }
+    if (full)
+    {
+        if (on && !s_open)
+        {
+            if (g_un5FpsSkill == 1)
+            {
+                s_open = 1;
+                ++g_un5FpsAnimFull;
+            }
+            else
+            {
+                s_open = 2;
+                g_skillCur = skill;
+                SkillAnims &sa = g_skillAnims[skill];
+                sa.list.clear();
+                sa.next = 0;
+                sa.replaying = false;
+                g_un5FpsSkillRec = 1;
+            }
+        }
+        return 0;
+    }
+    // quadro parcial: repete os avancos do ultimo tick deste skill (cada um anda 1/k pelo avanco central). A chamada vai
+    // pelo despacho do runtime com retorno em 0x7aded8 (este ponto): numa troca de thread no meio, a funcao sai (1) e,
+    // na volta, este ponto roda de novo e segue do avanco seguinte. O codigo depois daqui so usa $s2 (preservado).
+    if (!on || g_un5FpsSkill != 2 || !ctx || !runtime || g_un5FpsAnimFull || it == g_skillAnims.end())
+        return 0;
+    SkillAnims &sa = it->second;
+    if (!sa.replaying)
+    {
+        sa.next = 0;
+        sa.replaying = true;
+    }
+    while (sa.next < sa.list.size())
+    {
+        const SkillAnim e = sa.list[sa.next++];
+        uint32_t anim;
+        std::memcpy(&anim, rdram + e.motion + 0x90u, 4);
+        if (anim != e.anim || !anim) // motion trocado ou liberado depois do tick
+            continue;
+        SkillPre &pr = g_skillPre[e.motion];
+        if (pr.anim != anim)
+            pr = {anim, 0};
+        const int32_t half = static_cast<int32_t>(e.delta >> g_un5FpsShift);
+        uint32_t cur; // quadro atual (8.8): o adiantado nao pode cruzar um quadro inteiro (eventos e fim ficam no tick)
+        std::memcpy(&cur, rdram + e.motion + 0xF0u, 4);
+        if (pr.pre + half >= static_cast<int32_t>(e.delta) || half <= 0 ||
+            ((cur + static_cast<uint32_t>(half)) >> 8) != (cur >> 8))
+            continue;
+        pr.pre += half;
+        ctx->r[4] = _mm_set_epi64x(0, static_cast<int64_t>(e.motion));
+        ctx->r[5] = _mm_set_epi64x(0, static_cast<int64_t>(e.delta));
+        ctx->r[6] = _mm_set_epi64x(0, static_cast<int64_t>(e.a2));
+        ctx->r[31] = _mm_set_epi64x(0, static_cast<int64_t>(0x7ADED8u));
+        ctx->pc = 0x001BF9A0u;
+        if (!runtime->dispatchGuestBranch(rdram, ctx, 0x001BF9A0u, 0x7ADED4u, 0x7ADED8u,
+                                          PS2Runtime::GuestBranchKind::IndirectCall, "JAL"))
+            return 1;
+    }
+    sa.replaying = false;
+    ctx->pc = 0x7ADED8u;
+    return 0;
+}
 int un5FpsHitGate(uint32_t victim); // abaixo: 1 = a vitima pode aceitar um contato agora
 int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n)
 {
@@ -1206,6 +1436,8 @@ namespace
             g_un5FpsWidget = 0;
         if (const char *e = std::getenv("PS2_UN5_FPS_JKP"); e && e[0] == '0')
             g_un5FpsJkp = 0;
+        if (const char *e = std::getenv("PS2_UN5_FPS_SKILL"); e && e[0] >= '0' && e[0] <= '3')
+            g_un5FpsSkill = e[0] - '0';
         if (const char *e = std::getenv("PS2_UN5_FPS_MOVE"); e && e[0] == '0')
             g_un5FpsMove = 0;
         if (const char *e = std::getenv("PS2_UN5_FPS_HIT"); e && e[0] == '0')

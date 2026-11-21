@@ -43,6 +43,16 @@ int un5FpsFrameStep();                                                   // src/
 int un5FpsMapSw(int bit);                                                // 0x236600: PS2_UN5_FPS_MAPSW (bits 1 contadores, 2 deslocamento, 4 interpolacao)
 int un5FpsFxStep(uint32_t ra);                                           // src/runner/un5_fps.cpp: gerenciador de efeitos anda agora
 int un5FpsHitGate(uint32_t victim);                                      // src/runner/un5_fps.cpp: 1 = pode aceitar hit
+extern int g_un5FpsSkill;                                                // src/runner/un5_fps.cpp: jutsus (ccSkill) no acumulador 1/k
+int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t skill, int full); // src/runner/un5_fps.cpp: 1 = desenrolando
+void un5FpsSkillDiag(uint8_t *rdram, int tag, uint32_t skill, uint32_t a1, uint32_t a2, uint32_t a3); // [diag] PS2_UN5_SKILLLOG
+void un5FpsSkillClock(uint8_t *rdram, uint32_t skill, int hide);           // src/runner/un5_fps.cpp: modo 3
+int un5FpsSkillClockHold();
+int un5FpsSkillForceFull(uint32_t skill);
+void un5FpsSkillForceNow(uint32_t skill);                                // src/runner/un5_fps.cpp
+void un5FpsSkillSeekNote(uint8_t *rdram, uint32_t motion, uint32_t target, uint32_t flags, uint32_t ra);
+extern int g_un5FpsSkillRec;                                             // src/runner/un5_fps.cpp: grava os avancos de animacao do tick
+int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t a2, uint32_t ra);
 %end
 
 # Disp_SetVsyncsPerFrame (sb $a0, 1($v1)): o jogo pede n vsyncs por quadro (1 nos menus/filmes, 2 no jogo); o controle
@@ -54,10 +64,13 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
 # (g_un5FpsAnimFull: dentro das funcoes que rodam numa de cada k chamadas, como o JanKenPon, o delta fica inteiro.)
 @replace 0x1bf9dc
     SET_GPR_S32(ctx, 18, (int32_t)(GPR_U32(ctx, 5) >> (g_un5FpsAnimFull ? 0 : g_un5FpsShift)));
+    if (g_un5FpsSkillRec) // tick de jutsu: grava (motion $s5, delta, $fp, ra salvo) e completa o passo adiantado nos parciais
+        SET_GPR_S32(ctx, 18, un5FpsSkillAnimNote(rdram, GPR_U32(ctx, 21), GPR_U32(ctx, 5), GPR_U32(ctx, 30), READ32(ADD32(GPR_U32(ctx, 29), 0x90))));
 
 # 0x1bfd70 (move $s1, $a1): quantidade em quadros, multiplicada pelo fator.
 @replace 0x1bfd88
     SET_GPR_S32(ctx, 17, (int32_t)(GPR_U32(ctx, 5) << (g_un5FpsAnimFull ? 0 : g_un5FpsShift)));
+    un5FpsSkillSeekNote(rdram, GPR_U32(ctx, 4), GPR_U32(ctx, 5), GPR_U32(ctx, 6), READ32(ADD32(GPR_U32(ctx, 29), 0x30))); // [diag]
 
 # Chamadas do avanco que ja passam o delta inteiro (delay slot vazio do jal 0x1bf9a0): compensam a divisao.
 @before 0x255b40
@@ -232,10 +245,71 @@ int un5FpsHitGate(uint32_t victim);                                      // src/
     if (!un5FpsFrameStep())
         goto label_71f3e0;
 
-# 0x7ada90: em 60/120 a escala lida de 0x1AC($v0) vira 1.0 (como o usuario).
+# Jutsus (classes ccSkillXXX000/001, fabrica 0x78b960 por id, vptr em +0x110). Update 0x7ada90 (vtable +0x130): o
+# skill acumula o 1AC do dono em +0x1E4 e so roda a logica (slot +0xF8 do jutsu, contadores de quadro, sons, efeitos,
+# camera) quando passa de 1.0 -- feito para a camara lenta. O codigo do usuario punha 1.0 aqui: em 60/120 a logica rodava
+# todo quadro (k vezes rapido: som e efeitos cedo) enquanto as animacoes andavam 1/k. Agora o 1AC real (1/k) fica e a
+# logica (relogio +0x1DC, eventos "quadro == N") roda na grade de 30 fps. Os avancos de animacao (0x1bf9a0) do tick sao
+# gravados; nos quadros parciais seguintes cada um anda 1/k adiantado e o tick completa o passo (g_un5FpsSkill = 2,
+# padrao): animacao a 60/120 e o quadro inteiro (eventos de chave enfileirados em motion+0xE4, entregues por quem chamou
+# com 0x1bf920, e o fim da animacao) sempre cruzado no tick.
+# PS2_UN5_FPS_SKILL=1: animacao do tick inteira (fica a 30); =0 volta ao 1.0. Com o skill terminando (+0x1C0, gravado
+# em ccSkill::End 0x7a6cc0) o update e sempre completo, e tambem logo depois de um tick em que o skill mandou um hit
+# (0x7a1af0) ou recebeu o golpe final da ComboBase (evento 10): no codigo do usuario esse update seguinte devolve os
+# personagens (Naruto caindo do golpe no ar; sem ele os dois ficavam parados) antes do skill ser destruido.
 @after BTL:0x7adc30
-    if (g_un5FpsShift)
+    if (g_un5FpsShift && (g_un5FpsSkill == 0 || g_un5FpsSkill == 3 || READ8(ADD32(GPR_U32(ctx, 18), 0x1C0)) || un5FpsSkillForceFull(GPR_U32(ctx, 18))))
         ctx->f[1] = 1.0f;
+# Modo 3 (padrao): logica todo quadro como no codigo do usuario (a cena das ComboBase segue os eventos de animacao do
+# personagem: hits e golpe final), mas o relogio do skill +0x1DC (sobe em 0x7ae9d8; o jutsu e a base comparam
+# "+0x1DC == N" para tocar voz 0x787ac0, efeito slot +0xD8, SE 0x1dd6e0, tabela 0x8e3700) so anda num de cada k quadros
+# do jogo, e nos outros fica escondido (muito negativo) durante as comparacoes (0x7add00..0x7adde8): cada evento dispara
+# uma vez, no tempo de 30 fps.
+@before BTL:0x7add00
+    un5FpsSkillClock(rdram, GPR_U32(ctx, 18), 1);
+@before BTL:0x7adde8
+    un5FpsSkillClock(rdram, GPR_U32(ctx, 18), 0);
+@after BTL:0x7ae9d8
+    if (un5FpsSkillClockHold())
+        SET_GPR_S32(ctx, 3, (int32_t)(GPR_U32(ctx, 3) - 1u));
+# entrada (depois do move $s2, $a0): fecha um tick que ficou aberto (pilha desenrolada por preempcao)
+@after BTL:0x7adaa4
+    un5FpsSkillTick(rdram, ctx, runtime, GPR_U32(ctx, 18), -1);
+# acumulador passou de 1.0 (swc1 do +0x1E4 ja descontado): tick completo
+@after BTL:0x7adc78
+    un5FpsSkillTick(rdram, ctx, runtime, GPR_U32(ctx, 18), 1);
+# acumulador abaixo de 1.0: so o parcial; repete os avancos de animacao do tick (chamadas a 0x1bf9a0 que voltam aqui:
+# numa troca de thread no meio a funcao sai e, na volta, continua do avanco seguinte)
+@before BTL:0x7aded8
+    if (un5FpsSkillTick(rdram, ctx, runtime, GPR_U32(ctx, 18), 0))
+        return;
+# 0x7abd30 (comeco de todo update do skill, antes do 0x7ada90): aplica os pedidos de troca de motion do skill (+0x16C
+# bit 0 -> motion +0x320 e gatilho +0x358; +0x1A0 bit 0 -> +0x4D0 e +0x508; os bits ficam ligados). Quando o gatilho
+# muda o update e completo:
+# o gatilho e conferido so na parte completa (0x7b3a30: golpe final da Hinata no ultimo update; sem ele os dois ficavam
+# parados) e o skill pode acabar logo depois.
+@before BTL:0x7abdf4
+    if (READ32(ADD32(GPR_U32(ctx, 16), 0x358)) != GPR_U32(ctx, 3))
+        un5FpsSkillForceNow(GPR_U32(ctx, 16));
+@before BTL:0x7abe68
+    if (READ32(ADD32(GPR_U32(ctx, 16), 0x508)) != GPR_U32(ctx, 3))
+        un5FpsSkillForceNow(GPR_U32(ctx, 16));
+# [diag] handlers de hit do skill: ccSkillComboBase 0x7b0f20 e ccSkill 0x7a1af0 (this, a1, a2, a3 = dados do hit)
+@after BTL:0x7b0f54
+    un5FpsSkillDiag(rdram, 1, GPR_U32(ctx, 19), GPR_U32(ctx, 18), GPR_U32(ctx, 17), GPR_U32(ctx, 16));
+@after BTL:0x7a1b24
+    un5FpsSkillDiag(rdram, 2, GPR_U32(ctx, 19), GPR_U32(ctx, 18), GPR_U32(ctx, 17), GPR_U32(ctx, 16));
+# [diag] eventos de combo: mensagem 0x78b8e0 (a0 = mensagem: +4 id, +8 codigo), validacao 0x7af090 ($a0 = 1 aceito)
+# e o evento na ComboBase 0x7b45a0 (a1+8 = tipo; 10 liga o golpe final +0x10B8)
+@after BTL:0x78b8e8
+    un5FpsSkillDiag(rdram, 6, GPR_U32(ctx, 31), READ32(ADD32(GPR_U32(ctx, 4), 4)), READ32(ADD32(GPR_U32(ctx, 4), 8)), GPR_U32(ctx, 7));
+@after BTL:0x7b45b8
+    un5FpsSkillDiag(rdram, 5, GPR_U32(ctx, 18), READ32(ADD32(GPR_U32(ctx, 17), 8)), 0, 0);
+@before BTL:0x7af118
+    un5FpsSkillDiag(rdram, 4, READ32(ADD32(GPR_U32(ctx, 8), 8)), GPR_U32(ctx, 4), READ32(GPR_U32(ctx, 8)), READ32(ADD32(GPR_U32(ctx, 8), 4)));
+# saida
+@before BTL:0x7adfc8
+    un5FpsSkillTick(rdram, ctx, runtime, GPR_U32(ctx, 18), -1);
 
 # ---- overlay do modo aventura (ADV) ----
 # Personagem do RPG (atualizado a cada quadro em 0x76c200): a animacao ja fica certa pelo avanco central (+0x274 = 1.0
