@@ -207,10 +207,12 @@ namespace
     struct SkillAnim
     {
         uint32_t motion, delta, a2, anim, ra;
+        bool again; // o mesmo avanco (motion, ra, anim) tambem veio no tick anterior: so esses sao adiantados
     };
     struct SkillAnims
     {
         std::vector<SkillAnim> list; // avancos do ultimo tick
+        std::vector<SkillAnim> prev; // do tick anterior
         size_t next = 0;             // repeticao em andamento: proximo avanco (uma troca de thread volta no meio)
         bool replaying = false;
     };
@@ -252,7 +254,12 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
         return normal;
     uint32_t anim;
     std::memcpy(&anim, rdram + motion + 0x90u, 4);
-    g_skillAnims[g_skillCur].list.push_back({motion, delta, a2, anim, ra});
+    SkillAnims &cur = g_skillAnims[g_skillCur];
+    bool again = false; // avanco unico (ex.: o da troca de animacao 0x866450) nao e adiantado: so os que se repetem
+    for (const SkillAnim &p : cur.prev)
+        if (p.motion == motion && p.ra == ra && p.anim == anim)
+            again = true;
+    cur.list.push_back({motion, delta, a2, anim, ra, again});
     // o tick anda o passo inteiro menos o que os quadros parciais ja adiantaram neste motion (com o mesmo anim)
     int32_t step = static_cast<int32_t>(delta);
     if (auto it = g_skillPre.find(motion); it != g_skillPre.end())
@@ -270,6 +277,77 @@ uint32_t g_skillForce = 0;
 void un5FpsSkillForceNow(uint32_t skill)
 {
     g_skillForce = skill;
+}
+// Objetos de jutsu que rodam inteiros na grade de 30 fps (furacao da Temari TS): cada funcao (site) roda no maximo uma
+// vez a cada k quadros do jogo, contados da ultima vez que rodou; no update a animacao anda o passo inteiro
+// (g_un5FpsAnimFull).
+void un5FpsObjEnd();
+namespace
+{
+    struct ObjOwner
+    {
+        uint32_t skill;
+        uint64_t last[4] = {~0ull, ~0ull, ~0ull, ~0ull}; // ultimo quadro do jogo em que cada site rodou
+    };
+    std::unordered_map<uint32_t, ObjOwner> g_objBorn; // objeto -> dono e sites
+    int g_objOpen = 0;
+}
+void un5FpsObjTrack(uint32_t obj, uint32_t skill)
+{
+    if (g_objBorn.size() > 64)
+        g_objBorn.clear();
+    g_objBorn[obj & 0x01FFFFFFu] = ObjOwner{skill & 0x01FFFFFFu};
+}
+int un5FpsObjTracked(uint32_t obj)
+{
+    return g_objBorn.count(obj & 0x01FFFFFFu) ? 1 : 0;
+}
+int un5FpsObjRun(uint32_t obj, int site)
+{
+    if (!g_un5FpsShift || site < 0 || site > 3)
+        return 1;
+    auto it = g_objBorn.find(obj & 0x01FFFFFFu);
+    if (it == g_objBorn.end())
+        return 1;
+    const uint64_t f = g_ps2GameFrames.load(std::memory_order_relaxed);
+    uint64_t &last = it->second.last[site];
+    int r = 1;
+    if (last == f)
+        r = 1; // mais de uma chamada no mesmo quadro
+    else if (last != ~0ull && f - last < (1ull << g_un5FpsShift) && f >= last)
+        r = 0;
+    else
+        last = f;
+    return r;
+}
+int un5FpsObjRanNow(uint32_t obj, int site)
+{
+    if (!g_un5FpsShift || site < 0 || site > 3)
+        return 1;
+    auto it = g_objBorn.find(obj & 0x01FFFFFFu);
+    if (it == g_objBorn.end())
+        return 1;
+    return it->second.last[site] == g_ps2GameFrames.load(std::memory_order_relaxed) ? 1 : 0;
+}
+int un5FpsObjBegin(uint32_t obj)
+{
+    un5FpsObjEnd();
+    if (!un5FpsObjRun(obj, 0))
+        return 0;
+    if (g_un5FpsShift && un5FpsObjTracked(obj))
+    {
+        g_objOpen = 1;
+        ++g_un5FpsAnimFull;
+    }
+    return 1;
+}
+void un5FpsObjEnd()
+{
+    if (g_objOpen)
+    {
+        g_objOpen = 0;
+        --g_un5FpsAnimFull;
+    }
 }
 std::vector<uint32_t> g_skillNew; // criados e ainda sem update (primeiro update completo)
 void un5FpsSkillNew(uint32_t skill)
@@ -293,8 +371,8 @@ int un5FpsSkillForceFull(uint32_t skill)
 }
 void un5FpsSkillDiag(uint8_t *rdram, int tag, uint32_t skill, uint32_t a1, uint32_t a2, uint32_t a3)
 {
-    if (tag == 2 || (tag == 5 && a1 == 10u))
-        g_skillForce = skill; // 0x7a1af0 (this) / 0x7b45a0 ($s2 = this)
+    if (tag == 5 && a1 == 10u) // golpe final da ComboBase (0x7b45a0, $s2 = this)
+        g_skillForce = skill;
     FILE *f = skillLog();
     if (!f || !rdram)
         return;
@@ -355,6 +433,39 @@ int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint
                      static_cast<unsigned long long>(g_un5FpsVsyncTick),
                      static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), skill, id, acc,
                      full ? "TICK" : "parcial", ph, fr, g_un5FpsShift, g_un5FpsSkill, p[0], p[1], p[2], p[3], p[4], p[5]);
+        { // motion do skill (+0x320), gatilho +0x358, pedido +0x16C, flag +0xF06
+            uint32_t m, tr, fr = 0, nf = 0;
+            uint16_t sp = 0;
+            std::memcpy(&m, rdram + skill + 0x320u, 4);
+            std::memcpy(&tr, rdram + skill + 0x358u, 4);
+            m &= 0x01FFFFFFu;
+            if (m && m < 0x2000000u - 0x100u)
+            {
+                std::memcpy(&fr, rdram + m + 0xF0u, 4);
+                std::memcpy(&sp, rdram + m + 0x94u, 2);
+                uint32_t an;
+                std::memcpy(&an, rdram + m + 0x90u, 4);
+                an &= 0x01FFFFFFu;
+                if (an && an < 0x2000000u - 0x10u)
+                    std::memcpy(&nf, rdram + an + 0xCu, 4);
+            }
+            std::fprintf(f, "    skmo %06x quadro %.2f/%u vel %u gat %08x ped %02x f06 %u\n", m, fr / 256.0f, nf, sp, tr,
+                         rdram[skill + 0x16Cu], rdram[skill + 0xF06u]);
+        }
+        for (const auto &ob : g_objBorn) // objetos do jutsu na grade de 30 fps: vida +0x60, estado +0x64, +0x90C, timer +0x930
+        {
+            const uint32_t o = ob.first;
+            if (ob.second.skill != (skill & 0x01FFFFFFu) || o >= 0x2000000u - 0xC60u)
+                continue;
+            int32_t life, st, t930;
+            float q[3];
+            std::memcpy(&life, rdram + o + 0x60u, 4);
+            std::memcpy(&st, rdram + o + 0x64u, 4);
+            std::memcpy(&t930, rdram + o + 0x930u, 4);
+            std::memcpy(q, rdram + o + 0x30u, 12);
+            std::fprintf(f, "    obj %06x vida %d est %d 90c %02x c50 %u t930 %d pos %.1f %.1f %.1f\n", o, life, st,
+                         rdram[o + 0x90Cu], rdram[o + 0xC50u], t930, q[0], q[1], q[2]);
+        }
         std::fflush(f);
     }
     if (full)
@@ -371,6 +482,7 @@ int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint
                 s_open = 2;
                 g_skillCur = skill;
                 SkillAnims &sa = g_skillAnims[skill];
+                sa.prev.swap(sa.list);
                 sa.list.clear();
                 sa.next = 0;
                 sa.replaying = false;
@@ -393,6 +505,8 @@ int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint
     while (sa.next < sa.list.size())
     {
         const SkillAnim e = sa.list[sa.next++];
+        if (!e.again)
+            continue;
         uint32_t anim;
         std::memcpy(&anim, rdram + e.motion + 0x90u, 4);
         if (anim != e.anim || !anim) // motion trocado ou liberado depois do tick
@@ -420,6 +534,7 @@ int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint
     ctx->pc = 0x7ADED8u;
     return 0;
 }
+int un5FpsObjTracked(uint32_t obj); // acima: objeto de jutsu na grade de 30 fps
 int un5FpsHitGate(uint32_t victim); // abaixo: 1 = a vitima pode aceitar um contato agora
 int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n)
 {
@@ -1346,7 +1461,8 @@ namespace
     void hbFpsHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const uint32_t c = getRegU32(ctx, 4) & 0x01FFFFFFu, e = getRegU32(ctx, 5) & 0x01FFFFFFu, b = getRegU32(ctx, 9) & 0x01FFFFFFu;
-        if (!g_un5FpsShift || !g_un5FpsHit || !e || !b)
+        // objetos de jutsu na grade de 30 fps (furacao da Temari) ja testam o hitbox so nos quadros deles: fora da trava
+        if (!g_un5FpsShift || !g_un5FpsHit || !e || !b || un5FpsObjTracked(c))
         {
             g_hbFpsOrig(rdram, ctx, runtime);
             return;

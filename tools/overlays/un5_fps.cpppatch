@@ -51,6 +51,12 @@ int un5FpsSkillClockHold();
 int un5FpsSkillForceFull(uint32_t skill);
 void un5FpsSkillForceNow(uint32_t skill);
 void un5FpsSkillNew(uint32_t skill);
+void un5FpsObjTrack(uint32_t obj, uint32_t skill);                                       // src/runner/un5_fps.cpp: objeto de jutsu a 30 Hz
+int un5FpsObjRun(uint32_t obj, int site);                                 // 1 = roda (no maximo 1 vez a cada k quadros)
+int un5FpsObjRanNow(uint32_t obj, int site);
+int un5FpsObjTracked(uint32_t obj);
+int un5FpsObjBegin(uint32_t obj);
+void un5FpsObjEnd();
 void un5FpsSkillSeekNote(uint8_t *rdram, uint32_t motion, uint32_t target, uint32_t flags, uint32_t ra);
 extern int g_un5FpsSkillRec;                                             // src/runner/un5_fps.cpp: grava os avancos de animacao do tick
 int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t a2, uint32_t ra);
@@ -255,9 +261,10 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
 # padrao): animacao a 60/120 e o quadro inteiro (eventos de chave enfileirados em motion+0xE4, entregues por quem chamou
 # com 0x1bf920, e o fim da animacao) sempre cruzado no tick.
 # PS2_UN5_FPS_SKILL=1: animacao do tick inteira (fica a 30); =0 volta ao 1.0. Com o skill terminando (+0x1C0, gravado
-# em ccSkill::End 0x7a6cc0) o update e sempre completo, e tambem logo depois de um tick em que o skill mandou um hit
-# (0x7a1af0) ou recebeu o golpe final da ComboBase (evento 10): no codigo do usuario esse update seguinte devolve os
-# personagens (Naruto caindo do golpe no ar; sem ele os dois ficavam parados) antes do skill ser destruido.
+# em ccSkill::End 0x7a6cc0) o update e sempre completo, e tambem logo depois de um tick em que o skill recebeu o golpe
+# final da ComboBase (evento 10): no codigo do usuario esse update seguinte devolve os personagens (Naruto caindo do golpe
+# no ar; sem ele os dois ficavam parados) antes do skill ser destruido. (Forcar tambem depois de qualquer hit do skill
+# dava ticks extras a cada hit do furacao da Temari e encurtava o jutsu.)
 @after BTL:0x7adc30
     if (g_un5FpsShift && (g_un5FpsSkill == 0 || g_un5FpsSkill == 3 || READ8(ADD32(GPR_U32(ctx, 18), 0x1C0)) || un5FpsSkillForceFull(GPR_U32(ctx, 18))))
         ctx->f[1] = 1.0f;
@@ -284,6 +291,55 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
 @before BTL:0x7aded8
     if (un5FpsSkillTick(rdram, ctx, runtime, GPR_U32(ctx, 18), 0))
         return;
+# Furacao do baixo-baixo-bola da Temari TS (ccSkillObjTMW001Tornade, vtable 0x5f57e0, criado em 0x866220 no comeco do
+# jutsu): o update 0x85bc40 e o contador 0x85c5f0 (+0x60 += 1) rodam por quadro exibido. O +0x60 dispara sons e eventos
+# em valores exatos e, passando de 25 sem o efeito +0xAF4, o objeto e resetado (slot +0x80 -> 0x797320); em 30 fps chega
+# a 25 no mesmo quadro da ordem de lancar do jutsu (quadro 25 da fase 0), e a troca de fase do jutsu (0x866450, +0xC50)
+# o encerra. Em 60/120 cada funcao do objeto (update, contador, update do lancamento) roda no maximo uma vez a cada k
+# quadros do jogo, contados da ultima vez que rodou (o update 0x85bc40 ja vem so nos quadros parciais do jutsu), com a
+# animacao andando o passo inteiro.
+@after BTL:0x8662e4
+    un5FpsObjTrack(GPR_U32(ctx, 16), GPR_U32(ctx, 17));
+@before BTL:0x85bc40
+    if (!un5FpsObjBegin(GPR_U32(ctx, 4)))
+    {
+        SET_GPR_U32(ctx, 2, 1);
+        ctx->pc = GPR_U32(ctx, 31);
+        return;
+    }
+@before BTL:0x85c580
+    un5FpsObjEnd();
+@before BTL:0x85c5f0
+    if (!un5FpsObjRun(GPR_U32(ctx, 4), 1))
+    {
+        ctx->pc = GPR_U32(ctx, 31);
+        return;
+    }
+# Update base do objeto lancado (0x7986d0: timer +0x930 ate a duracao +0x924, movimento e o hit 0x798ff0 a cada passo),
+# por quadro exibido: na grade do objeto, como o update proprio (o lancamento durava metade e dava um hit por vsync).
+@before BTL:0x7986d0
+    if (!un5FpsObjRun(GPR_U32(ctx, 4), 2))
+    {
+        ctx->pc = GPR_U32(ctx, 31);
+        return;
+    }
+# No mesmo update, 0x22be70 confere o hit delay do dono (+0x230 > 0, inteiro do timer +0x224) antes do proximo hit. O setter
+# grava -N com a flag 4 em +0x226 e o update do personagem (0x255148) troca para +N e conta ate 0. Em 30 fps, durante o
+# furacao, essa troca nao acontece (o dono fica em -4 e o teste nao bloqueia: 7 hits); em 60/120 o update do dono num
+# quadro intermediario trocava para +4 e o furacao parava de bater (1-2 hits). Para os objetos na grade de 30 fps o teste
+# nao bloqueia.
+@before BTL:0x79877c
+    if (GPR_U32(ctx, 3) && g_un5FpsShift && un5FpsObjTracked(GPR_U32(ctx, 18)))
+        SET_GPR_U32(ctx, 3, 0u);
+# 0x7952b0 limpa o contato do objeto (+0x1D0 &= ~0x184) a todo vsync depois do teste de hit; o objeto na grade de 30 fps
+# so confere o contato nos quadros dele (0x7986d0) e perdia os registrados no vsync intermediario (5 hits em vez de 7).
+# Para esses objetos o contato so e limpo no quadro em que o update do lancamento rodou.
+@before BTL:0x7954d8
+    if (!un5FpsObjRanNow(GPR_U32(ctx, 6), 2))
+        SET_GPR_U32(ctx, 4, GPR_U32(ctx, 5));
+@before BTL:0x795788
+    if (!un5FpsObjRanNow(GPR_U32(ctx, 6), 2))
+        SET_GPR_U32(ctx, 4, GPR_U32(ctx, 5));
 # construtor base do ccSkill (0x79d770, todos os jutsus): o primeiro update do skill e completo, como em 30 fps (o
 # acumulador comeca em 0: o primeiro tick atrasava e o adversario jogado para cima da Shizune subia mais antes de ser
 # preso na cena, ficando acima do chao)
