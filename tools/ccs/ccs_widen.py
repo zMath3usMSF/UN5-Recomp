@@ -27,7 +27,7 @@ import sys
 
 import ccslib
 
-FILES = ['OPTION', 'OUGI', 'BATTLEGAUGE', 'CMN/GAUGE', 'CHARSEL1', 'ADV/ADVGAUGE', 'VS', 'MODESEL1', 'TITLE', 'SHOP', 'HOME']
+FILES = ['OPTION', 'OUGI', 'BATTLEGAUGE', 'CMN/GAUGE', 'CHARSEL1', 'ADV/ADVGAUGE', 'VS', 'MODESEL1', 'TITLE', 'SHOP', 'HOME', '3EYE/ENDDEMO', 'XNINKA']
 
 # model name -> factor (None = default), applied even when the heuristic misses
 FORCE = {
@@ -51,6 +51,9 @@ FORCE = {
     'MDL_black01': 4 / 3, 'MDL_black02': 4 / 3, 'MDL_black03': 4 / 3, 'MDL_black04': 4 / 3,
     'MDL_bf_02': 4 / 3, 'MDL_bf_03': 4 / 3, 'MDL_bf_04': 4 / 3, 'MDL_bf_05': 4 / 3,
     'MDL_bf_01': 4 / 3, 'MDL_flash01': 4 / 3, 'MDL_line01': 4 / 3,
+    # 3EYE/ENDDEMO (tela de vitoria): fundo +-258 (x4/3 cobre o 16:9 sem cortar a arte), painel preto e efeitos de
+    # tela cheia
+    'MDL_haikei': 4 / 3, 'MDL_black_panel': None, 'MDL_back_ef01': None, 'MDL_back_ef02': None,
 }
 # only the vertices at this |x| (world units) are stretched by the factor: the rectangle corners of a background
 # that also carries a shape (HOME MDL_haikei, collection screens: 4:3 cream rectangle +-265 with the orange circle)
@@ -85,6 +88,7 @@ ANIM_ROOTS |= ADV_TRANSITION_OBJS
 # names that also exist in other files (TITLE_T2 has MDL_black01/02...): rule only for that file
 SCOPE = {n: 'ADV/ADVGAUGE' for n in ADV_TRANSITION_OBJS | {'MDL_black01', 'MDL_black02', 'MDL_black03',
          'MDL_black04', 'MDL_bf_01', 'MDL_bf_02', 'MDL_bf_03', 'MDL_bf_04', 'MDL_bf_05', 'MDL_flash01', 'MDL_line01'}}
+SCOPE.update({n: '3EYE/ENDDEMO' for n in ('MDL_haikei', 'MDL_black_panel', 'MDL_back_ef01', 'MDL_back_ef02')})
 
 
 def in_scope(name, base):
@@ -146,9 +150,10 @@ def widen(data, factor, log, base=''):
                     if abs(abs(x * unit) - CORNERS_AT[c.name]) < 1.0:
                         struct.pack_into('<h', data, me.pos_off + k * 6, round(x * factor))
                         n += 1
-                log(f'    {c.name} mesh{i} {n} corner vertices at |x|={CORNERS_AT[c.name]} * {factor}')
-                changed += 1
-                continue
+                if n:  # sem cantos nessa medida (ENDDEMO tem outro MDL_haikei): segue as outras regras
+                    log(f'    {c.name} mesh{i} {n} corner vertices at |x|={CORNERS_AT[c.name]} * {factor}')
+                    changed += 1
+                    continue
             if c.name in FORCE_BOTH:
                 for k, (x, y, z) in enumerate(v):
                     struct.pack_into('<hh', data, me.pos_off + k * 6, round(x * factor), round(y * factor))
