@@ -54,6 +54,8 @@ FORCE = {
     # 3EYE/ENDDEMO (tela de vitoria): fundo +-258 (x4/3 cobre o 16:9 sem cortar a arte), painel preto e efeitos de
     # tela cheia
     'MDL_haikei': 4 / 3, 'MDL_black_panel': None, 'MDL_back_ef01': None, 'MDL_back_ef02': None,
+    # XNINKA (resultado da luta): faixa rolante com as linhas da tabela
+    'MDL_xback_ma01': 4 / 3, 'MDL_xback_ma02': 4 / 3, 'MDL_xback_ma03': 4 / 3,
 }
 # only the vertices at this |x| (world units) are stretched by the factor: the rectangle corners of a background
 # that also carries a shape (HOME MDL_haikei, collection screens: 4:3 cream rectangle +-265 with the orange circle)
@@ -89,6 +91,10 @@ ANIM_ROOTS |= ADV_TRANSITION_OBJS
 SCOPE = {n: 'ADV/ADVGAUGE' for n in ADV_TRANSITION_OBJS | {'MDL_black01', 'MDL_black02', 'MDL_black03',
          'MDL_black04', 'MDL_bf_01', 'MDL_bf_02', 'MDL_bf_03', 'MDL_bf_04', 'MDL_bf_05', 'MDL_flash01', 'MDL_line01'}}
 SCOPE.update({n: '3EYE/ENDDEMO' for n in ('MDL_haikei', 'MDL_black_panel', 'MDL_back_ef01', 'MDL_back_ef02')})
+# XNINKA: colunas dos simbolos ao lado das linhas (x +-224) acompanham a faixa x4/3
+XNINKA_COLS = {f'OBJ_xback_mb{i:02d}' for i in range(1, 7)}
+ANIM_ROOTS |= XNINKA_COLS
+SCOPE.update({n: 'XNINKA' for n in XNINKA_COLS | {'MDL_xback_ma01', 'MDL_xback_ma02', 'MDL_xback_ma03'}})
 
 
 def in_scope(name, base):
@@ -98,7 +104,9 @@ ANIM_FACTOR = 4 / 3
 # 4:3 half widths (256 -> 341.3 units), away from the center. OPTION: Hokage monument picture (bottom right).
 EDGE_SHIFT = 256 * 4 / 3 - 256
 # object -> extra shift: the 4:3 layout left a small gap (the monument picture stopped 6 units short of the edge)
-ANIM_EDGE = {'OBJ_op_face': 10.0}
+ANIM_EDGE = {'OBJ_op_face': 10.0, 'OBJ_thunder': 0.0, 'OBJ_wind': 0.0}
+# ENDDEMO: estatuas do fundo (verde a esquerda, laranja a direita) vao para as bordas do 16:9
+SCOPE.update({'OBJ_thunder': '3EYE/ENDDEMO', 'OBJ_wind': '3EYE/ENDDEMO'})
 
 MAX_VERTS, MIN_WIDTH, MIN_ASPECT, MAX_ASPECT = 8, 480, 1.15, 1.7
 
@@ -180,6 +188,8 @@ def widen(data, factor, log, base=''):
             changed += 1
     es = []
     for name, extra in ANIM_EDGE.items():
+        if not in_scope(name, base):
+            continue
         for o in ccslib.object_position_x_offsets(ccs, {name}):
             x = struct.unpack_from('<f', data, o)[0]
             d = EDGE_SHIFT + extra
