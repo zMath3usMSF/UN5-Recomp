@@ -1094,7 +1094,10 @@ namespace
         }
         else if (advHud) // HUD da luta do RPG: borda esquerda do 16:9
         {
-            w.wrote[0] = f[0] - (256.0f * 4.0f / 3.0f - 256.0f);
+            // o segundo parceiro (R1) usa as mesmas funcoes com o grupo comecando no meio da tela (x >= 256): no 16:9
+            // o meio continua em 256 (256 * 4/3 - 85.3), entao ele fica onde esta
+            const bool r1 = ra >= 0x6D1F00u && f[0] >= 256.0f;
+            w.wrote[0] = r1 ? f[0] : f[0] - (256.0f * 4.0f / 3.0f - 256.0f);
             w.wrote[1] = f[2];
         }
         else // opcao da tela de idioma: so o centro vai x4/3
