@@ -376,6 +376,50 @@ void un5FpsSkillDiag(uint8_t *rdram, int tag, uint32_t skill, uint32_t a1, uint3
     FILE *f = skillLog();
     if (!f || !rdram)
         return;
+    if (tag == 14) // [diag] 0x23aee0(quem bate, vitima, hit 0x8f1c50): hit de objeto de jutsu na vitima
+    {
+        const uint32_t vc = skill & 0x01FFFFFFu;
+        if (vc >= 0x2000000u - 0x1000u)
+            return;
+        int16_t s18e, s190;
+        int32_t t20c, t230;
+        std::memcpy(&s18e, rdram + vc + 0x18Eu, 2);
+        std::memcpy(&s190, rdram + vc + 0x190u, 2);
+        std::memcpy(&t20c, rdram + vc + 0x20Cu, 4);
+        std::memcpy(&t230, rdram + vc + 0x230u, 4);
+        std::fprintf(f, "    aplica f%llu vitima %06x st %d/%x t200 %d t224 %d tipo %02x\n",
+                     static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), vc, s18e,
+                     static_cast<uint16_t>(s190), t20c, t230, rdram[0x8F1C50u + 0x2Cu]);
+        return;
+    }
+    if (tag == 12 || tag == 13) // [diag] hit do furacao da Temari (objetos na grade de 30 fps)
+    {
+        if (!un5FpsObjTracked(skill))
+            return;
+        const unsigned long long fr = g_ps2GameFrames.load(std::memory_order_relaxed);
+        if (tag == 13)
+        {
+            std::fprintf(f, "    hitfim f%llu obj %06x t930 %d dur %d\n", fr, skill, static_cast<int32_t>(a1), static_cast<int32_t>(a2));
+            return;
+        }
+        const uint32_t h = a2 & 0x01FFFFFFu, t = a1 & 0x01FFFFFFu;
+        if (h >= 0x2000000u - 0x60u || t >= 0x2000000u - 0x200u)
+            return;
+        int16_t h2e, h30, h32, h54, h56, st18e, st190;
+        float dmg;
+        std::memcpy(&h2e, rdram + h + 0x2Eu, 2);
+        std::memcpy(&h30, rdram + h + 0x30u, 2);
+        std::memcpy(&h32, rdram + h + 0x32u, 2);
+        std::memcpy(&h54, rdram + h + 0x54u, 2);
+        std::memcpy(&h56, rdram + h + 0x56u, 2);
+        std::memcpy(&dmg, rdram + h + 0x24u, 4);
+        std::memcpy(&st18e, rdram + t + 0x18Eu, 2);
+        std::memcpy(&st190, rdram + t + 0x190u, 2);
+        std::fprintf(f, "    hitobj f%llu obj %06x t930 %d alvo %06x st %d/%x | hit %06x tipo %02x 2e %d 30 %d 32 %d dano %.2f 54 %d 56 %d\n",
+                     fr, skill, static_cast<int32_t>(a3), t, st18e, static_cast<uint16_t>(st190), h, rdram[h + 0x2Cu], h2e, h30, h32,
+                     dmg, h54, h56);
+        return;
+    }
     if (tag >= 4)
     {
         std::fprintf(f, "  v%llu f%llu %s skill=%06x %08x %08x %08x\n", static_cast<unsigned long long>(g_un5FpsVsyncTick),
@@ -433,6 +477,22 @@ int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint
                      static_cast<unsigned long long>(g_un5FpsVsyncTick),
                      static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), skill, id, acc,
                      full ? "TICK" : "parcial", ph, fr, g_un5FpsShift, g_un5FpsSkill, p[0], p[1], p[2], p[3], p[4], p[5]);
+        if (uint32_t vc; std::memcpy(&vc, rdram + skill + 0x4CCu, 4), vc &= 0x01FFFFFFu, vc && vc < 0x2000000u - 0x1000u) // [diag] vitima
+        {
+            int16_t s18e, s190;
+            int32_t t20c, t230, e5c;
+            float vx, vy, f1ac;
+            std::memcpy(&s18e, rdram + vc + 0x18Eu, 2);
+            std::memcpy(&s190, rdram + vc + 0x190u, 2);
+            std::memcpy(&t20c, rdram + vc + 0x20Cu, 4);
+            std::memcpy(&t230, rdram + vc + 0x230u, 4);
+            std::memcpy(&e5c, rdram + vc + 0xE5Cu, 4);
+            std::memcpy(&vx, rdram + vc + 0x994u, 4);
+            std::memcpy(&vy, rdram + vc + 0x998u, 4);
+            std::memcpy(&f1ac, rdram + vc + 0x1ACu, 4);
+            std::fprintf(f, "    vitima %06x st %d/%x t200 %d t224 %d e5c %d v %.2f %.2f 1AC %.3f\n", vc, s18e, static_cast<uint16_t>(s190), t20c,
+                         t230, e5c, vx, vy, f1ac);
+        }
         { // motion do skill (+0x320), gatilho +0x358, pedido +0x16C, flag +0xF06
             uint32_t m, tr, fr = 0, nf = 0;
             uint16_t sp = 0;
@@ -1009,6 +1069,17 @@ namespace
     PS2Runtime::RecompiledFunction g_wideFxOrig = nullptr;
     void wideScreenFxHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x184e60
     {
+        // [diag] PS2_WIDE_LOG: retangulos largos (largura >= 300)
+        static const bool s_log = std::getenv("PS2_WIDE_LOG") != nullptr;
+        static int s_logged = 0;
+        if (s_log && ctx->pc == 0x00184E60u && ctx->f[14] >= 300.0f && s_logged < 5000)
+            if (FILE *lf = std::fopen("un5_wide_bg.txt", "a"))
+            {
+                ++s_logged;
+                std::fprintf(lf, "v%llu FX ra=%06x x=%g y=%g w=%g h=%g\n", (unsigned long long)g_un5FpsVsyncTick,
+                             getRegU32(ctx, 31), ctx->f[12], ctx->f[13], ctx->f[14], ctx->f[15]);
+                std::fclose(lf);
+            }
         if (ctx->pc == 0x00184E60u && un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f)
         {
             ctx->f[12] = -128.0f;
