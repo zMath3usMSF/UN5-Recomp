@@ -977,8 +977,58 @@ namespace
         return obj == g_wideLangSpr[0] || obj == g_wideLangSpr[1] || obj == g_wideLangSpr[2];
     }
 
+    // [diag] PS2_WIDE_HUDLOG: cada ponto de chamada de sprite (0x1d1480, direto ou pelos desenhistas 0x38ab40/0x38ad00)
+    // e de retangulo (0x184e60) vindo de um overlay (>= 0x6c6d00), uma linha por ponto, com o retangulo -> un5_hud.txt
+    PS2Runtime::RecompiledFunction g_hudDrawAOrig = nullptr, g_hudDrawBOrig = nullptr;
+    uint32_t g_hudCaller = 0;
+    bool hudLogOn()
+    {
+        static const bool on = std::getenv("PS2_WIDE_HUDLOG") != nullptr;
+        return on;
+    }
+    void hudLog(const char *kind, uint32_t site, uint32_t via, float x, float y, float w, float h)
+    {
+        static std::unordered_map<uint64_t, int> seen;
+        int &n = seen[(static_cast<uint64_t>(site) << 32) | via];
+        if (n++ >= 2)
+            return;
+        if (FILE *lf = std::fopen("un5_hud.txt", "a"))
+        {
+            std::fprintf(lf, "v%llu %s site=%06x via=%06x x=%g y=%g w=%g h=%g\n", (unsigned long long)g_un5FpsVsyncTick, kind,
+                         site, via, x, y, w, h);
+            std::fclose(lf);
+        }
+    }
+    void hudDrawAHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x38ab40
+    {
+        const uint32_t prev = g_hudCaller;
+        if (ctx->pc == 0x0038AB40u)
+            g_hudCaller = getRegU32(ctx, 31);
+        g_hudDrawAOrig(rdram, ctx, runtime);
+        g_hudCaller = prev;
+    }
+    void hudDrawBHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x38ad00
+    {
+        const uint32_t prev = g_hudCaller;
+        if (ctx->pc == 0x0038AD00u)
+            g_hudCaller = getRegU32(ctx, 31);
+        g_hudDrawBOrig(rdram, ctx, runtime);
+        g_hudCaller = prev;
+    }
+
     void wideBgSpriteHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1d1480(sprite, a1)
     {
+        if (hudLogOn() && ctx->pc == 0x001D1480u)
+        {
+            const uint32_t o = getRegU32(ctx, 4) & 0x01FFFFFFu, r = getRegU32(ctx, 31);
+            const uint32_t site = (r >= 0x38AB40u && r < 0x38AF00u) ? g_hudCaller : r;
+            if (o && site >= 0x6C6D00u && site < 0x900000u)
+            {
+                float g[4];
+                std::memcpy(g, rdram + o + 0x50u, sizeof(g));
+                hudLog("SPR", site, r, g[0], g[1], g[2], g[3]);
+            }
+        }
         static const bool s_off = [] { const char *e = std::getenv("PS2_WIDE_BGSPR"); return e && e[0] == '0'; }();
         const uint32_t obj = getRegU32(ctx, 4) & 0x01FFFFFFu;
         const uint32_t ra = getRegU32(ctx, 31);
@@ -1069,6 +1119,8 @@ namespace
     PS2Runtime::RecompiledFunction g_wideFxOrig = nullptr;
     void wideScreenFxHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x184e60
     {
+        if (hudLogOn() && ctx->pc == 0x00184E60u && getRegU32(ctx, 31) >= 0x6C6D00u && getRegU32(ctx, 31) < 0x900000u)
+            hudLog("FX", getRegU32(ctx, 31), 0, ctx->f[12], ctx->f[13], ctx->f[14], ctx->f[15]);
         // [diag] PS2_WIDE_LOG: retangulos largos (largura >= 300)
         static const bool s_log = std::getenv("PS2_WIDE_LOG") != nullptr;
         static int s_logged = 0;
@@ -1677,6 +1729,15 @@ namespace
             }
             else
                 g_ujInterp = false;
+        }
+        if (hudLogOn())
+        {
+            g_hudDrawAOrig = runtime.lookupFunction(0x0038AB40u);
+            g_hudDrawBOrig = runtime.lookupFunction(0x0038AD00u);
+            if (g_hudDrawAOrig)
+                runtime.replaceFunction(0x0038AB40u, &hudDrawAHook);
+            if (g_hudDrawBOrig)
+                runtime.replaceFunction(0x0038AD00u, &hudDrawBHook);
         }
         g_wideLangOrig = runtime.lookupFunction(0x001F1A00u);
         if (g_wideLangOrig)
