@@ -54,8 +54,6 @@ FORCE = {
     # 3EYE/ENDDEMO (tela de vitoria): fundo +-258 (x4/3 cobre o 16:9 sem cortar a arte), painel preto e efeitos de
     # tela cheia
     'MDL_haikei': 4 / 3, 'MDL_black_panel': None, 'MDL_back_ef01': None, 'MDL_back_ef02': None,
-    # XNINKA (resultado da luta): faixa rolante com as linhas da tabela
-    'MDL_xback_ma01': 4 / 3, 'MDL_xback_ma02': 4 / 3, 'MDL_xback_ma03': 4 / 3,
 }
 # only the vertices at this |x| (world units) are stretched by the factor: the rectangle corners of a background
 # that also carries a shape (HOME MDL_haikei, collection screens: 4:3 cream rectangle +-265 with the orange circle)
@@ -91,10 +89,10 @@ ANIM_ROOTS |= ADV_TRANSITION_OBJS
 SCOPE = {n: 'ADV/ADVGAUGE' for n in ADV_TRANSITION_OBJS | {'MDL_black01', 'MDL_black02', 'MDL_black03',
          'MDL_black04', 'MDL_bf_01', 'MDL_bf_02', 'MDL_bf_03', 'MDL_bf_04', 'MDL_bf_05', 'MDL_flash01', 'MDL_line01'}}
 SCOPE.update({n: '3EYE/ENDDEMO' for n in ('MDL_haikei', 'MDL_black_panel', 'MDL_back_ef01', 'MDL_back_ef02')})
-# XNINKA: colunas dos simbolos ao lado das linhas (x +-224) acompanham a faixa x4/3
-XNINKA_COLS = {f'OBJ_xback_mb{i:02d}' for i in range(1, 7)}
-ANIM_ROOTS |= XNINKA_COLS
-SCOPE.update({n: 'XNINKA' for n in XNINKA_COLS | {'MDL_xback_ma01', 'MDL_xback_ma02', 'MDL_xback_ma03'}})
+# ENDDEMO: folhas que cruzam a tela da esquerda para a direita saem do 16:9 (posicoes x4/3)
+ENDDEMO_LEAVES = {f'OBJ_leaf{i:02d}' for i in range(1, 7)}
+ANIM_ROOTS |= ENDDEMO_LEAVES
+SCOPE.update({n: '3EYE/ENDDEMO' for n in ENDDEMO_LEAVES})
 
 
 def in_scope(name, base):
