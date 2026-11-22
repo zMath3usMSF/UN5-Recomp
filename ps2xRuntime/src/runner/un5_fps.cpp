@@ -1052,7 +1052,12 @@ namespace
         }
         // 0x38abb4: desenhista generico 0x38ab40; 0x1f1aa4: SpriteDrawBackground 0x1f1a00. Retomada no meio (depois de
         // preempcao, ctx->pc fora da entrada): segue com os campos ja gravados.
-        if (ctx->pc != 0x001D1480u || s_off || !obj || (ra != 0x38ABB4u && ra != 0x1F1AA4u) || !un5WideOn())
+        // HUD da luta no modo RPG (overlay ADV carregado: 'MWo3', overlay 2): medidor do jogador (0x6d09d0..0x6d1160,
+        // pontos 0x6d0a7c..0x6d14b0) e do parceiro (0x6d1f00..0x6d26e0, pontos 0x6d1fe0..0x6d2ac0), feitos para a borda
+        // esquerda do 4:3 (x 10): vao 85.3 para a esquerda (borda do 16:9), como a HUD do free roam do mod.
+        const bool advHud = ra >= 0x6D0A00u && ra < 0x6D2B00u && rdram[0x6C6D04u] == 2u &&
+                            *reinterpret_cast<const uint32_t *>(rdram + 0x6C6D00u) == 0x336F574Du;
+        if (ctx->pc != 0x001D1480u || s_off || !obj || (ra != 0x38ABB4u && ra != 0x1F1AA4u && !advHud) || !un5WideOn())
         {
             g_wideSprDrawOrig(rdram, ctx, runtime);
             return;
@@ -1072,9 +1077,9 @@ namespace
             }
             g_wideSpr.erase(it);
         }
-        const bool full = std::fabs(f[0]) <= 0.5f && f[2] >= 510.0f && f[2] <= 513.0f && f[3] >= 380.0f;
+        const bool full = !advHud && std::fabs(f[0]) <= 0.5f && f[2] >= 510.0f && f[2] <= 513.0f && f[3] >= 380.0f;
         const bool lang = !full && ra == 0x1F1AA4u && wideLangSprite(obj);
-        if (!full && !lang)
+        if (!full && !lang && !advHud)
         {
             g_wideSprDrawOrig(rdram, ctx, runtime);
             return;
@@ -1086,6 +1091,11 @@ namespace
         {
             w.wrote[0] = 256.0f + (f[0] + cx - 256.0f) * (4.0f / 3.0f) - cx;
             w.wrote[1] = f[2] * (4.0f / 3.0f);
+        }
+        else if (advHud) // HUD da luta do RPG: borda esquerda do 16:9
+        {
+            w.wrote[0] = f[0] - (256.0f * 4.0f / 3.0f - 256.0f);
+            w.wrote[1] = f[2];
         }
         else // opcao da tela de idioma: so o centro vai x4/3
         {
