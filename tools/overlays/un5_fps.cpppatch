@@ -10,6 +10,8 @@
 # delay slot dele); "@after" depois; "@cond" troca a condicao de um desvio. Linhas seguintes (indentadas) = C++.
 
 %prelude
+uint32_t un5DrawDistBits(float base, int cat);                                  // src/runner/un5_overrides.cpp: draw distance (F1 > Game)
+int un5NpcNoCull(int32_t count);                                                // src/runner/un5_overrides.cpp: limite de NPCs (F1 > Game)
 int un5WideOn();                                                                // src/runner/un5_overrides.cpp: widescreen ligado (F1 > Video)
 extern float g_un5AdvBandX;                                                     // src/runner/un5_overrides.cpp: x das faixas do ADV (o f28 do mod)
 void un5WideScreenSetupBegin(R5900Context *ctx);                                // src/runner/un5_overrides.cpp: guarda as chamadas de Cam_ScreenSetup
@@ -2092,3 +2094,30 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
 @replace ADV:0x7b6408
     un5WideHit(592, 0x207B6408u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949990: -2048
 # ==== /WIDESCREEN ====
+
+# Draw distance do RPG (overlay ADV, F1 > Game): as distancias carregadas com lui (+ ori) e comparadas com a distancia
+# ate a camera/jogador viram base * multiplicador da categoria (0 NPCs, 1 bandidos, 2 itens/baus/caixas, 3 armadilhas).
+# NPCs (0x728650): com menos de 7 NPCs no mapa (contagem de 0x7294d0) todos aparecem; com mais, so a menos de 4000.
+@replace ADV:0x728678
+    SET_GPR_U32(ctx, 1, (uint32_t)un5NpcNoCull(GPR_S32(ctx, 2)));
+@replace ADV:0x7286f4
+    SET_GPR_U32(ctx, 2, un5DrawDistBits(4000.0f, 0));
+# bandidos: IA anda a menos de 5000 (0x73d9b0) e desenho a menos de 5000 (0x73e738)
+@replace ADV:0x73dbc8
+    SET_GPR_U32(ctx, 2, un5DrawDistBits(5000.0f, 1));
+@replace ADV:0x73e894
+    SET_GPR_U32(ctx, 2, un5DrawDistBits(5000.0f, 1));
+# itens especiais (0x743780), baus (0x745460), caixas e barris (0x7c8de0): 4000
+@replace ADV:0x7439fc
+    SET_GPR_U32(ctx, 2, un5DrawDistBits(4000.0f, 2));
+@replace ADV:0x745570
+    SET_GPR_U32(ctx, 2, un5DrawDistBits(4000.0f, 2));
+@replace ADV:0x7c9038
+    SET_GPR_U32(ctx, 2, un5DrawDistBits(4000.0f, 2));
+# armadilhas aereas (0x799c90, 0x79a480) e terrestres (0x79ac50): 3000
+@replace ADV:0x799dd0
+    SET_GPR_U32(ctx, 2, un5DrawDistBits(3000.0f, 3));
+@replace ADV:0x79a5c0
+    SET_GPR_U32(ctx, 2, un5DrawDistBits(3000.0f, 3));
+@replace ADV:0x79ad98
+    SET_GPR_U32(ctx, 2, un5DrawDistBits(3000.0f, 3));
