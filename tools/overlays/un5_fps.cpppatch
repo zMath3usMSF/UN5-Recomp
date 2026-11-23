@@ -358,6 +358,16 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
 # rapido e acabava antes (2 hits em vez de 5). So anda num de cada k quadros do jogo.
 @replace 0x2b2288
     SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 3) + un5FpsFrameStep());
+# Outros contadores "por quadro do personagem" nas funcoes dos personagens (varredura lb/lh/lw -> addiu -> sb/sh/sw):
+# id 0x43 (0x2c7c20): intervalo aleatorio +1 do objeto ate trocar de estado (0x20b130 0x21); id 0x45 (0x2ce4a0): a
+# cada 3 quadros 0x1ddaa0(0x16, 0x37, 0x7f); id 0x47 (0x2d46c0): janela de 49 quadros (+0x570c) que escolhe o valor
+# gravado em +0x28. Em 60/120 descontam num de cada k quadros do jogo.
+@replace 0x2c8184
+    SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 3) - un5FpsFrameStep());
+@replace 0x2cecd4
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace 0x2d5720
+    SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 3) - un5FpsFrameStep());
 # construtor base do ccSkill (0x79d770, todos os jutsus): o primeiro update do skill e completo, como em 30 fps (o
 # acumulador comeca em 0: o primeiro tick atrasava e o adversario jogado para cima da Shizune subia mais antes de ser
 # preso na cena, ficando acima do chao)
