@@ -22,6 +22,9 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cfloat>
+#include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -34,6 +37,9 @@
 
 extern std::atomic<bool> g_ps2ShowFps; // ps2_runtime.cpp
 extern std::atomic<bool> g_ps2Widescreen; // ps2_runtime.cpp
+extern std::atomic<bool> g_ps2Fullscreen; // ps2_runtime.cpp: tela cheia (F11)
+extern std::atomic<int> g_ps2NpcCullLimit; // ps2_runtime.cpp: NPCs no mapa antes do corte por distancia (0 = sem)
+extern std::atomic<float> g_ps2DrawDist[4]; // ps2_runtime.cpp: draw distance do RPG por categoria
 const char *ps2VideoSettingsAutoSave(); // ps2_runtime.cpp: grava o .ini se algo mudou (nullptr = nada novo)
 
 namespace
@@ -2182,12 +2188,106 @@ namespace
 
 #endif
 }
+#if defined(PS2X_ENABLE_DEBUG_UI) && !defined(PLATFORM_VITA)
+// Fonte da interface: Segoe UI do Windows; sem ela fica a fonte embutida que o rlImGuiBeginInitImGui ja carregou.
+static void loadUiFont()
+{
+#if defined(_WIN32)
+    const char *windir = std::getenv("WINDIR");
+    const std::string path = std::string(windir ? windir : "C:/Windows") + "/Fonts/segoeui.ttf";
+    if (!std::filesystem::exists(path))
+        return;
+    ImGuiIO &io = ImGui::GetIO();
+    ImFontConfig cfg;
+    cfg.OversampleH = 2;
+    cfg.PixelSnapH = true;
+    float size = 17.0f;
+    if (!IsWindowState(FLAG_WINDOW_HIGHDPI))
+        size = std::ceil(size * GetWindowScaleDPI().y);
+    io.Fonts->Clear();
+    if (!io.Fonts->AddFontFromFileTTF(path.c_str(), size, &cfg, io.Fonts->GetGlyphRangesDefault()))
+        io.Fonts->AddFontDefault();
+#endif
+}
+
+// Tema escuro com cantos arredondados e laranja de destaque (F1 e F2).
+static void applyUiStyle()
+{
+    ImGui::StyleColorsDark();
+    ImGuiStyle &st = ImGui::GetStyle();
+    st.WindowRounding = 10.0f;
+    st.ChildRounding = 8.0f;
+    st.FrameRounding = 6.0f;
+    st.PopupRounding = 8.0f;
+    st.ScrollbarRounding = 8.0f;
+    st.GrabRounding = 6.0f;
+    st.TabRounding = 6.0f;
+    st.WindowPadding = ImVec2(16.0f, 14.0f);
+    st.FramePadding = ImVec2(10.0f, 5.0f);
+    st.ItemSpacing = ImVec2(10.0f, 8.0f);
+    st.ItemInnerSpacing = ImVec2(8.0f, 6.0f);
+    st.GrabMinSize = 12.0f;
+    st.WindowBorderSize = 1.0f;
+    st.FrameBorderSize = 0.0f;
+    st.TabBorderSize = 0.0f;
+    st.WindowTitleAlign = ImVec2(0.5f, 0.5f);
+    st.SeparatorTextBorderSize = 2.0f;
+    st.SeparatorTextPadding = ImVec2(12.0f, 4.0f);
+
+    const ImVec4 accent(0.95f, 0.55f, 0.16f, 1.0f);
+    auto withAlpha = [](ImVec4 c, float a) { c.w = a; return c; };
+    ImVec4 *c = st.Colors;
+    c[ImGuiCol_Text] = ImVec4(0.93f, 0.93f, 0.95f, 1.0f);
+    c[ImGuiCol_TextDisabled] = ImVec4(0.56f, 0.56f, 0.62f, 1.0f);
+    c[ImGuiCol_WindowBg] = ImVec4(0.08f, 0.08f, 0.10f, 0.97f);
+    c[ImGuiCol_ChildBg] = ImVec4(0.11f, 0.11f, 0.14f, 1.0f);
+    c[ImGuiCol_PopupBg] = ImVec4(0.10f, 0.10f, 0.13f, 0.98f);
+    c[ImGuiCol_Border] = ImVec4(0.26f, 0.26f, 0.32f, 0.70f);
+    c[ImGuiCol_FrameBg] = ImVec4(0.16f, 0.16f, 0.20f, 1.0f);
+    c[ImGuiCol_FrameBgHovered] = ImVec4(0.22f, 0.22f, 0.27f, 1.0f);
+    c[ImGuiCol_FrameBgActive] = ImVec4(0.27f, 0.27f, 0.33f, 1.0f);
+    c[ImGuiCol_TitleBg] = ImVec4(0.11f, 0.11f, 0.14f, 1.0f);
+    c[ImGuiCol_TitleBgActive] = ImVec4(0.14f, 0.13f, 0.17f, 1.0f);
+    c[ImGuiCol_TitleBgCollapsed] = ImVec4(0.11f, 0.11f, 0.14f, 0.80f);
+    c[ImGuiCol_MenuBarBg] = ImVec4(0.12f, 0.12f, 0.15f, 1.0f);
+    c[ImGuiCol_CheckMark] = accent;
+    c[ImGuiCol_SliderGrab] = accent;
+    c[ImGuiCol_SliderGrabActive] = ImVec4(1.0f, 0.68f, 0.32f, 1.0f);
+    c[ImGuiCol_Button] = ImVec4(0.19f, 0.19f, 0.24f, 1.0f);
+    c[ImGuiCol_ButtonHovered] = withAlpha(accent, 0.75f);
+    c[ImGuiCol_ButtonActive] = accent;
+    c[ImGuiCol_Header] = withAlpha(accent, 0.30f);
+    c[ImGuiCol_HeaderHovered] = withAlpha(accent, 0.50f);
+    c[ImGuiCol_HeaderActive] = withAlpha(accent, 0.70f);
+    c[ImGuiCol_Separator] = withAlpha(accent, 0.45f);
+    c[ImGuiCol_SeparatorHovered] = withAlpha(accent, 0.70f);
+    c[ImGuiCol_SeparatorActive] = accent;
+    c[ImGuiCol_ResizeGrip] = withAlpha(accent, 0.25f);
+    c[ImGuiCol_ResizeGripHovered] = withAlpha(accent, 0.60f);
+    c[ImGuiCol_ResizeGripActive] = accent;
+    c[ImGuiCol_Tab] = ImVec4(0.14f, 0.14f, 0.18f, 1.0f);
+    c[ImGuiCol_TabHovered] = withAlpha(accent, 0.70f);
+    c[ImGuiCol_TabSelected] = ImVec4(0.78f, 0.42f, 0.10f, 1.0f);
+    c[ImGuiCol_TabSelectedOverline] = accent;
+    c[ImGuiCol_TabDimmed] = ImVec4(0.12f, 0.12f, 0.15f, 1.0f);
+    c[ImGuiCol_TabDimmedSelected] = ImVec4(0.45f, 0.27f, 0.10f, 1.0f);
+    c[ImGuiCol_PlotHistogram] = accent;
+    c[ImGuiCol_TableHeaderBg] = ImVec4(0.14f, 0.14f, 0.18f, 1.0f);
+    c[ImGuiCol_TextSelectedBg] = withAlpha(accent, 0.35f);
+    c[ImGuiCol_NavCursor] = accent;
+}
+#endif
+
 void PS2DebugPanel::initialize()
 {
 #if defined(PS2X_ENABLE_DEBUG_UI) && !defined(PLATFORM_VITA)
     if (!m_initialized)
     {
-        rlImGuiSetup(true);
+        // como o rlImGuiSetup, mas com a Segoe UI (Latin-1) no lugar da fonte embutida do ImGui e o tema do F1
+        rlImGuiBeginInitImGui();
+        loadUiFont();
+        applyUiStyle();
+        rlImGuiEndInitImGui();
         m_initialized = true;
     }
 #endif
@@ -2378,13 +2478,26 @@ void PS2DebugPanel::drawSettings()
 {
 #if defined(PS2X_ENABLE_DEBUG_UI) && !defined(PLATFORM_VITA)
     Ps2VideoSettings &s = ps2VideoSettings();
-    ImGui::SetNextWindowPos(ImVec2(40.0f, 60.0f), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin("Configuracoes (F1)", &m_settingsVisible, ImGuiWindowFlags_AlwaysAutoResize))
+    // abre sempre no meio da tela (e volta para o meio quando a janela do jogo muda de tamanho, ex. F11)
+    static int s_lastW = 0, s_lastH = 0;
+    const bool resized = GetScreenWidth() != s_lastW || GetScreenHeight() != s_lastH;
+    s_lastW = GetScreenWidth();
+    s_lastH = GetScreenHeight();
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), resized ? ImGuiCond_Always : ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(520.0f, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
+    if (ImGui::Begin("Configuracoes (F1)", &m_settingsVisible, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings))
     {
         if (ImGui::BeginTabBar("config-tabs"))
         {
             if (ImGui::BeginTabItem("Video"))
             {
+                ImGui::SeparatorText("Janela");
+                {
+                    bool full = g_ps2Fullscreen.load();
+                    if (ImGui::Checkbox("Tela cheia (F11)", &full))
+                        g_ps2Fullscreen = full;
+                }
+
                 ImGui::SeparatorText("Imagem na janela");
                 int aspect = s.aspect.load();
                 ImGui::RadioButton("4:3 (como numa TV)", &aspect, kPs2Aspect4x3);
@@ -2461,6 +2574,51 @@ void PS2DebugPanel::drawSettings()
 
                 ImGui::EndTabItem();
             }
+            if (ImGui::BeginTabItem("Game"))
+            {
+                // multiplica as distancias do overlay ADV (un5_fps.cpppatch): NPC 4000, bandidos 5000 (desenho e IA),
+                // itens especiais/baus/caixas e barris 4000, armadilhas 3000
+                ImGui::SeparatorText("Draw distance (modo RPG)");
+                static const char *const kNames[4] = {"NPCs", "Bandidos", "Itens, baus, caixas e barris", "Armadilhas"};
+                for (int i = 0; i < 4; ++i)
+                {
+                    float v = g_ps2DrawDist[i].load();
+                    ImGui::SetNextItemWidth(220.0f);
+                    if (ImGui::SliderFloat(kNames[i], &v, 1.0f, 10.0f, "%.1fx"))
+                        g_ps2DrawDist[i] = std::clamp(v, 1.0f, 10.0f);
+                }
+                {
+                    // com menos de N NPCs no mapa todos aparecem; dai em diante so os perto (distancia acima)
+                    bool noLimit = g_ps2NpcCullLimit.load() <= 0;
+                    if (ImGui::Checkbox("NPCs sem corte por distancia", &noLimit))
+                        g_ps2NpcCullLimit = noLimit ? 0 : 7;
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("O jogo mostra todos os NPCs enquanto o mapa tem menos de 7; com 7 ou mais\n"
+                                          "passa a esconder os longe. Ligado: nunca esconde.");
+                    if (!noLimit)
+                    {
+                        int limit = g_ps2NpcCullLimit.load();
+                        ImGui::SetNextItemWidth(220.0f);
+                        if (ImGui::SliderInt("Corte a partir de N NPCs", &limit, 1, 70))
+                            g_ps2NpcCullLimit = std::clamp(limit, 1, 70);
+                    }
+                }
+                if (ImGui::Button("Tudo 1x (original)"))
+                {
+                    for (auto &d : g_ps2DrawDist)
+                        d = 1.0f;
+                    g_ps2NpcCullLimit = 7;
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Tudo 4x"))
+                    for (auto &d : g_ps2DrawDist)
+                        d = 4.0f;
+                if (ps2ForcedVideoMode() != 2u)
+                    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "so vale no modo NTSC (patches do un5_fps.cpppatch)");
+                else
+                    ImGui::TextDisabled("muda na hora; distancias maiores pedem mais da GS");
+                ImGui::EndTabItem();
+            }
             if (ImGui::BeginTabItem("Controles"))
             {
                 drawControlsTab();
@@ -2479,6 +2637,7 @@ void PS2DebugPanel::drawSettings()
             ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "nao consegui gravar o arquivo de configuracoes");
         else
             ImGui::TextDisabled("As configuracoes sao salvas sozinhas%s%s", m_settingsSaved ? " em " : "", m_settingsSaved ? m_settingsSaved : "");
+        ImGui::TextDisabled("F1 fecha   |   F11 tela cheia   |   F3 FPS");
     }
     ImGui::End();
 #endif

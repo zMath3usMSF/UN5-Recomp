@@ -38,6 +38,22 @@ extern std::atomic<uint32_t> g_ps2VBlankPeriodUs; // EeScheduler.cpp
 extern std::atomic<bool> g_ps2Widescreen;     // ps2_runtime.cpp (F1 > Video)
 uint32_t g_un5ScreenObj = 0;                 // objeto de tela registrado pelo setter 0x10eed0 (patch em un5_fps.cpppatch)
 int un5WideOn() { return g_ps2Widescreen.load(std::memory_order_relaxed) ? 1 : 0; } // patches de widescreen (un5_fps.cpppatch)
+extern std::atomic<float> g_ps2DrawDist[4];  // ps2_runtime.cpp (F1 > Game)
+extern std::atomic<int> g_ps2NpcCullLimit;   // ps2_runtime.cpp (F1 > Game)
+// 0x728678: 1 = poucos NPCs no mapa, todos aparecem sem olhar a distancia (o jogo: menos de 7)
+int un5NpcNoCull(int32_t count)
+{
+    const int limit = g_ps2NpcCullLimit.load(std::memory_order_relaxed);
+    return limit <= 0 || count < limit;
+}
+// draw distance do RPG (un5_fps.cpppatch): os bits do float base * multiplicador da categoria
+uint32_t un5DrawDistBits(float base, int cat)
+{
+    const float v = base * g_ps2DrawDist[cat].load(std::memory_order_relaxed);
+    uint32_t bits;
+    std::memcpy(&bits, &v, sizeof(bits));
+    return bits;
+}
 float g_un5AdvBandX = -224.0f;               // widescreen do ADV: x das faixas das janelas (o f28 do mod; un5_fps.cpppatch)
 
 // Widescreen em tempo real: Cam_ScreenSetup (0x10eee0) monta a matriz 2D da tela (obj+0x1c0) so quando a tela e criada,
