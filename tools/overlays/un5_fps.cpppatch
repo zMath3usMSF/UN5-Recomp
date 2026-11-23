@@ -865,6 +865,48 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
     un5WideCamKeepBegin(rdram, GPR_U32(ctx, 4));
 @before 0x334c9c
     un5WideCamKeepEnd(rdram);
+# Mesmo padrao (0x10a360 com a camera global (lui -0x6764 / parametro) + 0x10e670 512x384 escala 1.0 em +0x3C):
+# efeitos 0x3147d0 (2), 0x1843d0, 0x1fac60, 0x37fb10 (2), BTL 0x7825d0 e 0x80ae10, ADV 0x80bde0.
+@before 0x1844bc
+    un5WideCamKeepBegin(rdram, GPR_U32(ctx, 4));
+@before 0x1844c4
+    un5WideCamKeepEnd(rdram);
+@before 0x1fae0c
+    un5WideCamKeepBegin(rdram, GPR_U32(ctx, 4));
+@before 0x1fae14
+    un5WideCamKeepEnd(rdram);
+@before 0x314bfc
+    un5WideCamKeepBegin(rdram, GPR_U32(ctx, 4));
+@before 0x314c04
+    un5WideCamKeepEnd(rdram);
+@before 0x314dcc
+    un5WideCamKeepBegin(rdram, GPR_U32(ctx, 4));
+@before 0x314dd4
+    un5WideCamKeepEnd(rdram);
+@before 0x37fbf8
+    un5WideCamKeepBegin(rdram, GPR_U32(ctx, 4));
+@before 0x37fc00
+    un5WideCamKeepEnd(rdram);
+@before 0x37fcc0
+    un5WideCamKeepBegin(rdram, GPR_U32(ctx, 4));
+@before 0x37fcc8
+    un5WideCamKeepEnd(rdram);
+@before BTL:0x7826a4
+    un5WideCamKeepBegin(rdram, GPR_U32(ctx, 4));
+@before BTL:0x7826ac
+    un5WideCamKeepEnd(rdram);
+@before BTL:0x80af3c
+    un5WideCamKeepBegin(rdram, GPR_U32(ctx, 4));
+@before BTL:0x80af44
+    un5WideCamKeepEnd(rdram);
+@before ADV:0x80bea4
+    un5WideCamKeepBegin(rdram, GPR_U32(ctx, 4));
+@before ADV:0x80beac
+    un5WideCamKeepEnd(rdram);
+# Camada escura do Extra Hit (0x334de0): duas metades 256 (ou 512 x 192) em x +0x50 / largura +0x58 do sprite $s1,
+# refeitas a cada quadro; no widescreen (tela 2D com escala 0.75) viram x*4/3 - 85.33, largura *4/3 = tela toda.
+@before 0x335370
+    if (un5WideOn()) { const uint32_t s = GPR_U32(ctx, 17); uint32_t xb = READ32(ADD32(s, 0x50)), wb = READ32(ADD32(s, 0x58)); float x, w; std::memcpy(&x, &xb, 4); std::memcpy(&w, &wb, 4); x = x * (4.0f / 3.0f) - 256.0f / 3.0f; w *= 4.0f / 3.0f; std::memcpy(&xb, &x, 4); std::memcpy(&wb, &w, 4); WRITE32(ADD32(s, 0x50), xb); WRITE32(ADD32(s, 0x58), wb); }
 
 # Widescreen (mod do usuario): fundo dos icones da selecao de personagem. O init estatico 0x5e6160 calcula os dois paineis
 # (x, y, largura, altura em 0x5ba250 + 10*jogador; largura/altura tambem em 0x5dd558/0x5dd560): o mod troca a soma da
