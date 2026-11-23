@@ -830,12 +830,10 @@ static void PollFullscreenKey()
     if (g_ps2Fullscreen.load(std::memory_order_relaxed) != IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE))
         ToggleBorderlessWindowed();
 }
-// Draw distance do RPG (F1 > Game): multiplicador por categoria (0 NPCs, 1 bandidos, 2 itens/baus/caixas,
-// 3 armadilhas), lido pelos patches do overlay ADV (un5_fps.cpppatch via un5DrawDistBits); gravado como draw_dist_*.
-std::atomic<float> g_ps2DrawDist[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-// NPCs no mapa a partir dos quais o jogo passa a cortar por distancia (0x728678, original 7; 0 = sem limite)
-std::atomic<int> g_ps2NpcCullLimit{7};
-static const char *const kDrawDistKeys[4] = {"draw_dist_npc", "draw_dist_bandits", "draw_dist_objects", "draw_dist_traps"};
+// Draw distance do RPG (F1 > Game): multiplicador inteiro (1 = original .. 10) das distancias de NPCs, bandidos,
+// itens/baus/caixas e armadilhas, lido pelos patches do overlay ADV (un5_fps.cpppatch via un5DrawDistBits);
+// gravado como draw_distance.
+std::atomic<int> g_ps2DrawDist{1};
 
 static void DrawPerfOverlay(PS2Runtime *rt)
 {
@@ -1550,12 +1548,8 @@ namespace
             }
             else if (key == "uj_interp")
                 s.ujInterp = value != "0";
-            else if (key == "npc_cull_limit")
-                g_ps2NpcCullLimit = std::clamp(std::atoi(value.c_str()), 0, 100);
-            else
-                for (int i = 0; i < 4; ++i)
-                    if (key == kDrawDistKeys[i])
-                        g_ps2DrawDist[i] = std::clamp((float)std::atof(value.c_str()), 1.0f, 10.0f);
+            else if (key == "draw_distance")
+                g_ps2DrawDist = std::clamp(std::atoi(value.c_str()), 1, 10);
         }
     }
 }
@@ -1600,9 +1594,7 @@ static std::string buildSettingsIni()
     out << "widescreen=" << (g_ps2Widescreen.load() ? 1 : 0) << "\n";
     out << "fullscreen=" << (g_ps2Fullscreen.load() ? 1 : 0) << "\n";
     out << "[game]\n";
-    for (int i = 0; i < 4; ++i)
-        out << kDrawDistKeys[i] << "=" << g_ps2DrawDist[i].load() << "\n";
-    out << "npc_cull_limit=" << g_ps2NpcCullLimit.load() << "\n";
+    out << "draw_distance=" << g_ps2DrawDist.load() << "\n";
     ps2PadConfigWrite(out);
     return out.str();
 }

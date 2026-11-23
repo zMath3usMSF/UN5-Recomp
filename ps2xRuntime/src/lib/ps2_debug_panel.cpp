@@ -38,8 +38,7 @@
 extern std::atomic<bool> g_ps2ShowFps; // ps2_runtime.cpp
 extern std::atomic<bool> g_ps2Widescreen; // ps2_runtime.cpp
 extern std::atomic<bool> g_ps2Fullscreen; // ps2_runtime.cpp: tela cheia (F11)
-extern std::atomic<int> g_ps2NpcCullLimit; // ps2_runtime.cpp: NPCs no mapa antes do corte por distancia (0 = sem)
-extern std::atomic<float> g_ps2DrawDist[4]; // ps2_runtime.cpp: draw distance do RPG por categoria
+extern std::atomic<int> g_ps2DrawDist; // ps2_runtime.cpp: draw distance do RPG (1..10)
 const char *ps2VideoSettingsAutoSave(); // ps2_runtime.cpp: grava o .ini se algo mudou (nullptr = nada novo)
 
 namespace
@@ -2578,41 +2577,13 @@ void PS2DebugPanel::drawSettings()
             {
                 // multiplica as distancias do overlay ADV (un5_fps.cpppatch): NPC 4000, bandidos 5000 (desenho e IA),
                 // itens especiais/baus/caixas e barris 4000, armadilhas 3000
-                ImGui::SeparatorText("Draw distance (modo RPG)");
-                static const char *const kNames[4] = {"NPCs", "Bandidos", "Itens, baus, caixas e barris", "Armadilhas"};
-                for (int i = 0; i < 4; ++i)
-                {
-                    float v = g_ps2DrawDist[i].load();
-                    ImGui::SetNextItemWidth(220.0f);
-                    if (ImGui::SliderFloat(kNames[i], &v, 1.0f, 10.0f, "%.1fx"))
-                        g_ps2DrawDist[i] = std::clamp(v, 1.0f, 10.0f);
-                }
-                {
-                    // com menos de N NPCs no mapa todos aparecem; dai em diante so os perto (distancia acima)
-                    bool noLimit = g_ps2NpcCullLimit.load() <= 0;
-                    if (ImGui::Checkbox("NPCs sem corte por distancia", &noLimit))
-                        g_ps2NpcCullLimit = noLimit ? 0 : 7;
-                    if (ImGui::IsItemHovered())
-                        ImGui::SetTooltip("O jogo mostra todos os NPCs enquanto o mapa tem menos de 7; com 7 ou mais\n"
-                                          "passa a esconder os longe. Ligado: nunca esconde.");
-                    if (!noLimit)
-                    {
-                        int limit = g_ps2NpcCullLimit.load();
-                        ImGui::SetNextItemWidth(220.0f);
-                        if (ImGui::SliderInt("Corte a partir de N NPCs", &limit, 1, 70))
-                            g_ps2NpcCullLimit = std::clamp(limit, 1, 70);
-                    }
-                }
-                if (ImGui::Button("Tudo 1x (original)"))
-                {
-                    for (auto &d : g_ps2DrawDist)
-                        d = 1.0f;
-                    g_ps2NpcCullLimit = 7;
-                }
-                ImGui::SameLine();
-                if (ImGui::Button("Tudo 4x"))
-                    for (auto &d : g_ps2DrawDist)
-                        d = 4.0f;
+                ImGui::SeparatorText("Modo RPG");
+                int dist = g_ps2DrawDist.load();
+                ImGui::SetNextItemWidth(260.0f);
+                if (ImGui::SliderInt("Draw distance", &dist, 1, 10, "%dx", ImGuiSliderFlags_AlwaysClamp))
+                    g_ps2DrawDist = dist;
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("NPCs, bandidos, itens, baus, caixas, barris e armadilhas. 1x = original.");
                 if (ps2ForcedVideoMode() != 2u)
                     ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "so vale no modo NTSC (patches do un5_fps.cpppatch)");
                 else
