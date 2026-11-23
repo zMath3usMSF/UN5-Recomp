@@ -856,6 +856,14 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
 @replace 0x10ee48
     SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3F40u : 0x3F80u) << 16));
 
+# Extra Hit (0x334b80, init do objeto de vtable 0x5e8e70): 0x10a360 pega a camera principal da luta ((gp-0xE8)+0x2A10
+# +0x3C) e 0x10e670 a refaz com escala X f18 = 1.0 (setter 0x10eed0 em 0x10ee40): a luta voltava a 4:3 ate outra
+# camera ser criada (menu). No widescreen usa 0.75, como 0x10f5f8 (a segunda camera, propria do objeto, idem).
+@replace 0x334c80
+    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3F40u : 0x3F80u) << 16));
+@replace 0x334cd0
+    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3F40u : 0x3F80u) << 16));
+
 # Widescreen (mod do usuario): fundo dos icones da selecao de personagem. O init estatico 0x5e6160 calcula os dois paineis
 # (x, y, largura, altura em 0x5ba250 + 10*jogador; largura/altura tambem em 0x5dd558/0x5dd560): o mod troca a soma da
 # largura 20 -> 121 e os centros 126/386 -> 76/438. Como o init so roda no boot, 0x3c6e04 (cria os paineis a partir da
