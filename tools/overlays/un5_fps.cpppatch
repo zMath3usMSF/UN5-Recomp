@@ -437,6 +437,53 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
 @after ADV:0x77be64
     ctx->f[0] *= un5FpsAdvScale();
 
+# Bandidos do RPG (atualizacao 0x73d9b0, maquina de 15 estados em +0x60; draw distance em 0x73e880): tudo por quadro.
+# pos (+0x10) += vel (+0xE0) em 0x73e750 (todas as velocidades: caminho de 32 pontos, perseguicao, volta), timer dos
+# estados +0x88 (inteiro em +0x94: espera 0x97/0x79/0xF1 quadros) avancado 1.0 por 0x7c2a70, contagem +0x64 (0x7c2b60,
+# estados 11/13), giro para o alvo 0x1817f0 com 0.4, vida +0xB8 += +0xBC/240 e fade por distancia +-0.1. Corriam k vezes
+# mais rapido em 60/120.
+@before ADV:0x73e750
+    ctx->vu0_vf[5] = _mm_mul_ps(ctx->vu0_vf[5], _mm_set1_ps(un5FpsAdvScale()));
+@before ADV:0x73d9e0
+    ctx->f[12] *= un5FpsAdvScale();
+@before ADV:0x73e6e8
+    ctx->f[12] *= un5FpsAdvScale();
+@before ADV:0x73e714
+    ctx->f[12] *= un5FpsAdvScale();
+@after ADV:0x73dfe8
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@after ADV:0x73e1a4
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@after ADV:0x73e64c
+    ctx->f[1] *= un5FpsAdvScale();
+@before ADV:0x73e8c4
+    ctx->f[1] *= un5FpsAdvScale();
+@before ADV:0x73e924
+    ctx->f[1] *= un5FpsAdvScale();
+
+# NPCs do RPG (base 0x727c10, fabrica 0x729510; draw distance em 0x728650): os que andam sao os tipos 1 (vtable 0x60def0,
+# metodos 0x726d70..0x7272e0) e 3 (0x60de50, 0x727390..0x727910, mesmo codigo). Parado: +0x290 conta 90 quadros e sorteia
+# um destino; andando: vira para ele (0x726ac0, fator 0.2) e pos (+0x10) += +0x2C0 (direcao * +0x294) por quadro, +0x291
+# conta ate 30/40 quadros para desistir quando bate. Fade do alpha +0x180 por lerp 0.1 (0x727cf0).
+@before ADV:0x726f2c
+    ctx->vu0_vf[5] = _mm_mul_ps(ctx->vu0_vf[5], _mm_set1_ps(un5FpsAdvScale()));
+@before ADV:0x72754c
+    ctx->vu0_vf[5] = _mm_mul_ps(ctx->vu0_vf[5], _mm_set1_ps(un5FpsAdvScale()));
+@after ADV:0x726eec
+    ctx->f[12] = un5FpsLerpK(ctx->f[12]);
+@after ADV:0x72750c
+    ctx->f[12] = un5FpsLerpK(ctx->f[12]);
+@replace ADV:0x726de4
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) + un5FpsFrameStep());
+@replace ADV:0x726e34
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) + un5FpsFrameStep());
+@replace ADV:0x727404
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) + un5FpsFrameStep());
+@replace ADV:0x727454
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) + un5FpsFrameStep());
+@after ADV:0x727ce8
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+
 # Script das cutscenes (ADV): comandos em texto (WaitTime, Se, SetCam*, SetCast*, sprites...; tabela {nome, funcao} em
 # 0x861c00, executor 0x81b750 chamado por quadro do gerenciador 0x81d1d0). Todo argumento em quadros e convertido para o PAL
 # na leitura (v - v/6 arredondado: atoi 3 vezes, "subu rd, v0, div" e depois "addu final, rd, rem") e conta por quadro do
