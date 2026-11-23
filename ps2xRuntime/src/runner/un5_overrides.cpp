@@ -221,6 +221,47 @@ void un5WideCamScaleSet(uint32_t obj)
     g_un5WideCams[g_un5WideCamCount++] = obj;
 }
 
+// Extra Hit (0x334b80): 0x10e670 refaz a camera principal da luta em 4:3. No widescreen a camera (0x2B0 bytes, o
+// tamanho alocado por 0x10a360) e guardada antes da chamada e restaurada depois; o fim tambem roda na retomada depois
+// de uma preempcao dentro de 0x10e670 (label 0x334c9c), entao o pendente fica guardado ate la.
+namespace
+{
+    uint32_t g_un5WideKeepCam = 0u;
+    uint8_t g_un5WideKeepBuf[0x2B0];
+}
+
+void un5WideCamKeepBegin(const uint8_t *rdram, uint32_t cam)
+{
+    g_un5WideKeepCam = 0u;
+    if (!un5WideOn() || cam == 0u || (cam & PS2_RAM_MASK) + sizeof(g_un5WideKeepBuf) > PS2_RAM_SIZE)
+        return;
+    std::memcpy(g_un5WideKeepBuf, rdram + (cam & PS2_RAM_MASK), sizeof(g_un5WideKeepBuf));
+    g_un5WideKeepCam = cam;
+}
+
+void un5WideCamKeepEnd(uint8_t *rdram)
+{
+    if (g_un5WideKeepCam == 0u)
+        return;
+    uint8_t *p = rdram + (g_un5WideKeepCam & PS2_RAM_MASK);
+    static int logged = 0;
+    if (logged < 4) // [diag] o que 0x10e670 mudou na camera
+    {
+        ++logged;
+        std::string s;
+        for (uint32_t o = 0; o < sizeof(g_un5WideKeepBuf); o += 4)
+            if (std::memcmp(p + o, g_un5WideKeepBuf + o, 4) != 0)
+            {
+                char b[32];
+                std::snprintf(b, sizeof(b), " +%x", o);
+                s += b;
+            }
+        std::fprintf(stderr, "[UN5 wide] Extra Hit: camera 0x%x restaurada, campos:%s\n", g_un5WideKeepCam, s.c_str());
+    }
+    std::memcpy(p, g_un5WideKeepBuf, sizeof(g_un5WideKeepBuf));
+    g_un5WideKeepCam = 0u;
+}
+
 namespace
 {
     void un5WideRefreshCams(uint8_t *rdram, bool wide)

@@ -20,6 +20,8 @@ void un5WideDiag(uint32_t func, const uint8_t *rdram, R5900Context *ctx);       
 void un5WideSpriteFull(uint8_t *rdram, uint32_t obj);                          // src/runner/un5_overrides.cpp: sprites de tela cheia
 void un5WideSpriteRestore(uint8_t *rdram);
 void un5WideCharselPanels(uint8_t *rdram);                                      // src/runner/un5_overrides.cpp: fundo dos icones da selecao
+void un5WideCamKeepBegin(const uint8_t *rdram, uint32_t cam);                   // src/runner/un5_overrides.cpp: Extra Hit mantem a camera wide
+void un5WideCamKeepEnd(uint8_t *rdram);
 extern unsigned g_un5WideHits[];                                                // [diag] PS2_WIDE_LOG: execucoes por ponto
 extern uint32_t g_un5WideHitAddr[];
 #define un5WideHit(n, a) (++g_un5WideHits[n], g_un5WideHitAddr[n] = (a))
@@ -857,12 +859,12 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
     SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3F40u : 0x3F80u) << 16));
 
 # Extra Hit (0x334b80, init do objeto de vtable 0x5e8e70): 0x10a360 pega a camera principal da luta ((gp-0xE8)+0x2A10
-# +0x3C) e 0x10e670 a refaz com escala X f18 = 1.0 (setter 0x10eed0 em 0x10ee40): a luta voltava a 4:3 ate outra
-# camera ser criada (menu). No widescreen usa 0.75, como 0x10f5f8 (a segunda camera, propria do objeto, idem).
-@replace 0x334c80
-    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3F40u : 0x3F80u) << 16));
-@replace 0x334cd0
-    SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3F40u : 0x3F80u) << 16));
+# +0x3C) e 0x10e670 (jal 0x334c94) a refaz em 4:3 (escala 1.0, viewport/projecao): a luta ficava 4:3 ate outra camera
+# ser criada (menu). So 0.75 na escala da outra proporcao; no widescreen a camera e guardada antes e restaurada depois.
+@before 0x334c94
+    un5WideCamKeepBegin(rdram, GPR_U32(ctx, 4));
+@before 0x334c9c
+    un5WideCamKeepEnd(rdram);
 
 # Widescreen (mod do usuario): fundo dos icones da selecao de personagem. O init estatico 0x5e6160 calcula os dois paineis
 # (x, y, largura, altura em 0x5ba250 + 10*jogador; largura/altura tambem em 0x5dd558/0x5dd560): o mod troca a soma da
