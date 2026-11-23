@@ -47,6 +47,20 @@ uint32_t un5DrawDistBits(float base)
     std::memcpy(&bits, &v, sizeof(bits));
     return bits;
 }
+// barra de vida do bandido (0x73f7c0, un5_fps.cpppatch): 1 = longe demais para mostrar. Mesma conta do desenho do
+// bandido (0x73e860): distancia de bandido+0x10 ate o ponto em 0x85F790, limite original 5000 (sem o draw distance).
+int un5BanditBarFar(const uint8_t *rdram, uint32_t bandit)
+{
+    float d2 = 0.0f;
+    for (uint32_t i = 0; i < 3; ++i)
+    {
+        float a, b;
+        std::memcpy(&a, rdram + ((bandit + 0x10u + i * 4u) & PS2_RAM_MASK), 4);
+        std::memcpy(&b, rdram + ((0x85F790u + i * 4u) & PS2_RAM_MASK), 4);
+        d2 += (a - b) * (a - b);
+    }
+    return d2 > 5000.0f * 5000.0f;
+}
 float g_un5AdvBandX = -224.0f;               // widescreen do ADV: x das faixas das janelas (o f28 do mod; un5_fps.cpppatch)
 
 // Widescreen em tempo real: Cam_ScreenSetup (0x10eee0) monta a matriz 2D da tela (obj+0x1c0) so quando a tela e criada,

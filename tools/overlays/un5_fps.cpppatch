@@ -10,6 +10,7 @@
 # delay slot dele); "@after" depois; "@cond" troca a condicao de um desvio. Linhas seguintes (indentadas) = C++.
 
 %prelude
+int un5BanditBarFar(const uint8_t *rdram, uint32_t bandit);                    // src/runner/un5_overrides.cpp: barra de vida longe
 uint32_t un5DrawDistBits(float base);                                           // src/runner/un5_overrides.cpp: draw distance (F1 > Game)
 int un5WideOn();                                                                // src/runner/un5_overrides.cpp: widescreen ligado (F1 > Video)
 extern float g_un5AdvBandX;                                                     // src/runner/un5_overrides.cpp: x das faixas do ADV (o f28 do mod)
@@ -2217,6 +2218,15 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
     SET_GPR_U32(ctx, 2, un5DrawDistBits(5000.0f));
 @replace ADV:0x73e894
     SET_GPR_U32(ctx, 2, un5DrawDistBits(5000.0f));
+# barra de vida dos bandidos (0x73f7c0, chamada por 0x73ec70 para cada bandido desenhado): com o draw distance maior
+# todos os bandidos longe mostravam a barra; ela fica so ate a distancia original (5000) do desenho.
+@before ADV:0x73f7c0
+    if (un5BanditBarFar(rdram, GPR_U32(ctx, 4)))
+    {
+        SET_GPR_U32(ctx, 2, 0);
+        ctx->pc = GPR_U32(ctx, 31);
+        return;
+    }
 # itens especiais (0x743780), baus (0x745460), caixas e barris (0x7c8de0): 4000
 @replace ADV:0x7439fc
     SET_GPR_U32(ctx, 2, un5DrawDistBits(4000.0f));
