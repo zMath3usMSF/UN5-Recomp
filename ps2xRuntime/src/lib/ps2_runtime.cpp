@@ -820,12 +820,6 @@ static void DrawPauseOverlay()
 std::atomic<bool> g_ps2ShowFps{true};
 // Widescreen 16:9 (camera do jogo, aplicado pelo override do UN5): F1 > Video; gravado como widescreen=1.
 std::atomic<bool> g_ps2Widescreen{false};
-// Draw distance do RPG (F1 > Game): multiplicador por categoria (0 NPCs, 1 bandidos, 2 itens/baus/caixas,
-// 3 armadilhas), lido pelos patches do overlay ADV (un5_fps.cpppatch via un5DrawDistBits); gravado como draw_dist_*.
-std::atomic<float> g_ps2DrawDist[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-// NPCs no mapa a partir dos quais o jogo passa a cortar por distancia (0x728678, original 7; 0 = sem limite)
-std::atomic<int> g_ps2NpcCullLimit{7};
-static const char *const kDrawDistKeys[4] = {"draw_dist_npc", "draw_dist_bandits", "draw_dist_objects", "draw_dist_traps"};
 
 static void DrawPerfOverlay(PS2Runtime *rt)
 {
@@ -1538,12 +1532,6 @@ namespace
             }
             else if (key == "uj_interp")
                 s.ujInterp = value != "0";
-            else if (key == "npc_cull_limit")
-                g_ps2NpcCullLimit = std::clamp(std::atoi(value.c_str()), 0, 100);
-            else
-                for (int i = 0; i < 4; ++i)
-                    if (key == kDrawDistKeys[i])
-                        g_ps2DrawDist[i] = std::clamp((float)std::atof(value.c_str()), 1.0f, 10.0f);
         }
     }
 }
@@ -1586,10 +1574,6 @@ static std::string buildSettingsIni()
     out << "uj_interp=" << (s.ujInterp.load() ? 1 : 0) << "\n";
     out << "show_fps=" << (g_ps2ShowFps.load() ? 1 : 0) << "\n";
     out << "widescreen=" << (g_ps2Widescreen.load() ? 1 : 0) << "\n";
-    out << "[game]\n";
-    for (int i = 0; i < 4; ++i)
-        out << kDrawDistKeys[i] << "=" << g_ps2DrawDist[i].load() << "\n";
-    out << "npc_cull_limit=" << g_ps2NpcCullLimit.load() << "\n";
     ps2PadConfigWrite(out);
     return out.str();
 }
