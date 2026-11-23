@@ -882,7 +882,11 @@ namespace
         const uint32_t ra = getRegU32(ctx, 31);
         static const bool s_stats = std::getenv("PS2_UN5_UJSHAPE") != nullptr;
         const bool shape = (ra >= 0x37ACF0u && ra < 0x37ADF8u) || (ra >= 0x37AE00u && ra < 0x37B188u);
-        const uint32_t v = (s_stats && g_uj) || (shape && un5WideOn()) ? ujLoad32(rdram, ctx, runtime, getRegU32(ctx, 28) - 0x394u) : 0u;
+        // HUD da luta do RPG: arco azul do awakening em volta do retrato (ADV 0x6d1500, API 2D) acompanha o medidor do
+        // jogador (sprites em wideBgSpriteHook): 85.3 para a esquerda
+        const bool advArc = ra >= 0x6D1500u && ra < 0x6D1E40u && rdram[0x6C6D04u] == 2u &&
+                            *reinterpret_cast<const uint32_t *>(rdram + 0x6C6D00u) == 0x336F574Du;
+        const uint32_t v = (s_stats && g_uj) || ((shape || advArc) && un5WideOn()) ? ujLoad32(rdram, ctx, runtime, getRegU32(ctx, 28) - 0x394u) : 0u;
         if (s_stats && g_uj && v)
         {
             const uint32_t bits = ujLoad32(rdram, ctx, runtime, v + 0xE0u);
@@ -895,7 +899,7 @@ namespace
         }
         uint32_t rawBits = 0;
         bool widen = false;
-        if (shape && un5WideOn() && v)
+        if ((shape || advArc) && un5WideOn() && v)
         {
             if (s_stats && g_uj)
                 g_ujShapeStats[ra].widened = true;
@@ -907,7 +911,7 @@ namespace
                 rawBits = s_lastRaw;
             float x;
             std::memcpy(&x, &rawBits, 4);
-            x = 256.0f + (x - 256.0f) * (4.0f / 3.0f);
+            x = advArc ? x - (256.0f * 4.0f / 3.0f - 256.0f) : 256.0f + (x - 256.0f) * (4.0f / 3.0f);
             uint32_t wide;
             std::memcpy(&wide, &x, 4);
             ujStore32(rdram, ctx, runtime, v + 0xE0u, wide);
@@ -1440,6 +1444,12 @@ namespace
 
     void onVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
     {
+        if (!g_ujVertOrig) // vertices da API 2D (formas do UJ, arco do HUD do RPG); por cima da variante do modulo NTSC
+        {
+            g_ujVertOrig = runtime.lookupFunction(0x001831C0u);
+            if (g_ujVertOrig)
+                runtime.replaceFunction(0x001831C0u, &ujShapeVertexHook);
+        }
         if (!g_wideFxOrig)
         {
             g_wideFxOrig = runtime.lookupFunction(0x00184E60u);
