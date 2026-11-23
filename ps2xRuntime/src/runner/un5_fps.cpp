@@ -349,6 +349,33 @@ void un5FpsObjEnd()
         --g_un5FpsAnimFull;
     }
 }
+// Hit de objeto de jutsu (buffer 0x8f1c50) na vitima: o timer +0x224 gravado no passo anterior como -N pendente (flag 4
+// em +0x226: o segurar de 1 quadro 0x22bea0 ou o hit delay -4 da reacao) e ja trocado para +N pelo update do personagem
+// num quadro intermediario volta ao -N pendente, como o proximo passo o ve em 30 fps (com +N a resolucao 0x2262b0 nao
+// chamava a reacao: so 1 hit, depois 1 de cada 2, e dano menor).
+void un5FpsSkillObjHitPre(uint8_t *rdram, uint32_t victim)
+{
+    victim &= 0x01FFFFFFu;
+    if (!g_un5FpsShift || !g_un5FpsSkill || !rdram || victim >= 0x2000000u - 0x400u)
+        return;
+    int32_t t;
+    uint16_t fl;
+    std::memcpy(&t, rdram + victim + 0x230u, 4);
+    std::memcpy(&fl, rdram + victim + 0x226u, 2);
+    if (t <= 0 || (fl & 4u))
+        return;
+    const int32_t m1 = -t; // o -N do segurar (1) ou do hit delay da reacao (4) antes da troca
+    const float f = static_cast<float>(m1), z = 0.0f;
+    fl = static_cast<uint16_t>(((fl | 3u) & 0xFFF3u) | 4u);
+    std::memcpy(rdram + victim + 0x226u, &fl, 2);
+    std::memcpy(rdram + victim + 0x230u, &m1, 4);
+    std::memcpy(rdram + victim + 0x22Cu, &m1, 4);
+    std::memcpy(rdram + victim + 0x228u, &m1, 4);
+    std::memcpy(rdram + victim + 0x23Cu, &f, 4);
+    std::memcpy(rdram + victim + 0x238u, &f, 4);
+    std::memcpy(rdram + victim + 0x234u, &f, 4);
+    std::memcpy(rdram + victim + 0x240u, &z, 4);
+}
 std::vector<uint32_t> g_skillNew; // criados e ainda sem update (primeiro update completo)
 void un5FpsSkillNew(uint32_t skill)
 {
@@ -376,50 +403,6 @@ void un5FpsSkillDiag(uint8_t *rdram, int tag, uint32_t skill, uint32_t a1, uint3
     FILE *f = skillLog();
     if (!f || !rdram)
         return;
-    if (tag == 14) // [diag] 0x23aee0(quem bate, vitima, hit 0x8f1c50): hit de objeto de jutsu na vitima
-    {
-        const uint32_t vc = skill & 0x01FFFFFFu;
-        if (vc >= 0x2000000u - 0x1000u)
-            return;
-        int16_t s18e, s190;
-        int32_t t20c, t230;
-        std::memcpy(&s18e, rdram + vc + 0x18Eu, 2);
-        std::memcpy(&s190, rdram + vc + 0x190u, 2);
-        std::memcpy(&t20c, rdram + vc + 0x20Cu, 4);
-        std::memcpy(&t230, rdram + vc + 0x230u, 4);
-        std::fprintf(f, "    aplica f%llu vitima %06x st %d/%x t200 %d t224 %d tipo %02x\n",
-                     static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), vc, s18e,
-                     static_cast<uint16_t>(s190), t20c, t230, rdram[0x8F1C50u + 0x2Cu]);
-        return;
-    }
-    if (tag == 12 || tag == 13) // [diag] hit do furacao da Temari (objetos na grade de 30 fps)
-    {
-        if (!un5FpsObjTracked(skill))
-            return;
-        const unsigned long long fr = g_ps2GameFrames.load(std::memory_order_relaxed);
-        if (tag == 13)
-        {
-            std::fprintf(f, "    hitfim f%llu obj %06x t930 %d dur %d\n", fr, skill, static_cast<int32_t>(a1), static_cast<int32_t>(a2));
-            return;
-        }
-        const uint32_t h = a2 & 0x01FFFFFFu, t = a1 & 0x01FFFFFFu;
-        if (h >= 0x2000000u - 0x60u || t >= 0x2000000u - 0x200u)
-            return;
-        int16_t h2e, h30, h32, h54, h56, st18e, st190;
-        float dmg;
-        std::memcpy(&h2e, rdram + h + 0x2Eu, 2);
-        std::memcpy(&h30, rdram + h + 0x30u, 2);
-        std::memcpy(&h32, rdram + h + 0x32u, 2);
-        std::memcpy(&h54, rdram + h + 0x54u, 2);
-        std::memcpy(&h56, rdram + h + 0x56u, 2);
-        std::memcpy(&dmg, rdram + h + 0x24u, 4);
-        std::memcpy(&st18e, rdram + t + 0x18Eu, 2);
-        std::memcpy(&st190, rdram + t + 0x190u, 2);
-        std::fprintf(f, "    hitobj f%llu obj %06x t930 %d alvo %06x st %d/%x | hit %06x tipo %02x 2e %d 30 %d 32 %d dano %.2f 54 %d 56 %d\n",
-                     fr, skill, static_cast<int32_t>(a3), t, st18e, static_cast<uint16_t>(st190), h, rdram[h + 0x2Cu], h2e, h30, h32,
-                     dmg, h54, h56);
-        return;
-    }
     if (tag >= 4)
     {
         std::fprintf(f, "  v%llu f%llu %s skill=%06x %08x %08x %08x\n", static_cast<unsigned long long>(g_un5FpsVsyncTick),

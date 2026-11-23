@@ -51,6 +51,7 @@ int un5FpsSkillClockHold();
 int un5FpsSkillForceFull(uint32_t skill);
 void un5FpsSkillForceNow(uint32_t skill);
 void un5FpsSkillNew(uint32_t skill);
+void un5FpsSkillObjHitPre(uint8_t *rdram, uint32_t victim);
 void un5FpsObjTrack(uint32_t obj, uint32_t skill);                                       // src/runner/un5_fps.cpp: objeto de jutsu a 30 Hz
 int un5FpsObjRun(uint32_t obj, int site);                                 // 1 = roda (no maximo 1 vez a cada k quadros)
 int un5FpsObjRanNow(uint32_t obj, int site);
@@ -340,6 +341,14 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
 @before BTL:0x795788
     if (!un5FpsObjRanNow(GPR_U32(ctx, 6), 2))
         SET_GPR_U32(ctx, 4, GPR_U32(ctx, 5));
+# Hit de objeto de jutsu na vitima (0x23aee0 com o buffer 0x8f1c50, de 0x798ff0): depois de cada passo o objeto segura a
+# vitima por 1 quadro (0x22bea0 grava -1 em +0x224 com a flag 4) e o proximo passo bate antes do update do personagem
+# trocar para +1 (0x255148): em 30 fps o hit seguinte ve -1 e a resolucao (0x2262b0) chama a reacao. Em 60/120 a troca
+# acontece no quadro intermediario e o +1 bloqueava a reacao em todos os hits depois do primeiro (o furacao da Temari
+# "batia" 12 vezes sem empurrar, e o 12o, de lancamento, nao derrubava). Volta para o -1 nao trocado.
+@before 0x23aee0
+    if (GPR_U32(ctx, 6) == 0x8F1C50u)
+        un5FpsSkillObjHitPre(rdram, GPR_U32(ctx, 4));
 # construtor base do ccSkill (0x79d770, todos os jutsus): o primeiro update do skill e completo, como em 30 fps (o
 # acumulador comeca em 0: o primeiro tick atrasava e o adversario jogado para cima da Shizune subia mais antes de ser
 # preso na cena, ficando acima do chao)
