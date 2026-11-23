@@ -496,6 +496,246 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
 @after ADV:0x727ce8
     ctx->f[13] = un5FpsLerpK(ctx->f[13]);
 
+# Combate do RPG (ccAdvBattlePlayer, vtable 0x609c40; um subtipo por personagem ccAdvBattlePlayer00..69, jutsus
+# ccAdvBattleSkill*; codigo 0x6c9000-0x720000, sistema proprio, nada do BTL). Tudo anda com dt = +0x40 * +0x220 do
+# lutador: +0x40 = escala global da luta (1.0; 0.3-0.7 nas camaras lentas, copiada do controlador *(gp+0xF4) +0x188
+# pelo setter 0x70c480), +0x220 = 1 + 0.25 * velocidade/50 (status). pos (+0x10) += vel (+0x2B0) * dt e gravidade
+# * dt (0x709900), timers dos blocos de estado (0x706b50: +0x194 +0x1B8 +0x6B0 +0x6D4 +0x6F8 +0x7F0), relogio dos
+# jutsus (+0xD0/+0xD4), timers da IA. Em 60/120 o +0x40 continuava 1.0: corriam, caiam e contavam k vezes mais rapido.
+# Aqui as leituras de dt ficam /k. As que viram velocidade de animacao (256 * dt -> 0x7bf3e0/0x1977b0/sh 0x94: 0x706f44,
+# 0x6d7654, 0x6eda58, 0x6fdd20, 0x716b28...) ficam como estao: o avanco central 0x1bf9dc ja divide por k.
+@after ADV:0x6d72d4
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x6ed1b8
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x6ed268
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x6f1fb4
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x6fca60
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x6fd43c
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x6fdc08
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x6fe02c
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x6ff768
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x7055b0
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x706b8c
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x706c68
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x706ce0
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x706d04
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x706d48
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x706f90
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x70997c
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x7099c4
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x716a4c
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x717c0c
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x718e8c
+    ctx->f[12] *= un5FpsAdvScale();
+@after ADV:0x7196c0
+    ctx->f[12] *= un5FpsAdvScale();
+@after ADV:0x71a1d4
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x71bf3c
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x71c3bc
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x71dbac
+    ctx->f[1] *= un5FpsAdvScale();
+# Timers que andam 1.0 fixo por quadro: fases do modo de luta (0x6c9d90: +0x8 intro/fim, +0x2C relogio), camera do
+# encontro (0x6d0480 +0x28), controlador (+0x1B0, camara lenta +0x164, sequencias de fim +0x4), +0x23C do lutador
+# (0x706c0c, efeito com duracao de 1800 quadros), comando 0x7050f0 +0xC e espera entre as decisoes da IA dos inimigos
+# (0x6ff190 +0xA8: em 60 eles decidiam/atacavam o dobro de vezes). Passo 1/k.
+@before ADV:0x6c9dc8
+    ctx->f[12] *= un5FpsAdvScale();
+@before ADV:0x6c9ecc
+    ctx->f[12] *= un5FpsAdvScale();
+@before ADV:0x6d04f8
+    ctx->f[12] *= un5FpsAdvScale();
+@before ADV:0x70b818
+    ctx->f[12] *= un5FpsAdvScale();
+@before ADV:0x70b958
+    ctx->f[12] *= un5FpsAdvScale();
+@before ADV:0x70c014
+    ctx->f[12] *= un5FpsAdvScale();
+@before ADV:0x70c0a4
+    ctx->f[12] *= un5FpsAdvScale();
+@before ADV:0x70c348
+    ctx->f[12] *= un5FpsAdvScale();
+@before ADV:0x705130
+    ctx->f[12] *= un5FpsAdvScale();
+@before ADV:0x706c0c
+    ctx->f[12] *= un5FpsAdvScale();
+@before ADV:0x6ff1d8
+    ctx->f[12] *= un5FpsAdvScale();
+# Tiros dos jutsus por personagem (slot 32 da vtable: 00 0x6d77c0, 19 0x6df230, 26 0x6e08f0, 33 0x6e1fb0, e os estados
+# 0x6f65e0/0x6f6790): enquanto o quadro da animacao esta na janela e o contador +0x1E8 < N, solta projeteis (0x6f5f70 /
+# 0x6f62a0) e +0x1DC += 1 a cada chamada. Em 60/120 a janela tem k vezes mais chamadas: so atira num de cada k quadros.
+@replace ADV:0x6d7d30
+    SET_GPR_U64(ctx, 1, ((int32_t)GPR_U32(ctx, 3) < 5 && un5FpsFrameStep()) ? 1 : 0);
+@replace ADV:0x6df298
+    SET_GPR_U64(ctx, 1, ((int32_t)GPR_U32(ctx, 3) < 3 && un5FpsFrameStep()) ? 1 : 0);
+@replace ADV:0x6e0958
+    SET_GPR_U64(ctx, 1, ((int32_t)GPR_U32(ctx, 3) < 3 && un5FpsFrameStep()) ? 1 : 0);
+@replace ADV:0x6e2018
+    SET_GPR_U64(ctx, 1, ((int32_t)GPR_U32(ctx, 3) < 3 && un5FpsFrameStep()) ? 1 : 0);
+@replace ADV:0x6f67e8
+    SET_GPR_U64(ctx, 1, ((int32_t)GPR_U32(ctx, 2) < 3 && un5FpsFrameStep()) ? 1 : 0);
+@replace ADV:0x6f6610
+    SET_GPR_U64(ctx, 1, ((int32_t)GPR_U32(ctx, 5) < (int32_t)GPR_U32(ctx, 3) && un5FpsFrameStep()) ? 1 : 0);
+# Objeto lancado do ccAdvBattlePlayer68 (0x6ed020, +0xAE0..): pos +0xAF0 += vel +0xB10 por quadro enquanto o timer
+# +0xB24 (1.0 por quadro) < +0xB20, depois a velocidade vai para o alvo por lerp 0.25.
+@before ADV:0x6ed22c
+    ctx->f[12] *= un5FpsAdvScale();
+@before ADV:0x6ed254
+    ctx->vu0_vf[5] = _mm_mul_ps(ctx->vu0_vf[5], _mm_set1_ps(un5FpsAdvScale()));
+@before ADV:0x6ed2d8
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x6ed2f4
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x6ed310
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+# Jutsus que andam um passo fixo por quadro sem o dt: SAI000 (0x71b770/0x71b9c0, pos +0x10 += +0xF0), NWV001 (0x71d380)
+# e NRV001 (0x71eb60): vao ate o alvo a 20/65 por quadro ou numa direcao fixa.
+@before ADV:0x71b8c0
+    ctx->vu0_vf[5] = _mm_mul_ps(ctx->vu0_vf[5], _mm_set1_ps(un5FpsAdvScale()));
+@before ADV:0x71bbac
+    ctx->vu0_vf[5] = _mm_mul_ps(ctx->vu0_vf[5], _mm_set1_ps(un5FpsAdvScale()));
+@before ADV:0x71d644
+    ctx->vu0_vf[5] = _mm_mul_ps(ctx->vu0_vf[5], _mm_set1_ps(un5FpsAdvScale()));
+@before ADV:0x71d8c0
+    ctx->vu0_vf[5] = _mm_mul_ps(ctx->vu0_vf[5], _mm_set1_ps(un5FpsAdvScale()));
+@before ADV:0x71d978
+    ctx->vu0_vf[5] = _mm_mul_ps(ctx->vu0_vf[5], _mm_set1_ps(un5FpsAdvScale()));
+@before ADV:0x71ee24
+    ctx->vu0_vf[5] = _mm_mul_ps(ctx->vu0_vf[5], _mm_set1_ps(un5FpsAdvScale()));
+@before ADV:0x71f0a0
+    ctx->vu0_vf[5] = _mm_mul_ps(ctx->vu0_vf[5], _mm_set1_ps(un5FpsAdvScale()));
+@before ADV:0x71f158
+    ctx->vu0_vf[5] = _mm_mul_ps(ctx->vu0_vf[5], _mm_set1_ps(un5FpsAdvScale()));
+# Interpolacoes por quadro (0x181b30 v += (alvo - v) * f, giro 0x1817f0): velocidade escalar do lutador +0x298 indo
+# para a da corrida/freio (taxas do personagem +0x44/+0x54/+0x58, 0x709610/0x709a20/0x709a90), 0x709f50 (0.01),
+# 0x6ef670/0x6ef9d0/0x6f5a60, camera da luta (0x6cc230) e jutsus SKW000/KKW000 (0x718e70/0x7196a0). f -> 1-(1-f)^(1/k).
+@before ADV:0x6cc314
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x6cc330
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x6cc34c
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x6cc364
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x6cc7e4
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x6cc5dc
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x6cc5fc
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x6ef6b0
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x6efb38
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x6ef768
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x6f5a84
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x709628
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x709a34
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x709b50
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x709be4
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x70a008
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x70a024
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x70a040
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x719108
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x719124
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x719140
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x719da8
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x719dc4
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x719de0
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+# dt dos efeitos do ADV *(gp-0x4D70) (1.0; 0.3/0.7 nas camaras lentas da luta, junto do dos projeteis): lido pelo
+# ccAdvEffectBlur (0x72efc0), pelas trilhas ccAdvEffTrackLattice* (0x7300e0..0x730670: posicao/escala/cor dos efeitos
+# dos jutsus por quadro) e por 0x72d7f0/0x72ffe0/0x730090 (contagens regressivas). Em 60/120: dt/k.
+@after ADV:0x72d7f4
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x72f030
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x72f088
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x72f0a8
+    ctx->f[2] *= un5FpsAdvScale();
+@after ADV:0x72f0d0
+    ctx->f[2] *= un5FpsAdvScale();
+@after ADV:0x730020
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x730040
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x7300ac
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x7300e4
+    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
+@after ADV:0x730130
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x73019c
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x7301cc
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x730248
+    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
+@after ADV:0x730294
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x730300
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x730330
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x7303b8
+    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
+@after ADV:0x730404
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x730470
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x7304a0
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x730570
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x7305dc
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x73060c
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x7306c8
+    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
+@after ADV:0x730728
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x730794
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x7307c4
+    ctx->f[0] *= un5FpsAdvScale();
+
 # Script das cutscenes (ADV): comandos em texto (WaitTime, Se, SetCam*, SetCast*, sprites...; tabela {nome, funcao} em
 # 0x861c00, executor 0x81b750 chamado por quadro do gerenciador 0x81d1d0). Todo argumento em quadros e convertido para o PAL
 # na leitura (v - v/6 arredondado: atoi 3 vezes, "subu rd, v0, div" e depois "addu final, rd, rem") e conta por quadro do

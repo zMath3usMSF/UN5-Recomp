@@ -2651,6 +2651,30 @@ namespace
             std::fprintf(g_advF, " | O 0x%x vt 0x%x 10: %.1f %.1f %.1f 30: %.2f %.2f %.2f", o, actRd(rdram, o), actRf(rdram, o + 0x10u),
                          actRf(rdram, o + 0x14u), actRf(rdram, o + 0x18u), actRf(rdram, o + 0x30u), actRf(rdram, o + 0x34u),
                          actRf(rdram, o + 0x38u));
+        // combate do RPG: controlador *(gp+0xF4) (camara lenta +0x160/+0x188), lutadores nas listas +0x130/+0x140 (proximo
+        // em +0xAC0): pos, vel (+0x2B0, z em +0x29C), dt = +0x40 * +0x220, estado +0x6A0/+0x6A4, inteiros dos blocos
+        // +0x1B8/+0x6D4/+0x6F8/+0x1DC e IA (+0x210: espera +0xA8)
+        const uint32_t bctl = actRd(rdram, 0x617FE4u) & 0x01FFFFFFu;
+        if (bctl && bctl < 0x02000000u - 0x200u)
+        {
+            std::fprintf(g_advF, " | B 0x%x sl %u %.2f", bctl, actRd(rdram, bctl + 0x160u), actRf(rdram, bctl + 0x188u));
+            for (uint32_t side = 0; side < 2u; ++side)
+            {
+                uint32_t p = actRd(rdram, bctl + 0x130u + side * 16u) & 0x01FFFFFFu;
+                for (int n = 0; p && n < 6; ++n, p = actRd(rdram, p + 0xAC0u) & 0x01FFFFFFu)
+                {
+                    const uint32_t ai = actRd(rdram, p + 0x210u) & 0x01FFFFFFu;
+                    std::fprintf(g_advF, " | P%u 0x%x p %.1f %.1f %.1f v %.2f %.2f %.2f dt %.3f*%.3f st %d/%d t %d %d %d %d ai %d",
+                                 side, p, actRf(rdram, p + 0x10u), actRf(rdram, p + 0x14u), actRf(rdram, p + 0x18u),
+                                 actRf(rdram, p + 0x2B0u), actRf(rdram, p + 0x2B4u), actRf(rdram, p + 0x29Cu), actRf(rdram, p + 0x40u),
+                                 actRf(rdram, p + 0x220u), static_cast<int32_t>(actRd(rdram, p + 0x6A0u)),
+                                 static_cast<int32_t>(actRd(rdram, p + 0x6A4u)), static_cast<int32_t>(actRd(rdram, p + 0x1C4u)),
+                                 static_cast<int32_t>(actRd(rdram, p + 0x6E0u)), static_cast<int32_t>(actRd(rdram, p + 0x704u)),
+                                 static_cast<int32_t>(actRd(rdram, p + 0x1E8u)),
+                                 ai ? static_cast<int32_t>(actRd(rdram, ai + 0xB4u)) : -9);
+                }
+            }
+        }
         std::fprintf(g_advF, "\n");
         if ((g_advLines & 63u) == 0u)
             std::fflush(g_advF);
