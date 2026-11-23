@@ -349,6 +349,11 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
 @before 0x23aee0
     if (GPR_U32(ctx, 6) == 0x8F1C50u)
         un5FpsSkillObjHitPre(rdram, GPR_U32(ctx, 4));
+# Temari TS (0x2b1fb0, slot 9 da tabela 0x5AC8C0; estados 0x1f = frente+bola, 0x18): os ventos do leque sao os hitboxes
+# 0/1 andando por curvas (0x780130) no tempo +0x5706, +1 por quadro do personagem. Em 60/120 o vento corria k vezes
+# rapido e acabava antes (2 hits em vez de 5). So anda num de cada k quadros do jogo.
+@replace 0x2b2288
+    SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 3) + un5FpsFrameStep());
 # construtor base do ccSkill (0x79d770, todos os jutsus): o primeiro update do skill e completo, como em 30 fps (o
 # acumulador comeca em 0: o primeiro tick atrasava e o adversario jogado para cima da Shizune subia mais antes de ser
 # preso na cena, ficando acima do chao)
