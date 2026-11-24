@@ -1799,6 +1799,29 @@ int un5FpsFrameStep()
     return g_un5FpsShift && !jkpStepNow() ? 0 : 1;
 }
 
+// Chaves de movimento do combate do RPG (0x709690: no quadro N da animacao poe/soma velocidade +0x298, vz +0x29C e escala
+// da gravidade +0x2A0): o original aplica em toda chamada com o quadro igual ao da chave, uma vez por quadro a 30. Em
+// 60/120 o quadro da animacao dura k chamadas e as chaves de soma (0x200/0x800) somavam k vezes (gravidade pesada).
+// Aqui cada (lutador, chave, quadro) aplica no maximo uma vez a cada k quadros do jogo.
+int un5FpsAdvKeyOnce(uint32_t obj, uint32_t key, int32_t frame)
+{
+    if (!g_un5FpsShift || !g_un5FpsAdvDt)
+        return 1;
+    struct Entry
+    {
+        uint32_t obj, key;
+        int32_t frame;
+        uint64_t gf;
+    };
+    static Entry s_tab[1024] = {};
+    const uint64_t gf = g_ps2GameFrames.load(std::memory_order_relaxed);
+    Entry &e = s_tab[((obj >> 4) ^ (key >> 2) * 2654435761u) & 1023u];
+    if (e.obj == obj && e.key == key && e.frame == frame && gf - e.gf < (1u << g_un5FpsShift))
+        return 0;
+    e = Entry{obj, key, frame, gf};
+    return 1;
+}
+
 // Gate do gerenciador de efeitos 0x355730 (entrada da funcao, ra = quem chamou: 0x313b60 tick de interface ou o thunk
 // 0x3bd960). [diag] PS2_UN5_FX_GATE=0 desliga (anda todo quadro, como antes de f370d52); a cada 20 s loga quantas
 // chamadas foram puladas por chamador.

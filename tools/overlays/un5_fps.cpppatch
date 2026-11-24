@@ -44,6 +44,7 @@ void un5FpsWidgetTick(uint32_t obj);                                     // src/
 float un5FpsWidgetScale();                                               // src/runner/un5_fps.cpp: 1/k
 int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n); // src/runner/un5_fps.cpp
 int un5FpsFrameStep();                                                   // src/runner/un5_fps.cpp: 1 = anda neste quadro
+int un5FpsAdvKeyOnce(uint32_t obj, uint32_t key, int32_t frame);         // src/runner/un5_fps.cpp: chave de movimento do RPG uma vez
 int un5FpsMapSw(int bit);                                                // 0x236600: PS2_UN5_FPS_MAPSW (bits 1 contadores, 2 deslocamento, 4 interpolacao)
 int un5FpsFxStep(uint32_t ra);                                           // src/runner/un5_fps.cpp: gerenciador de efeitos anda agora
 int un5FpsHitGate(uint32_t victim);                                      // src/runner/un5_fps.cpp: 1 = pode aceitar hit
@@ -556,6 +557,30 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
     ctx->f[1] *= un5FpsAdvScale();
 @after ADV:0x71dbac
     ctx->f[1] *= un5FpsAdvScale();
+# Chaves de movimento (0x709690, chamada pelos estados com a chave a1 = {modo, quadro, valores}): no quadro N da
+# animacao (+0x6BC) poe (0x100/0x400/0x1000) ou soma (0x200/0x800) velocidade +0x298, vz +0x29C e escala da gravidade
+# +0x2A0. Em 60/120 o quadro dura k chamadas e as somas entravam k vezes (Naruto caindo pesado): uma vez a cada k.
+@cond ADV:0x7096a0
+    GPR_U64(ctx, 6) != GPR_U64(ctx, 3) || !un5FpsAdvKeyOnce(GPR_U32(ctx, 4), GPR_U32(ctx, 5), (int32_t)GPR_U32(ctx, 6))
+@cond ADV:0x7097b0
+    GPR_U64(ctx, 6) == GPR_U64(ctx, 3) && un5FpsAdvKeyOnce(GPR_U32(ctx, 4), GPR_U32(ctx, 5), (int32_t)GPR_U32(ctx, 6))
+# ccAdvEffectBlur (0x72efc0, o blur da entrada da luta): forca +0x38 -= dt dos efeitos *(gp-0x4D70) e fades +0x20/+0x28/
+# +0x30 += taxa * dt por quadro; em 60 acabava k vezes mais cedo. So o blur: as trilhas ccAdvEffTrackLattice (shurikens e
+# outros efeitos) ja andavam no ritmo certo e ficavam lentas com o dt/k.
+@after ADV:0x72f030
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x72f088
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x72f0a8
+    ctx->f[2] *= un5FpsAdvScale();
+@after ADV:0x72f0d0
+    ctx->f[2] *= un5FpsAdvScale();
+# Fim da luta (destrutor do controlador 0x70ae70, zera *(gp+0xF4)): a sequencia do KO poe os dt globais dos projeteis
+# *(gp-0x4B08) e dos efeitos *(gp-0x4D70) em 0.1 (camara lenta) e depois em 1.0/0; se a luta fecha antes, o valor ficava
+# no mapa (shurikens e blur lentos depois da luta). So o codigo da luta escreve neles: volta a 1.0 aqui.
+@after ADV:0x70b080
+    WRITE32(ADD32(GPR_U32(ctx, 28), (uint32_t)-0x4B08), 0x3F800000u);
+    WRITE32(ADD32(GPR_U32(ctx, 28), (uint32_t)-0x4D70), 0x3F800000u);
 # Timers que andam 1.0 fixo por quadro: fases do modo de luta (0x6c9d90: +0x8 intro/fim, +0x2C relogio), camera do
 # encontro (0x6d0480 +0x28), controlador (+0x1B0, camara lenta +0x164, sequencias de fim +0x4), +0x23C do lutador
 # (0x706c0c, efeito com duracao de 1800 quadros), comando 0x7050f0 +0xC e espera entre as decisoes da IA dos inimigos
@@ -564,8 +589,10 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
     ctx->f[12] *= un5FpsAdvScale();
 @before ADV:0x6c9ecc
     ctx->f[12] *= un5FpsAdvScale();
+# Sequencia de cameras do encontro (0x6d0480): +0x28 conta ate 31 (espera inicial) e depois volta a 30 (0x6d0628), ou
+# seja, a partir dai processa a sequencia (cameras/blur da entrada) a cada chamada. So a espera abaixo de 30 anda 1/k.
 @before ADV:0x6d04f8
-    ctx->f[12] *= un5FpsAdvScale();
+    if ((int32_t)READ32(ADD32(GPR_U32(ctx, 18), 0x34)) < 30) ctx->f[12] *= un5FpsAdvScale();
 @before ADV:0x70b818
     ctx->f[12] *= un5FpsAdvScale();
 @before ADV:0x70b958
