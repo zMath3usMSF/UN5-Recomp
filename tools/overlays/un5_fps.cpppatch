@@ -678,63 +678,6 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
     ctx->f[13] = un5FpsLerpK(ctx->f[13]);
 @before ADV:0x719de0
     ctx->f[13] = un5FpsLerpK(ctx->f[13]);
-# dt dos efeitos do ADV *(gp-0x4D70) (1.0; 0.3/0.7 nas camaras lentas da luta, junto do dos projeteis): lido pelo
-# ccAdvEffectBlur (0x72efc0), pelas trilhas ccAdvEffTrackLattice* (0x7300e0..0x730670: posicao/escala/cor dos efeitos
-# dos jutsus por quadro) e por 0x72d7f0/0x72ffe0/0x730090 (contagens regressivas). Em 60/120: dt/k.
-@after ADV:0x72d7f4
-    ctx->f[0] *= un5FpsAdvScale();
-@after ADV:0x72f030
-    ctx->f[0] *= un5FpsAdvScale();
-@after ADV:0x72f088
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x72f0a8
-    ctx->f[2] *= un5FpsAdvScale();
-@after ADV:0x72f0d0
-    ctx->f[2] *= un5FpsAdvScale();
-@after ADV:0x730020
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x730040
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x7300ac
-    ctx->f[0] *= un5FpsAdvScale();
-@after ADV:0x7300e4
-    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
-@after ADV:0x730130
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x73019c
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x7301cc
-    ctx->f[0] *= un5FpsAdvScale();
-@after ADV:0x730248
-    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
-@after ADV:0x730294
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x730300
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x730330
-    ctx->f[0] *= un5FpsAdvScale();
-@after ADV:0x7303b8
-    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
-@after ADV:0x730404
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x730470
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x7304a0
-    ctx->f[0] *= un5FpsAdvScale();
-@after ADV:0x730570
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x7305dc
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x73060c
-    ctx->f[0] *= un5FpsAdvScale();
-@after ADV:0x7306c8
-    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
-@after ADV:0x730728
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x730794
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x7307c4
-    ctx->f[0] *= un5FpsAdvScale();
 
 # Script das cutscenes (ADV): comandos em texto (WaitTime, Se, SetCam*, SetCast*, sprites...; tabela {nome, funcao} em
 # 0x861c00, executor 0x81b750 chamado por quadro do gerenciador 0x81d1d0). Todo argumento em quadros e convertido para o PAL
