@@ -304,6 +304,31 @@ def main():
     # funcoes de overlays com patches em C++: recompiladas do .BIN do overlay, trocadas na tabela dele
     ovl_entries = []
     for ovl, funcs in sorted(cpp_ovl.items()):
+        # Funcoes do overlay que desviam para o MEIO de uma funcao com patch (ex. 0x709820 termina com "b 0x70996c",
+        # dentro de 0x709900): sem elas na recompilacao a funcao trocada nao ganha o rotulo nem a entrada na tabela, e o
+        # despacho por esse endereco caia na copia sem patch. Entram junto (sem patch, mesmo codigo).
+        funcs = dict(funcs)
+        odir = os.path.join(bo.REPO, "ps2xRuntime", "src", "overlays", ovl)
+        spans = sorted(funcs.values())
+        added = 0
+        if os.path.isdir(odir):
+            for fn in os.listdir(odir):
+                fm = re.match(r"(FUN_[0-9a-f]+)_0x([0-9a-f]+)\.cpp$", fn)
+                if not fm or int(fm.group(2), 16) in funcs:
+                    continue
+                src = open(os.path.join(odir, fn), encoding="utf-8", errors="replace").read()
+                am = re.search(r"// Address: 0x([0-9a-fA-F]+) - 0x([0-9a-fA-F]+)", src)
+                if not am:
+                    continue
+                for tm in re.finditer(r"ctx->pc = 0x([0-9A-Fa-f]+)u;\s*return;", src):
+                    t = int(tm.group(1), 16)
+                    if any(s0 < t < e0 for s0, e0, _ in spans):
+                        s1, e1 = int(am.group(1), 16), int(am.group(2), 16)
+                        funcs[s1] = (s1, e1, "%s_0x%x" % (fm.group(1), s1))
+                        added += 1
+                        break
+        if added:
+            print("%s: %d funcoes que desviam para dentro das com patch entram junto" % (ovl, added))
         data = open(os.path.join(bo.DEFAULT_GAME_DIR, "PRG", ovl + ".BIN"), "rb").read()
         obase = struct.unpack_from("<I", data, 8)[0]
         ostage = os.path.join(work, "recomp_stage_" + ovl)
