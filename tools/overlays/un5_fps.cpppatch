@@ -650,6 +650,14 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
 # espiral voltavam pelo caminho curto (o mesmo da luta 2D, 0x31b640): passo k vezes maior num de cada k quadros.
 @before ADV:0x717d6c
     SET_GPR_U32(ctx, 5, g_un5FpsShift ? (un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u) : GPR_U32(ctx, 5));
+# Mesmo para o NRW000/NRW002 (update 0x716a30) e para o modelo proprio dos dois (skill+0x12C, slot 15: 0x716c00 e
+# 0x717dc0), que anda pelo avanco generico 0x7bf0d0 de todo modelo do ADV: so quando quem chamou e esse slot (ra salvo
+# em sp+0x30 = 0x716c28 / 0x717de8).
+@before ADV:0x716bac
+    SET_GPR_U32(ctx, 5, g_un5FpsShift ? (un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u) : GPR_U32(ctx, 5));
+@before ADV:0x7bf13c
+    if (g_un5FpsShift && (READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x716c28u || READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x717de8u))
+        SET_GPR_U32(ctx, 5, un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u);
 # Jutsus que andam um passo fixo por quadro sem o dt: SAI000 (0x71b770/0x71b9c0, pos +0x10 += +0xF0), NWV001 (0x71d380)
 # e NRV001 (0x71eb60): vao ate o alvo a 20/65 por quadro ou numa direcao fixa.
 @before ADV:0x71b8c0
