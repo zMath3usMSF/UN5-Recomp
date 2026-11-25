@@ -44,7 +44,6 @@ void un5FpsWidgetTick(uint32_t obj);                                     // src/
 float un5FpsWidgetScale();                                               // src/runner/un5_fps.cpp: 1/k
 int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n); // src/runner/un5_fps.cpp
 int un5FpsFrameStep();                                                   // src/runner/un5_fps.cpp: 1 = anda neste quadro
-int un5FpsAdvKeyOnce(uint32_t obj, uint32_t key, int32_t frame);         // src/runner/un5_fps.cpp: chave de movimento do RPG uma vez
 int un5FpsMapSw(int bit);                                                // 0x236600: PS2_UN5_FPS_MAPSW (bits 1 contadores, 2 deslocamento, 4 interpolacao)
 int un5FpsFxStep(uint32_t ra);                                           // src/runner/un5_fps.cpp: gerenciador de efeitos anda agora
 int un5FpsHitGate(uint32_t victim);                                      // src/runner/un5_fps.cpp: 1 = pode aceitar hit
@@ -557,13 +556,23 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
     ctx->f[1] *= un5FpsAdvScale();
 @after ADV:0x71dbac
     ctx->f[1] *= un5FpsAdvScale();
-# Chaves de movimento (0x709690, chamada pelos estados com a chave a1 = {modo, quadro, valores}): no quadro N da
-# animacao (+0x6BC) poe (0x100/0x400/0x1000) ou soma (0x200/0x800) velocidade +0x298, vz +0x29C e escala da gravidade
-# +0x2A0. Em 60/120 o quadro dura k chamadas e as somas entravam k vezes (Naruto caindo pesado): uma vez a cada k.
-@cond ADV:0x7096a0
-    GPR_U64(ctx, 6) != GPR_U64(ctx, 3) || !un5FpsAdvKeyOnce(GPR_U32(ctx, 4), GPR_U32(ctx, 5), (int32_t)GPR_U32(ctx, 6))
-@cond ADV:0x7097b0
-    GPR_U64(ctx, 6) == GPR_U64(ctx, 3) && un5FpsAdvKeyOnce(GPR_U32(ctx, 4), GPR_U32(ctx, 5), (int32_t)GPR_U32(ctx, 6))
+# Chaves de movimento (0x709690, chamada pelos estados com a chave a1 = {modo, quadro, valores}): enquanto o quadro
+# da animacao (+0x6BC) e o da chave, poe (0x100/0x1000; 0x400/0x800 em parte) ou SOMA a cada chamada velocidade +0x298
+# (0x200/0x400), vz +0x29C e escala da gravidade +0x2A0 (0x200/0x800). Em 60/120 o quadro dura k chamadas: as somas
+# entravam k vezes. Somam valor/k por chamada: mesmo total num quadro que passa e num quadro segurado (Rasengan
+# carregando no ar: a soma de vz anula a gravidade a cada quadro; uma soma inteira a cada k fazia o Naruto subir).
+@replace ADV:0x709720
+    ctx->f[3] = FPU_ADD_S(ctx->f[1], ctx->f[0] * un5FpsAdvScale());
+@replace ADV:0x70972c
+    ctx->f[2] = FPU_ADD_S(ctx->f[1], ctx->f[0] * un5FpsAdvScale());
+@replace ADV:0x709738
+    ctx->f[0] = FPU_ADD_S(ctx->f[1], ctx->f[0] * un5FpsAdvScale());
+@replace ADV:0x70974c
+    ctx->f[3] = FPU_ADD_S(ctx->f[1], ctx->f[0] * un5FpsAdvScale());
+@replace ADV:0x70976c
+    ctx->f[2] = FPU_ADD_S(ctx->f[1], ctx->f[0] * un5FpsAdvScale());
+@replace ADV:0x709778
+    ctx->f[0] = FPU_ADD_S(ctx->f[1], ctx->f[0] * un5FpsAdvScale());
 # ccAdvEffectBlur (0x72efc0, o blur da entrada da luta): forca +0x38 -= dt dos efeitos *(gp-0x4D70) e fades +0x20/+0x28/
 # +0x30 += taxa * dt por quadro; em 60 acabava k vezes mais cedo. So o blur: as trilhas ccAdvEffTrackLattice (shurikens e
 # outros efeitos) ja andavam no ritmo certo e ficavam lentas com o dt/k.
@@ -636,6 +645,11 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
     ctx->f[13] = un5FpsLerpK(ctx->f[13]);
 @before ADV:0x6ed310
     ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+# Rasengan do RPG (ccAdvBattleSkillNRW001/NRW003, update 0x717bf0): as 4 animacoes do efeito andam 256 * dt por
+# 0x1bf9a0, que ja divide por k. Com meio passo a pose dos quadros x.5 interpola entre as chaves e os giros grandes do
+# espiral voltavam pelo caminho curto (o mesmo da luta 2D, 0x31b640): passo k vezes maior num de cada k quadros.
+@before ADV:0x717d6c
+    SET_GPR_U32(ctx, 5, g_un5FpsShift ? (un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u) : GPR_U32(ctx, 5));
 # Jutsus que andam um passo fixo por quadro sem o dt: SAI000 (0x71b770/0x71b9c0, pos +0x10 += +0xF0), NWV001 (0x71d380)
 # e NRV001 (0x71eb60): vao ate o alvo a 20/65 por quadro ou numa direcao fixa.
 @before ADV:0x71b8c0
