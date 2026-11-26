@@ -1599,9 +1599,9 @@ namespace
 
     // QTE dos UJ (objeto em gp-0x88 = 0x617E68, criado por 0x377f20, tipos 1..6; update 0x378780 chamado uma vez por
     // quadro do jogo em 0x1f6fb4): o timer +0x64 (duracao +0x68, vinda do script por 0x3789f0), as fases e as animacoes
-    // contam quadros, e no PAL o UJ roda a 25 fps. No UJ a 60/120 o update anda so nos quadros de un5FpsFrameStep (25 por
-    // segundo, a grade dos efeitos do UJ), sem o fator k. Os apertos (gatilho do controle, *(gp-0x3F4)+0x1C + porta*0x78
-    // +0x68) dos quadros pulados entram no proximo que anda. [diag] PS2_UN5_QTE60=0 desliga.
+    // contam quadros do jogo. No UJ a 60/120 o update anda 30 vezes por segundo (qteStepNow), a mesma duracao dos 30
+    // fps. Os apertos (gatilho do controle, *(gp-0x3F4)+0x1C + porta*0x78 +0x68) dos quadros pulados entram no proximo
+    // que anda. [diag] PS2_UN5_QTE60=0 desliga.
     uint32_t g_qtePadAcc[2] = {};
     // [diag] resumo de cada QTE no stderr ("[UN5 qte]"); PS2_UN5_QTELOG=1: uma linha por chamada em un5_qte.log
     struct QteDiag
@@ -1654,18 +1654,29 @@ namespace
                          (unsigned long long)g_ps2GameFrames.load(std::memory_order_relaxed), obj, d.type, run ? 1 : 0,
                          d.state, d.timer, d.len, d.fps);
     }
+    // o QTE anda neste quadro do jogo? 30 por segundo (o tempo do jogo a 30 fps): quadros * 30/fps passa de um inteiro
+    bool qteStepNow(int fps)
+    {
+        if (fps <= 30)
+            return true;
+        const uint64_t f = g_ps2GameFrames.load(std::memory_order_relaxed);
+        return (f + 1u) * 30u / static_cast<uint64_t>(fps) != f * 30u / static_cast<uint64_t>(fps);
+    }
     void qteUpdateHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x378780(qte)
     {
         static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_QTE60"); return !(e && e[0] == '0'); }();
+        // 0x1f6fb4 chama com a0 = 0: a funcao pega o QTE de gp-0x88 sozinha
+        uint32_t q = getRegU32(ctx, 4);
+        if (q == 0u)
+            rd32(rdram, 0x617EF0u - 0x88u, q);
         if (ctx->pc == 0x00378780u)
         {
-            const uint32_t q = getRegU32(ctx, 4);
             const int fps = ujActiveFps();
-            qteDiagCall(rdram, q, !(s_on && fps > 25 && q) || un5FpsFrameStep());
+            qteDiagCall(rdram, q, !(s_on && q) || qteStepNow(fps));
         }
         uint32_t sys = 0;
         // retomada depois de preempcao (pc no meio da funcao): segue o original
-        if (!s_on || ctx->pc != 0x00378780u || ujActiveFps() <= 25 || getRegU32(ctx, 4) == 0u ||
+        if (!s_on || ctx->pc != 0x00378780u || ujActiveFps() <= 30 || q == 0u ||
             !rd32(rdram, 0x617EF0u - 0x3F4u, sys) || (sys & 0x01FFFFFFu) == 0u)
         {
             g_qtePadAcc[0] = g_qtePadAcc[1] = 0u;
@@ -1674,7 +1685,7 @@ namespace
         }
         constexpr uint32_t kQteButtons = 0xF0FFu; // direcoes, botoes e L/R; Select/Start/L3/R3 nao
         const uint32_t pad = (sys & 0x01FFFFFFu) + 0x1Cu;
-        if (!un5FpsFrameStep())
+        if (!qteStepNow(ujActiveFps()))
         {
             for (uint32_t port = 0; port < 2u; ++port)
             {
@@ -1696,7 +1707,8 @@ namespace
             }
             g_qtePadAcc[port] = 0u;
         }
-        AnimFullScope full;
+        // sem g_un5FpsAnimFull: o avanco de animacao do UJ (ujAnimLog, d*25/fps << shift) passado a 30 por segundo da o
+        // mesmo d*25/30 por update dos 30 fps
         g_qteUpdOrig(rdram, ctx, runtime);
     }
     PS2Runtime::RecompiledFunction g_jkpCharOrig = nullptr, g_jkpObjOrig = nullptr, g_jkpPadFn = nullptr;
