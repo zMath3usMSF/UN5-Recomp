@@ -539,8 +539,11 @@ GSCpuBackend::GSCpuBackend()
             m_writeVramFuncs[i] = WriteZ16S;
             break;
         default:
-            m_readVramFuncs[i] = ReadNull;
-            m_writeVramFuncs[i] = WriteNull;
+            // PSM que nao existe na GS: como no PCSX2 (GSLocalMemory comeca todas as entradas em 32 bits), vale CT32.
+            // O UN5 baixa a tela com SPSM=11 no sceGsExecStoreImage (print do bloqueio de UJ, 0x10f9a0): lido como
+            // nulo, a imagem dos cacos (TEX_strbreak) ficava preta.
+            m_readVramFuncs[i] = ReadCT32;
+            m_writeVramFuncs[i] = WriteCT32;
             break;
         }
     }
