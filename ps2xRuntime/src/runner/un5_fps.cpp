@@ -1514,6 +1514,22 @@ namespace
             if (s_shot)
                 GsTrace::armCapture();
         }
+        // [diag] PS2_UN5_BREAK_SHOT=1 (com PS2_GS_TRACE=1): captura da GS quando o efeito de quebra do bloqueio de UJ e
+        // montado (0x37fb10 cria a camera gp-0x7C), para ver de onde vem o print (StoreImage de 0x10f9a0)
+        static const bool s_breakShot = std::getenv("PS2_UN5_BREAK_SHOT") != nullptr;
+        if (s_breakShot)
+        {
+            static uint32_t s_breakCam = 0;
+            uint32_t cam = 0;
+            rd32(rdram, 0x617EF0u - 0x7Cu, cam);
+            if (cam && !s_breakCam)
+            {
+                std::fprintf(stderr, "[UN5 break] efeito de quebra montado (camera 0x%x) v%llu: captura da GS\n", cam,
+                             (unsigned long long)tick);
+                GsTrace::armCapture();
+            }
+            s_breakCam = cam;
+        }
         g_rdram = rdram;
         g_un5FpsVsyncTick = tick;
         const uint32_t st = battleStatus(rdram);
