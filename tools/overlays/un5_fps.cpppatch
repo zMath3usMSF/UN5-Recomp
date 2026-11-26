@@ -48,7 +48,6 @@ int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n)
 int un5FpsFrameStep();                                                   // src/runner/un5_fps.cpp: 1 = anda neste quadro
 int un5FpsMapSw(int bit);                                                // 0x236600: PS2_UN5_FPS_MAPSW (bits 1 contadores, 2 deslocamento, 4 interpolacao)
 int un5FpsFxStep(uint32_t ra);                                           // src/runner/un5_fps.cpp: gerenciador de efeitos anda agora
-extern int g_un5FxAdv;                                                   // src/runner/un5_fps.cpp: gerenciador chamado pelo ADV
 int un5FpsHitGate(uint32_t victim);                                      // src/runner/un5_fps.cpp: 1 = pode aceitar hit
 extern int g_un5FpsSkill;                                                // src/runner/un5_fps.cpp: jutsus (ccSkill) no acumulador 1/k
 int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t skill, int full); // src/runner/un5_fps.cpp: 1 = desenrolando
@@ -70,7 +69,6 @@ extern int g_un5FpsSkillRec;                                             // src/
 int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t a2, uint32_t ra);
 extern int g_un5AnimLog;                                                 // src/runner/un5_fps.cpp: [diag] PS2_UN5_ADVLOG
 void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t sp);
-void un5FpsObjLog(const uint8_t *rdram, uint32_t tag, uint32_t obj, uint32_t value); // [diag] PS2_UN5_ADVLOG
 %end
 
 # Disp_SetVsyncsPerFrame (sb $a0, 1($v1)): o jogo pede n vsyncs por quadro (1 nos menus/filmes, 2 no jogo); o controle
@@ -598,66 +596,6 @@ void un5FpsObjLog(const uint8_t *rdram, uint32_t tag, uint32_t obj, uint32_t val
     WRITE32(ADD32(GPR_U32(ctx, 3), 0x29C), un5FpsAdvVzOwnerBits(rdram, GPR_U32(ctx, 3), GPR_U32(ctx, 2)));
 @replace ADV:0x71eb94
     WRITE32(ADD32(GPR_U32(ctx, 3), 0x29C), un5FpsAdvVzOwnerBits(rdram, GPR_U32(ctx, 3), GPR_U32(ctx, 2)));
-# dt dos efeitos do ADV *(gp-0x4D70) nas trilhas ccAdvEffTrackLattice* (0x7300e0..0x730670: rotacao/posicao/escala/cor dos
-# efeitos por quadro, ex. o giro do espiral do Rasengan do RPG) e nas contagens 0x72d7f0/0x72ffe0/0x730090: dt/k. (Tinha sido
-# tirado porque as shurikens ficavam lentas, mas a causa era o dt preso em 0.1 depois da luta, ja corrigido no 0x70ae70; com
-# o dt 1.0 o espiral girava k vezes mais rapido e, com o giro grande por quadro, parecia ir e voltar.)
-@after ADV:0x72d7f4
-    ctx->f[0] *= un5FpsAdvScale();
-@after ADV:0x730020
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x730040
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x7300ac
-    ctx->f[0] *= un5FpsAdvScale();
-@after ADV:0x7300e4
-    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
-@after ADV:0x730130
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x73019c
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x7301cc
-    ctx->f[0] *= un5FpsAdvScale();
-@after ADV:0x730248
-    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
-@after ADV:0x730294
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x730300
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x730330
-    ctx->f[0] *= un5FpsAdvScale();
-@after ADV:0x7303b8
-    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
-@after ADV:0x730404
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x730470
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x7304a0
-    ctx->f[0] *= un5FpsAdvScale();
-@after ADV:0x730570
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x7305dc
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x73060c
-    ctx->f[0] *= un5FpsAdvScale();
-@after ADV:0x7306c8
-    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
-@after ADV:0x730728
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x730794
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x7307c4
-    ctx->f[0] *= un5FpsAdvScale();
-# ccAdvEffectEff (vtable 0x60e070, update 0x72e0d0): +0x40/+0x44 += +0x58 por quadro vai para o modelo (+0xA0/+0xA4, rolagem
-# da textura) e a vida +0x5C -= +0x60 por quadro, sem dt. Em 60 a textura rolava k vezes mais rapido (espiral do Rasengan do
-# RPG: com a textura repetida parecia ir e voltar) e o efeito durava 1/k. Passos /k.
-@after ADV:0x72e0e0
-    ctx->f[1] *= un5FpsAdvScale();
-    un5FpsObjLog(rdram, 0xEFFu, GPR_U32(ctx, 4), READ32(ADD32(GPR_U32(ctx, 4), 0x58))); // [diag]
-@after ADV:0x72e0f0
-    ctx->f[1] *= un5FpsAdvScale();
-@after ADV:0x72e1cc
-    ctx->f[1] *= un5FpsAdvScale();
 # Carga do Rasengan (0x7172e0 / 0x7184a0, segurando o botao): +0x1A8 += 0.1 por quadro ate 5.0. Passo 0.1/k.
 @after ADV:0x71739c
     ctx->f[0] *= un5FpsAdvScale();
@@ -735,31 +673,6 @@ void un5FpsObjLog(const uint8_t *rdram, uint32_t tag, uint32_t obj, uint32_t val
     ctx->f[13] = un5FpsLerpK(ctx->f[13]);
 @before ADV:0x6ed310
     ctx->f[13] = un5FpsLerpK(ctx->f[13]);
-# Rasengan do RPG (ccAdvBattleSkillNRW001/NRW003, update 0x717bf0): as 4 animacoes do efeito andam 256 * dt por
-# 0x1bf9a0, que ja divide por k. Com meio passo a pose dos quadros x.5 interpola entre as chaves e os giros grandes do
-# espiral voltavam pelo caminho curto (o mesmo da luta 2D, 0x31b640): passo k vezes maior num de cada k quadros.
-@before ADV:0x717d6c
-    SET_GPR_U32(ctx, 5, g_un5FpsShift ? (un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u) : GPR_U32(ctx, 5));
-# Mesmo para o NRW000/NRW002 (update 0x716a30) e para o modelo proprio dos dois (skill+0x12C, slot 15: 0x716c00 e
-# 0x717dc0), que anda pelo avanco generico 0x7bf0d0 de todo modelo do ADV: so quando quem chamou e esse slot (ra salvo
-# em sp+0x30 = 0x716c28 / 0x717de8).
-@before ADV:0x716bac
-    SET_GPR_U32(ctx, 5, g_un5FpsShift ? (un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u) : GPR_U32(ctx, 5));
-@before ADV:0x7bf13c
-    if (g_un5FpsShift && (READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x716c28u || READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x717de8u ||
-                          (READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x706f7cu && READ32(ADD32(READ32(ADD32(GPR_U32(ctx, 29), 0x20)), 0x6A0)) == 8u)))
-        SET_GPR_U32(ctx, 5, un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u);
-# (o mesmo no caminho das animacoes em laco do 0x7bf0d0). Tambem o modelo do lutador (0x706b50 -> 0x7bf0d0, ra 0x706f7c,
-# lutador em s2 salvo em sp+0x20) enquanto ele esta no estado de jutsu (+0x6A0 == 8): no RPG o espiral do Rasengan e parte
-# da animacao em laco do proprio Naruto (a carga), e com meio passo ia e voltava.
-@before ADV:0x7bf1c4
-    if (g_un5FpsShift && (READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x716c28u || READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x717de8u ||
-                          (READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x706f7cu && READ32(ADD32(READ32(ADD32(GPR_U32(ctx, 29), 0x20)), 0x6A0)) == 8u)))
-        SET_GPR_U32(ctx, 5, un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u);
-# Efeitos animados do ADV (ccAdvEffectAnm, vtable 0x60e090, update 0x72de20): a animacao CCS (espiral do Rasengan do RPG
-# etc.) em quadros inteiros num de cada k quadros, como os elementos 0x5E9D20 na luta 2D (0x31b640).
-@before ADV:0x72df78
-    SET_GPR_U32(ctx, 5, g_un5FpsShift ? (un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u) : GPR_U32(ctx, 5));
 # Jutsus que andam um passo fixo por quadro sem o dt: SAI000 (0x71b770/0x71b9c0, pos +0x10 += +0xF0), NWV001 (0x71d380)
 # e NRV001 (0x71eb60): vao ate o alvo a 20/65 por quadro ou numa direcao fixa.
 @before ADV:0x71b8c0
@@ -1094,11 +1007,6 @@ void un5FpsObjLog(const uint8_t *rdram, uint32_t tag, uint32_t obj, uint32_t val
         ctx->pc = GPR_U32(ctx, 31);
         return;
     }
-
-# Animacao dos elementos do gerenciador (0x3563c0 -> 0x1bf9a0): quando ele foi chamado pelos efeitos do ADV (RPG), o
-# passo fica inteiro (o gerenciador ja so roda num de cada k quadros): espiral do Rasengan do RPG ia e voltava.
-@before 0x356520
-    if (g_un5FpsShift && g_un5FxAdv) SET_GPR_U32(ctx, 5, GPR_U32(ctx, 5) << g_un5FpsShift);
 
 # Efeitos dos awakenings de personagem (fabrica 0x33c6f0, widgets atualizados pelo tick de widgets 0x316600, por quadro
 # exibido). (1) Elementos da classe vtable 0x5E9D20: o update 0x31b4e0 desconta o atraso +0x208 (-1 por chamada) e chama
