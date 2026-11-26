@@ -1485,8 +1485,9 @@ namespace
         std::memcpy(rdram + st + 0x9Cu, &normal, 2);
     }
 
-    PS2Runtime::RecompiledFunction g_qteUpdOrig = nullptr;
+    PS2Runtime::RecompiledFunction g_qteUpdOrig = nullptr, g_qteDrawOrig = nullptr;
     void qteUpdateHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime); // abaixo
+    void qteDrawHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
     void qteDiagEnd();
 
     void onVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
@@ -1537,6 +1538,9 @@ namespace
             g_qteUpdOrig = runtime.lookupFunction(0x00378780u);
             if (g_qteUpdOrig)
                 runtime.replaceFunction(0x00378780u, &qteUpdateHook);
+            g_qteDrawOrig = runtime.lookupFunction(0x00378870u);
+            if (g_qteDrawOrig)
+                runtime.replaceFunction(0x00378870u, &qteDrawHook);
         }
         if (uj && !g_ujAnimOrig && (s_ujLogOn || g_ujHooks))
         {
@@ -1662,6 +1666,60 @@ namespace
         const uint64_t f = g_ps2GameFrames.load(std::memory_order_relaxed);
         return (f + 1u) * 30u / static_cast<uint64_t>(fps) != f * 30u / static_cast<uint64_t>(fps);
     }
+    // O timer e os contadores da base (0x36af70 -> 0x36b080 timer, 0x36d910, 0x36b3e0, 0x36c520...) andam no DESENHO
+    // (vtable +0xC, 0x378870), que roda todo quadro para o QTE nao piscar. Num quadro pulado o desenho roda e o que ele
+    // mudou nos primeiros 0x100 bytes do objeto (o menor tipo tem 0x100) e desfeito na proxima entrada de um dos hooks:
+    // so os bytes que ainda estao como o desenho deixou (o UJ do BTL escreve +0xD4 "comecar" entre um quadro e outro).
+    // Nada e restaurado depois da chamada: se uma troca de thread do EE pular o fim do hook, o quadro so fica sem desfazer.
+    constexpr uint32_t kQteSnap = 0x100u;
+    struct QteSnap
+    {
+        uint32_t obj = 0;
+        uint8_t before[kQteSnap], after[kQteSnap];
+    } g_qteSnap;
+    void qteUndoDraw(uint8_t *rdram)
+    {
+        QteSnap &sn = g_qteSnap;
+        if (!sn.obj)
+            return;
+        uint32_t cur = 0;
+        if (rd32(rdram, 0x617EF0u - 0x88u, cur) && (cur & 0x01FFFFFFu) == sn.obj)
+        {
+            uint8_t *p = rdram + sn.obj;
+            for (uint32_t i = 0; i < kQteSnap; ++i)
+                if (p[i] == sn.after[i])
+                    p[i] = sn.before[i];
+        }
+        sn.obj = 0;
+    }
+    void qteDrawHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x378870(qte)
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_QTE60"); return !(e && e[0] == '0'); }();
+        if (ctx->pc != 0x00378870u)
+        {
+            g_qteDrawOrig(rdram, ctx, runtime);
+            return;
+        }
+        qteUndoDraw(rdram);
+        uint32_t q = getRegU32(ctx, 4);
+        if (q == 0u)
+            rd32(rdram, 0x617EF0u - 0x88u, q);
+        q &= 0x01FFFFFFu;
+        const int fps = ujActiveFps();
+        if (!s_on || fps <= 30 || q == 0u || q + kQteSnap > PS2_RAM_SIZE || qteStepNow(fps))
+        {
+            g_qteDrawOrig(rdram, ctx, runtime);
+            return;
+        }
+        static uint8_t s_before[kQteSnap];
+        std::memcpy(s_before, rdram + q, kQteSnap);
+        g_qteDrawOrig(rdram, ctx, runtime);
+        if (g_ps2GuestUnwinding)
+            return;
+        std::memcpy(g_qteSnap.before, s_before, kQteSnap);
+        std::memcpy(g_qteSnap.after, rdram + q, kQteSnap);
+        g_qteSnap.obj = q;
+    }
     void qteUpdateHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x378780(qte)
     {
         static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_QTE60"); return !(e && e[0] == '0'); }();
@@ -1671,6 +1729,7 @@ namespace
             rd32(rdram, 0x617EF0u - 0x88u, q);
         if (ctx->pc == 0x00378780u)
         {
+            qteUndoDraw(rdram);
             const int fps = ujActiveFps();
             qteDiagCall(rdram, q, !(s_on && q) || qteStepNow(fps));
         }
