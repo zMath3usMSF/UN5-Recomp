@@ -679,11 +679,15 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @before ADV:0x716bac
     SET_GPR_U32(ctx, 5, g_un5FpsShift ? (un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u) : GPR_U32(ctx, 5));
 @before ADV:0x7bf13c
-    if (g_un5FpsShift && (READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x716c28u || READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x717de8u))
+    if (g_un5FpsShift && (READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x716c28u || READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x717de8u ||
+                          (READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x706f7cu && READ32(ADD32(READ32(ADD32(GPR_U32(ctx, 29), 0x20)), 0x6A0)) == 8u)))
         SET_GPR_U32(ctx, 5, un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u);
-# (o mesmo no caminho das animacoes em laco do 0x7bf0d0: o espiral e um laco de 15 quadros)
+# (o mesmo no caminho das animacoes em laco do 0x7bf0d0). Tambem o modelo do lutador (0x706b50 -> 0x7bf0d0, ra 0x706f7c,
+# lutador em s2 salvo em sp+0x20) enquanto ele esta no estado de jutsu (+0x6A0 == 8): no RPG o espiral do Rasengan e parte
+# da animacao em laco do proprio Naruto (a carga), e com meio passo ia e voltava.
 @before ADV:0x7bf1c4
-    if (g_un5FpsShift && (READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x716c28u || READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x717de8u))
+    if (g_un5FpsShift && (READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x716c28u || READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x717de8u ||
+                          (READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x706f7cu && READ32(ADD32(READ32(ADD32(GPR_U32(ctx, 29), 0x20)), 0x6A0)) == 8u)))
         SET_GPR_U32(ctx, 5, un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u);
 # Efeitos animados do ADV (ccAdvEffectAnm, vtable 0x60e090, update 0x72de20): a animacao CCS (espiral do Rasengan do RPG
 # etc.) em quadros inteiros num de cada k quadros, como os elementos 0x5E9D20 na luta 2D (0x31b640).
