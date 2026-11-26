@@ -82,6 +82,28 @@ float un5FpsAdvVzSet(const uint8_t *rdram, uint32_t obj, uint32_t key, float v)
     const float g = rf(prm + 0x48u) * 3.6f * rf(key + 0x10u) * rf(obj + 0x40u) * rf(obj + 0x220u);
     return v - g * (1.0f - un5FpsAdvScale());
 }
+// O mesmo para os jutsus do RPG que poem vz = 3.6 no dono a cada quadro (flutuar no ar carregando: anula um passo de
+// gravidade de 30), com a escala de gravidade atual do dono (+0x2A0). Devolve os bits do float.
+uint32_t un5FpsAdvVzOwnerBits(const uint8_t *rdram, uint32_t owner, uint32_t bits)
+{
+    float v;
+    std::memcpy(&v, &bits, 4);
+    if (g_un5FpsAdvDt && g_un5FpsShift)
+    {
+        auto rf = [rdram](uint32_t a) {
+            a &= 0x01FFFFFFu;
+            float f = 0.0f;
+            if (a + 4u <= PS2_RAM_SIZE)
+                std::memcpy(&f, rdram + a, 4);
+            return f;
+        };
+        uint32_t prm = 0;
+        std::memcpy(&prm, rdram + ((owner + 0x50u) & 0x01FFFFFCu), 4);
+        v -= rf(prm + 0x48u) * 3.6f * rf(owner + 0x2A0u) * rf(owner + 0x40u) * rf(owner + 0x220u) * (1.0f - un5FpsAdvScale());
+    }
+    std::memcpy(&bits, &v, 4);
+    return bits;
+}
 // fator de interpolacao por quadro (v += (alvo - v) * f) equivalente em k quadros
 float un5FpsLerpK(float f)
 {

@@ -33,6 +33,7 @@ extern int g_un5FpsActorDt;                                              // src/
 uint32_t un5FpsActorDtBits(uint32_t bits);                               // src/runner/un5_fps.cpp
 float un5FpsAdvScale();                                                  // src/runner/un5_fps.cpp: 1/k no modo aventura
 float un5FpsAdvVzSet(const uint8_t *rdram, uint32_t obj, uint32_t key, float v); // src/runner/un5_fps.cpp: vz definido pela chave do RPG
+uint32_t un5FpsAdvVzOwnerBits(const uint8_t *rdram, uint32_t owner, uint32_t bits); // src/runner/un5_fps.cpp: vz definido pelo jutsu do RPG
 float un5FpsLerpK(float f);                                              // 1 - (1 - f)^(1/k)
 float un5FpsRetainK(float r);                                            // r^(1/k)
 uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested);
@@ -583,6 +584,18 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     ctx->f[2] = un5FpsAdvVzSet(rdram, GPR_U32(ctx, 4), GPR_U32(ctx, 5), ctx->f[2]);
 @after ADV:0x709750
     ctx->f[2] = un5FpsAdvVzSet(rdram, GPR_U32(ctx, 4), GPR_U32(ctx, 5), ctx->f[2]);
+# Jutsus que poem vz = 3.6 no dono (+0x60) para ele flutuar carregando (NRW001/003 0x717b7c, 0x7184c0, 0x71a448, NWV001
+# 0x71d3b4, NRV001 0x71eb94): mesma compensacao do passo de gravidade (o Naruto subia carregando o Rasengan no ar).
+@replace ADV:0x717b7c
+    WRITE32(ADD32(GPR_U32(ctx, 2), 0x29C), un5FpsAdvVzOwnerBits(rdram, GPR_U32(ctx, 2), GPR_U32(ctx, 3)));
+@replace ADV:0x7184c0
+    WRITE32(ADD32(GPR_U32(ctx, 4), 0x29C), un5FpsAdvVzOwnerBits(rdram, GPR_U32(ctx, 4), GPR_U32(ctx, 3)));
+@replace ADV:0x71a448
+    WRITE32(ADD32(GPR_U32(ctx, 2), 0x29C), un5FpsAdvVzOwnerBits(rdram, GPR_U32(ctx, 2), GPR_U32(ctx, 3)));
+@replace ADV:0x71d3b4
+    WRITE32(ADD32(GPR_U32(ctx, 3), 0x29C), un5FpsAdvVzOwnerBits(rdram, GPR_U32(ctx, 3), GPR_U32(ctx, 2)));
+@replace ADV:0x71eb94
+    WRITE32(ADD32(GPR_U32(ctx, 3), 0x29C), un5FpsAdvVzOwnerBits(rdram, GPR_U32(ctx, 3), GPR_U32(ctx, 2)));
 # ccAdvEffectBlur (0x72efc0, o blur da entrada da luta): forca +0x38 -= dt dos efeitos *(gp-0x4D70) e fades +0x20/+0x28/
 # +0x30 += taxa * dt por quadro; em 60 acabava k vezes mais cedo. So o blur: as trilhas ccAdvEffTrackLattice (shurikens e
 # outros efeitos) ja andavam no ritmo certo e ficavam lentas com o dt/k.
@@ -672,6 +685,10 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @before ADV:0x7bf1c4
     if (g_un5FpsShift && (READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x716c28u || READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x717de8u))
         SET_GPR_U32(ctx, 5, un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u);
+# Efeitos animados do ADV (ccAdvEffectAnm, vtable 0x60e090, update 0x72de20): a animacao CCS (espiral do Rasengan do RPG
+# etc.) em quadros inteiros num de cada k quadros, como os elementos 0x5E9D20 na luta 2D (0x31b640).
+@before ADV:0x72df78
+    SET_GPR_U32(ctx, 5, g_un5FpsShift ? (un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u) : GPR_U32(ctx, 5));
 # Jutsus que andam um passo fixo por quadro sem o dt: SAI000 (0x71b770/0x71b9c0, pos +0x10 += +0xF0), NWV001 (0x71d380)
 # e NRV001 (0x71eb60): vao ate o alvo a 20/65 por quadro ou numa direcao fixa.
 @before ADV:0x71b8c0
