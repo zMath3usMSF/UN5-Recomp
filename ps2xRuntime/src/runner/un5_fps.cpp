@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <mutex>
 #include <utility>
 #include <atomic>
 #include <unordered_map>
@@ -60,6 +61,26 @@ int g_un5FpsAdvDt = 1;
 float un5FpsAdvScale()
 {
     return g_un5FpsAdvDt && g_un5FpsShift ? 1.0f / static_cast<float>(1 << g_un5FpsShift) : 1.0f;
+}
+// Combate do RPG: a chave de movimento 0x709690 que DEFINE vz (+0x29C) num quadro da animacao conta com o passo de
+// gravidade de 30 fps logo depois (0x709900: vz -= g * 3.6 * escala * dt). Ex. carregando o Rasengan no ar a chave poe
+// vz = 3.6 a cada quadro e a gravidade tira 3.67: fica parado. Com o passo 1/k sobrava vz > 0 e subia. Equivalente em k
+// passos: v - G * (1 - 1/k), G = passo de 30 (g = *(+0x50)+0x48, escala nova da chave +0x10, dt = +0x40 * +0x220).
+float un5FpsAdvVzSet(const uint8_t *rdram, uint32_t obj, uint32_t key, float v)
+{
+    if (!g_un5FpsAdvDt || !g_un5FpsShift)
+        return v;
+    auto rf = [rdram](uint32_t a) {
+        a &= 0x01FFFFFFu;
+        float f = 0.0f;
+        if (a + 4u <= PS2_RAM_SIZE)
+            std::memcpy(&f, rdram + a, 4);
+        return f;
+    };
+    uint32_t prm = 0;
+    std::memcpy(&prm, rdram + ((obj + 0x50u) & 0x01FFFFFCu), 4);
+    const float g = rf(prm + 0x48u) * 3.6f * rf(key + 0x10u) * rf(obj + 0x40u) * rf(obj + 0x220u);
+    return v - g * (1.0f - un5FpsAdvScale());
 }
 // fator de interpolacao por quadro (v += (alvo - v) * f) equivalente em k quadros
 float un5FpsLerpK(float f)
@@ -2599,6 +2620,41 @@ namespace
 
 PS2_REGISTER_GAME_OVERRIDE("UN5 actor log", "SLES_556.05", 0x00100008u, 0u, applyUn5ActorLog);
 
+// [diag] PS2_UN5_ADVLOG: avancos de animacao (0x1bf9a0) durante a luta do RPG, agregados por (quem chamou, quem chamou o
+// avanco generico 0x7bf0d0, motion): a cada 30 vsyncs uma linha "M" por chave com contagem e ultimo delta (para achar
+// qual objeto anima um efeito, ex. o espiral do Rasengan). Chamado pelo 0x1bf9dc do cpppatch.
+int g_un5AnimLog = 0;
+namespace
+{
+    struct AnimKey
+    {
+        uint32_t ra1, ra2, motion, count, delta;
+    };
+    AnimKey g_animKeys[256];
+    uint32_t g_animKeyN = 0;
+    std::mutex g_animMx;
+}
+void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t sp)
+{
+    if (*reinterpret_cast<const uint32_t *>(rdram + 0x617FE4u) == 0u) // so com a luta do RPG (controlador *(gp+0xF4))
+        return;
+    sp &= 0x01FFFFFFu;
+    if (sp + 0xE0u > PS2_RAM_SIZE)
+        return;
+    const uint32_t ra1 = *reinterpret_cast<const uint32_t *>(rdram + sp + 0x90u);
+    const uint32_t ra2 = (ra1 == 0x7BF144u || ra1 == 0x7BF1CCu) ? *reinterpret_cast<const uint32_t *>(rdram + sp + 0xA0u + 0x30u) : 0u;
+    std::lock_guard<std::mutex> lk(g_animMx);
+    for (uint32_t i = 0; i < g_animKeyN; ++i)
+        if (g_animKeys[i].ra1 == ra1 && g_animKeys[i].ra2 == ra2 && g_animKeys[i].motion == motion)
+        {
+            ++g_animKeys[i].count;
+            g_animKeys[i].delta = delta;
+            return;
+        }
+    if (g_animKeyN < 256u)
+        g_animKeys[g_animKeyN++] = AnimKey{ra1, ra2, motion, 1u, delta};
+}
+
 // ---------------------------------------------------------------- [diag] objetos do modo aventura (RPG)
 // PS2_UN5_ADVLOG=1: com o overlay ADV carregado, a cada vsync (ate 40 mil linhas, em un5_adv.log na pasta de trabalho)
 // os personagens da lista do gerenciador (0x77a270: *(mgr+0xC), proximo em +0x828; atualizados por 0x76c200: pos +0x10,
@@ -2629,6 +2685,14 @@ namespace
             return;
         if (actRd(rdram, 0x6C6D00u) != 0x336F574Du || actRd(rdram, 0x6C6D04u) != 2u) // 'MWo3', overlay 2 = ADV
             return;
+        if ((tick % 30u) == 0u)
+        {
+            std::lock_guard<std::mutex> lk(g_animMx);
+            for (uint32_t i = 0; i < g_animKeyN; ++i)
+                std::fprintf(g_advF, "M vs %llu ra 0x%x ra2 0x%x motion 0x%x n %u delta %u\n", static_cast<unsigned long long>(tick),
+                             g_animKeys[i].ra1, g_animKeys[i].ra2, g_animKeys[i].motion, g_animKeys[i].count, g_animKeys[i].delta);
+            g_animKeyN = 0;
+        }
         ++g_advLines;
         std::fprintf(g_advF, "vs %llu shift %d", static_cast<unsigned long long>(tick), g_un5FpsShift);
         uint32_t c = actRd(rdram, g_advMgr + 0xCu) & 0x01FFFFFFu;
@@ -2713,6 +2777,7 @@ namespace
         g_advF = std::fopen("un5_adv.log", "w");
         if (!g_advF)
             return;
+        g_un5AnimLog = 1;
         if (!ps2_game_overrides::replaceOverlayFunction("ADV", 0x0077A270u, &advMgrHook))
             std::fprintf(stderr, "[UN5 adv] sem 0x77a270 no overlay ADV\n");
         g_advMallocOrig = runtime.lookupFunction(0x001176C0u);

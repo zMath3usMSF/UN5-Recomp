@@ -32,6 +32,7 @@ extern int g_un5FpsShift;                                                // src/
 extern int g_un5FpsActorDt;                                              // src/runner/un5_fps.cpp
 uint32_t un5FpsActorDtBits(uint32_t bits);                               // src/runner/un5_fps.cpp
 float un5FpsAdvScale();                                                  // src/runner/un5_fps.cpp: 1/k no modo aventura
+float un5FpsAdvVzSet(const uint8_t *rdram, uint32_t obj, uint32_t key, float v); // src/runner/un5_fps.cpp: vz definido pela chave do RPG
 float un5FpsLerpK(float f);                                              // 1 - (1 - f)^(1/k)
 float un5FpsRetainK(float r);                                            // r^(1/k)
 uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested);
@@ -65,6 +66,8 @@ void un5FpsObjEnd();
 void un5FpsSkillSeekNote(uint8_t *rdram, uint32_t motion, uint32_t target, uint32_t flags, uint32_t ra);
 extern int g_un5FpsSkillRec;                                             // src/runner/un5_fps.cpp: grava os avancos de animacao do tick
 int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t a2, uint32_t ra);
+extern int g_un5AnimLog;                                                 // src/runner/un5_fps.cpp: [diag] PS2_UN5_ADVLOG
+void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t sp);
 %end
 
 # Disp_SetVsyncsPerFrame (sb $a0, 1($v1)): o jogo pede n vsyncs por quadro (1 nos menus/filmes, 2 no jogo); o controle
@@ -76,6 +79,7 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
 # (g_un5FpsAnimFull: dentro das funcoes que rodam numa de cada k chamadas, como o JanKenPon, o delta fica inteiro.)
 @replace 0x1bf9dc
     SET_GPR_S32(ctx, 18, (int32_t)(GPR_U32(ctx, 5) >> (g_un5FpsAnimFull ? 0 : g_un5FpsShift)));
+    if (g_un5AnimLog) un5FpsAnimLog(rdram, GPR_U32(ctx, 21), GPR_U32(ctx, 5), GPR_U32(ctx, 29)); // [diag] PS2_UN5_ADVLOG
     if (g_un5FpsSkillRec) // tick de jutsu: grava (motion $s5, delta, $fp, ra salvo) e completa o passo adiantado nos parciais
         SET_GPR_S32(ctx, 18, un5FpsSkillAnimNote(rdram, GPR_U32(ctx, 21), GPR_U32(ctx, 5), GPR_U32(ctx, 30), READ32(ADD32(GPR_U32(ctx, 29), 0x90))));
 
@@ -573,6 +577,12 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
     ctx->f[2] = FPU_ADD_S(ctx->f[1], ctx->f[0] * un5FpsAdvScale());
 @replace ADV:0x709778
     ctx->f[0] = FPU_ADD_S(ctx->f[1], ctx->f[0] * un5FpsAdvScale());
+# As chaves que DEFINEM vz (0x100 em 0x709708, 0x400 em 0x709750) contam com um passo de gravidade de 30 logo depois:
+# vz = v - G * (1 - 1/k) (ver un5FpsAdvVzSet; o Naruto subia carregando o Rasengan no ar).
+@after ADV:0x709708
+    ctx->f[2] = un5FpsAdvVzSet(rdram, GPR_U32(ctx, 4), GPR_U32(ctx, 5), ctx->f[2]);
+@after ADV:0x709750
+    ctx->f[2] = un5FpsAdvVzSet(rdram, GPR_U32(ctx, 4), GPR_U32(ctx, 5), ctx->f[2]);
 # ccAdvEffectBlur (0x72efc0, o blur da entrada da luta): forca +0x38 -= dt dos efeitos *(gp-0x4D70) e fades +0x20/+0x28/
 # +0x30 += taxa * dt por quadro; em 60 acabava k vezes mais cedo. So o blur: as trilhas ccAdvEffTrackLattice (shurikens e
 # outros efeitos) ja andavam no ritmo certo e ficavam lentas com o dt/k.
@@ -656,6 +666,10 @@ int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uin
 @before ADV:0x716bac
     SET_GPR_U32(ctx, 5, g_un5FpsShift ? (un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u) : GPR_U32(ctx, 5));
 @before ADV:0x7bf13c
+    if (g_un5FpsShift && (READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x716c28u || READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x717de8u))
+        SET_GPR_U32(ctx, 5, un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u);
+# (o mesmo no caminho das animacoes em laco do 0x7bf0d0: o espiral e um laco de 15 quadros)
+@before ADV:0x7bf1c4
     if (g_un5FpsShift && (READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x716c28u || READ32(ADD32(GPR_U32(ctx, 29), 0x30)) == 0x717de8u))
         SET_GPR_U32(ctx, 5, un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u);
 # Jutsus que andam um passo fixo por quadro sem o dt: SAI000 (0x71b770/0x71b9c0, pos +0x10 += +0xF0), NWV001 (0x71d380)
