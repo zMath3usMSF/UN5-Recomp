@@ -1214,6 +1214,44 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @before 0x335370
     if (un5WideOn()) { const uint32_t s = GPR_U32(ctx, 17); uint32_t xb = READ32(ADD32(s, 0x50)), wb = READ32(ADD32(s, 0x58)); float x, w; std::memcpy(&x, &xb, 4); std::memcpy(&w, &wb, 4); x = x * (4.0f / 3.0f) - 256.0f / 3.0f; w *= 4.0f / 3.0f; std::memcpy(&xb, &x, 4); std::memcpy(&wb, &w, 4); WRITE32(ADD32(s, 0x50), xb); WRITE32(ADD32(s, 0x58), wb); }
 
+# Widescreen: paineis laterais do QTE dos UJ (objeto gp-0x88, 0x377f20). O lado 0 fica na margem x (+0x80 nos botoes de
+# 0x36c520; +0xB4 nos icones de 0x36d910 e nos quadros de 0x370f70/0x371bd0) e o lado 1 espelhado (0x200 - x). Com a
+# tela 2D comprimida em 0.75 os paineis ficavam nos cantos do 4:3; a margem lida 85 menor (256*4/3 - 256) leva os dois
+# lados para as bordas reais. A barra central (0x36b080, 0x100 +- metade) nao usa as margens.
+@replace 0x36c74c
+    SET_GPR_S32(ctx, 2, (int16_t)READ16(ADD32(GPR_U32(ctx, 20), 128)) - (un5WideOn() ? 85 : 0));
+@replace 0x36c764
+    SET_GPR_S32(ctx, 2, (int16_t)READ16(ADD32(GPR_U32(ctx, 20), 128)) - (un5WideOn() ? 85 : 0));
+@replace 0x36c998
+    SET_GPR_S32(ctx, 3, (int16_t)READ16(ADD32(GPR_U32(ctx, 20), 128)) - (un5WideOn() ? 85 : 0));
+@replace 0x36c9ac
+    SET_GPR_S32(ctx, 2, (int16_t)READ16(ADD32(GPR_U32(ctx, 20), 128)) - (un5WideOn() ? 85 : 0));
+@replace 0x36da80
+    SET_GPR_S32(ctx, 3, (int16_t)READ16(ADD32(GPR_U32(ctx, 17), 180)) - (un5WideOn() ? 85 : 0));
+@replace 0x36da94
+    SET_GPR_S32(ctx, 3, (int16_t)READ16(ADD32(GPR_U32(ctx, 17), 180)) - (un5WideOn() ? 85 : 0));
+@replace 0x37101c
+    SET_GPR_S32(ctx, 19, (int16_t)READ16(ADD32(GPR_U32(ctx, 18), 180)) - (un5WideOn() ? 85 : 0));
+@replace 0x371c7c
+    SET_GPR_S32(ctx, 16, (int16_t)READ16(ADD32(GPR_U32(ctx, 19), 180)) - (un5WideOn() ? 85 : 0));
+# Pares fixos dos lados: 0x36bc50 (40 / 472), 0x36bf40 (60 / 452, movz pelo lado), 0x36f6d0 (48 / 464 para 0x36f860).
+@replace 0x36bea8
+    SET_GPR_S32(ctx, 2, 0x28 - (un5WideOn() ? 85 : 0));
+@replace 0x36bec4
+    SET_GPR_S32(ctx, 2, 0x1D8 + (un5WideOn() ? 85 : 0));
+@replace 0x36c178
+    SET_GPR_S32(ctx, 5, 0x1C4 + (un5WideOn() ? 85 : 0));
+@replace 0x36c17c
+    SET_GPR_S32(ctx, 2, 0x3C - (un5WideOn() ? 85 : 0));
+@replace 0x36c230
+    SET_GPR_S32(ctx, 3, 0x1C4 + (un5WideOn() ? 85 : 0));
+@replace 0x36c234
+    SET_GPR_S32(ctx, 2, 0x3C - (un5WideOn() ? 85 : 0));
+@replace 0x36f784
+    SET_GPR_S32(ctx, 6, 0x30 - (un5WideOn() ? 85 : 0));
+@replace 0x36f7a0
+    SET_GPR_S32(ctx, 6, 0x1D0 + (un5WideOn() ? 85 : 0));
+
 # Widescreen (mod do usuario): fundo dos icones da selecao de personagem. O init estatico 0x5e6160 calcula os dois paineis
 # (x, y, largura, altura em 0x5ba250 + 10*jogador; largura/altura tambem em 0x5dd558/0x5dd560): o mod troca a soma da
 # largura 20 -> 121 e os centros 126/386 -> 76/438. Como o init so roda no boot, 0x3c6e04 (cria os paineis a partir da

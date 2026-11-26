@@ -1485,6 +1485,9 @@ namespace
         std::memcpy(rdram + st + 0x9Cu, &normal, 2);
     }
 
+    PS2Runtime::RecompiledFunction g_qteUpdOrig = nullptr;
+    void qteUpdateHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime); // abaixo
+
     void onVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
     {
         if (!g_ujVertOrig) // vertices da API 2D (formas do UJ, arco do HUD do RPG); por cima da variante do modulo NTSC
@@ -1527,6 +1530,12 @@ namespace
             g_ujVertOrig = runtime.lookupFunction(0x001831C0u);
             if (g_ujVertOrig)
                 runtime.replaceFunction(0x001831C0u, &ujShapeVertexHook);
+        }
+        if (uj && !g_qteUpdOrig && g_ujHooks)
+        {
+            g_qteUpdOrig = runtime.lookupFunction(0x00378780u);
+            if (g_qteUpdOrig)
+                runtime.replaceFunction(0x00378780u, &qteUpdateHook);
         }
         if (uj && !g_ujAnimOrig && (s_ujLogOn || g_ujHooks))
         {
@@ -1585,6 +1594,52 @@ namespace
         AnimFullScope() { ++g_un5FpsAnimFull; }
         ~AnimFullScope() { --g_un5FpsAnimFull; }
     };
+
+    // QTE dos UJ (objeto em gp-0x88 = 0x617E68, criado por 0x377f20, tipos 1..6; update 0x378780 chamado uma vez por
+    // quadro do jogo em 0x1f6fb4): o timer +0x64 (duracao +0x68, vinda do script por 0x3789f0), as fases e as animacoes
+    // contam quadros, e no PAL o UJ roda a 25 fps. No UJ a 60/120 o update anda so nos quadros de un5FpsFrameStep (25 por
+    // segundo, a grade dos efeitos do UJ), sem o fator k. Os apertos (gatilho do controle, *(gp-0x3F4)+0x1C + porta*0x78
+    // +0x68) dos quadros pulados entram no proximo que anda. [diag] PS2_UN5_QTE60=0 desliga.
+    uint32_t g_qtePadAcc[2] = {};
+    void qteUpdateHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x378780(qte)
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_QTE60"); return !(e && e[0] == '0'); }();
+        uint32_t sys = 0;
+        // retomada depois de preempcao (pc no meio da funcao): segue o original
+        if (!s_on || ctx->pc != 0x00378780u || ujActiveFps() <= 25 || getRegU32(ctx, 4) == 0u ||
+            !rd32(rdram, 0x617EF0u - 0x3F4u, sys) || (sys & 0x01FFFFFFu) == 0u)
+        {
+            g_qtePadAcc[0] = g_qtePadAcc[1] = 0u;
+            g_qteUpdOrig(rdram, ctx, runtime);
+            return;
+        }
+        constexpr uint32_t kQteButtons = 0xF0FFu; // direcoes, botoes e L/R; Select/Start/L3/R3 nao
+        const uint32_t pad = (sys & 0x01FFFFFFu) + 0x1Cu;
+        if (!un5FpsFrameStep())
+        {
+            for (uint32_t port = 0; port < 2u; ++port)
+            {
+                uint32_t trg = 0;
+                if (rd32(rdram, pad + port * 0x78u + 0x68u, trg))
+                    g_qtePadAcc[port] |= trg & kQteButtons;
+            }
+            ctx->pc = getRegU32(ctx, 31);
+            return;
+        }
+        for (uint32_t port = 0; port < 2u; ++port)
+        {
+            uint32_t trg = 0;
+            const uint32_t a = pad + port * 0x78u + 0x68u;
+            if (g_qtePadAcc[port] && rd32(rdram, a, trg))
+            {
+                trg |= g_qtePadAcc[port];
+                std::memcpy(rdram + a, &trg, 4u);
+            }
+            g_qtePadAcc[port] = 0u;
+        }
+        AnimFullScope full;
+        g_qteUpdOrig(rdram, ctx, runtime);
+    }
     PS2Runtime::RecompiledFunction g_jkpCharOrig = nullptr, g_jkpObjOrig = nullptr, g_jkpPadFn = nullptr;
 
     // anda neste quadro do jogo? (contador do flip, ps2NoteGameFrame; parado por mais de 8 vsyncs: anda sempre)
