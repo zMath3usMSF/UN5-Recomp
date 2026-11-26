@@ -1845,8 +1845,13 @@ int un5FpsFrameStep()
 // Gate do gerenciador de efeitos 0x355730 (entrada da funcao, ra = quem chamou: 0x313b60 tick de interface ou o thunk
 // 0x3bd960). [diag] PS2_UN5_FX_GATE=0 desliga (anda todo quadro, como antes de f370d52); a cada 20 s loga quantas
 // chamadas foram puladas por chamador.
+// Gerenciador de efeitos chamado pelos efeitos do ADV (ccAdvEffect, 0x72f98c): as animacoes dos elementos dele (0x3563c0)
+// andam em quadros inteiros (ele so roda num de cada k quadros; com o passo /k do 0x1bf9a0 ia meio quadro e o espiral
+// do Rasengan do RPG ia e voltava).
+int g_un5FxAdv = 0;
 int un5FpsFxStep(uint32_t ra)
 {
+    g_un5FxAdv = ra == 0x0072F994u;
     static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_FX_GATE"); return !(e && e[0] == '0'); }();
     const int step = s_on ? un5FpsFrameStep() : 1;
     static uint32_t s_ra[4] = {}, s_run[4] = {}, s_skip[4] = {};

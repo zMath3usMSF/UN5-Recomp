@@ -48,6 +48,7 @@ int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n)
 int un5FpsFrameStep();                                                   // src/runner/un5_fps.cpp: 1 = anda neste quadro
 int un5FpsMapSw(int bit);                                                // 0x236600: PS2_UN5_FPS_MAPSW (bits 1 contadores, 2 deslocamento, 4 interpolacao)
 int un5FpsFxStep(uint32_t ra);                                           // src/runner/un5_fps.cpp: gerenciador de efeitos anda agora
+extern int g_un5FxAdv;                                                   // src/runner/un5_fps.cpp: gerenciador chamado pelo ADV
 int un5FpsHitGate(uint32_t victim);                                      // src/runner/un5_fps.cpp: 1 = pode aceitar hit
 extern int g_un5FpsSkill;                                                // src/runner/un5_fps.cpp: jutsus (ccSkill) no acumulador 1/k
 int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t skill, int full); // src/runner/un5_fps.cpp: 1 = desenrolando
@@ -1027,6 +1028,11 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
         ctx->pc = GPR_U32(ctx, 31);
         return;
     }
+
+# Animacao dos elementos do gerenciador (0x3563c0 -> 0x1bf9a0): quando ele foi chamado pelos efeitos do ADV (RPG), o
+# passo fica inteiro (o gerenciador ja so roda num de cada k quadros): espiral do Rasengan do RPG ia e voltava.
+@before 0x356520
+    if (g_un5FpsShift && g_un5FxAdv) SET_GPR_U32(ctx, 5, GPR_U32(ctx, 5) << g_un5FpsShift);
 
 # Efeitos dos awakenings de personagem (fabrica 0x33c6f0, widgets atualizados pelo tick de widgets 0x316600, por quadro
 # exibido). (1) Elementos da classe vtable 0x5E9D20: o update 0x31b4e0 desconta o atraso +0x208 (-1 por chamada) e chama
