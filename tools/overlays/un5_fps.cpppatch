@@ -597,6 +597,56 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     WRITE32(ADD32(GPR_U32(ctx, 3), 0x29C), un5FpsAdvVzOwnerBits(rdram, GPR_U32(ctx, 3), GPR_U32(ctx, 2)));
 @replace ADV:0x71eb94
     WRITE32(ADD32(GPR_U32(ctx, 3), 0x29C), un5FpsAdvVzOwnerBits(rdram, GPR_U32(ctx, 3), GPR_U32(ctx, 2)));
+# dt dos efeitos do ADV *(gp-0x4D70) nas trilhas ccAdvEffTrackLattice* (0x7300e0..0x730670: rotacao/posicao/escala/cor dos
+# efeitos por quadro, ex. o giro do espiral do Rasengan do RPG) e nas contagens 0x72d7f0/0x72ffe0/0x730090: dt/k. (Tinha sido
+# tirado porque as shurikens ficavam lentas, mas a causa era o dt preso em 0.1 depois da luta, ja corrigido no 0x70ae70; com
+# o dt 1.0 o espiral girava k vezes mais rapido e, com o giro grande por quadro, parecia ir e voltar.)
+@after ADV:0x72d7f4
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x730020
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x730040
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x7300ac
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x7300e4
+    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
+@after ADV:0x730130
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x73019c
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x7301cc
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x730248
+    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
+@after ADV:0x730294
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x730300
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x730330
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x7303b8
+    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
+@after ADV:0x730404
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x730470
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x7304a0
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x730570
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x7305dc
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x73060c
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x7306c8
+    { float f; uint32_t b = GPR_U32(ctx, 8); std::memcpy(&f, &b, 4); f *= un5FpsAdvScale(); std::memcpy(&b, &f, 4); SET_GPR_U32(ctx, 8, b); }
+@after ADV:0x730728
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x730794
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x7307c4
+    ctx->f[0] *= un5FpsAdvScale();
 # ccAdvEffectBlur (0x72efc0, o blur da entrada da luta): forca +0x38 -= dt dos efeitos *(gp-0x4D70) e fades +0x20/+0x28/
 # +0x30 += taxa * dt por quadro; em 60 acabava k vezes mais cedo. So o blur: as trilhas ccAdvEffTrackLattice (shurikens e
 # outros efeitos) ja andavam no ritmo certo e ficavam lentas com o dt/k.
