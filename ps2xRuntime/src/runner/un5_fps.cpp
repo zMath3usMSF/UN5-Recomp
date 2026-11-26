@@ -2661,6 +2661,22 @@ namespace
     uint32_t g_animKeyN = 0;
     std::mutex g_animMx;
 }
+// [diag] o mesmo agregado para outros objetos por quadro (ex. ccAdvEffectEff: ra 0xEFF, objeto, passo da rolagem em bits)
+void un5FpsObjLog(const uint8_t *rdram, uint32_t tag, uint32_t obj, uint32_t value)
+{
+    if (!g_un5AnimLog || *reinterpret_cast<const uint32_t *>(rdram + 0x617FE4u) == 0u)
+        return;
+    std::lock_guard<std::mutex> lk(g_animMx);
+    for (uint32_t i = 0; i < g_animKeyN; ++i)
+        if (g_animKeys[i].ra1 == tag && g_animKeys[i].motion == obj)
+        {
+            ++g_animKeys[i].count;
+            g_animKeys[i].delta = value;
+            return;
+        }
+    if (g_animKeyN < 256u)
+        g_animKeys[g_animKeyN++] = AnimKey{tag, 0u, obj, 1u, value};
+}
 void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t sp)
 {
     if (*reinterpret_cast<const uint32_t *>(rdram + 0x617FE4u) == 0u) // so com a luta do RPG (controlador *(gp+0xF4))

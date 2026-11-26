@@ -70,6 +70,7 @@ extern int g_un5FpsSkillRec;                                             // src/
 int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t a2, uint32_t ra);
 extern int g_un5AnimLog;                                                 // src/runner/un5_fps.cpp: [diag] PS2_UN5_ADVLOG
 void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t sp);
+void un5FpsObjLog(const uint8_t *rdram, uint32_t tag, uint32_t obj, uint32_t value); // [diag] PS2_UN5_ADVLOG
 %end
 
 # Disp_SetVsyncsPerFrame (sb $a0, 1($v1)): o jogo pede n vsyncs por quadro (1 nos menus/filmes, 2 no jogo); o controle
@@ -646,6 +647,21 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @after ADV:0x730794
     ctx->f[1] *= un5FpsAdvScale();
 @after ADV:0x7307c4
+    ctx->f[0] *= un5FpsAdvScale();
+# ccAdvEffectEff (vtable 0x60e070, update 0x72e0d0): +0x40/+0x44 += +0x58 por quadro vai para o modelo (+0xA0/+0xA4, rolagem
+# da textura) e a vida +0x5C -= +0x60 por quadro, sem dt. Em 60 a textura rolava k vezes mais rapido (espiral do Rasengan do
+# RPG: com a textura repetida parecia ir e voltar) e o efeito durava 1/k. Passos /k.
+@after ADV:0x72e0e0
+    ctx->f[1] *= un5FpsAdvScale();
+    un5FpsObjLog(rdram, 0xEFFu, GPR_U32(ctx, 4), READ32(ADD32(GPR_U32(ctx, 4), 0x58))); // [diag]
+@after ADV:0x72e0f0
+    ctx->f[1] *= un5FpsAdvScale();
+@after ADV:0x72e1cc
+    ctx->f[1] *= un5FpsAdvScale();
+# Carga do Rasengan (0x7172e0 / 0x7184a0, segurando o botao): +0x1A8 += 0.1 por quadro ate 5.0. Passo 0.1/k.
+@after ADV:0x71739c
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x71856c
     ctx->f[0] *= un5FpsAdvScale();
 # ccAdvEffectBlur (0x72efc0, o blur da entrada da luta): forca +0x38 -= dt dos efeitos *(gp-0x4D70) e fades +0x20/+0x28/
 # +0x30 += taxa * dt por quadro; em 60 acabava k vezes mais cedo. So o blur: as trilhas ccAdvEffTrackLattice (shurikens e
