@@ -748,6 +748,38 @@ namespace ps2_stubs
         runtime->gs().consumeLocalToHostBytes(dst, totalImageBytes);
         runtime->guestFree(pktAddr);
 
+        // [diag] cada download no stderr; PS2_STOREIMAGE_DUMP=1 grava ps2_debug_dumps/storeimage_N.ppm (32 bits)
+        {
+            static unsigned s_n = 0;
+            if (s_n < 64u)
+                std::fprintf(stderr, "[GS storeimage] #%u sbp=%u fbw=%u psm=%u x=%u y=%u %ux%u -> 0x%x ra=0x%x\n", s_n,
+                             sbp, fbw, static_cast<unsigned>(img.psm), static_cast<unsigned>(img.x),
+                             static_cast<unsigned>(img.y), static_cast<unsigned>(img.width),
+                             static_cast<unsigned>(img.height), dstAddr, getRegU32(ctx, 31));
+            static const bool s_dump = std::getenv("PS2_STOREIMAGE_DUMP") != nullptr;
+            if (s_dump && s_n < 16u && rowBytes == static_cast<uint32_t>(img.width) * 4u)
+            {
+                char path[128];
+                std::snprintf(path, sizeof(path), "ps2_debug_dumps/storeimage_%u.ppm", s_n);
+                if (FILE *f = std::fopen(path, "wb"))
+                {
+                    std::fprintf(f, "P6\n%u %u\n255\n", static_cast<unsigned>(img.width), static_cast<unsigned>(img.height));
+                    for (uint32_t i = 0; i < static_cast<uint32_t>(img.width) * img.height; ++i)
+                        std::fwrite(dst + i * 4u, 1, 3, f);
+                    std::fclose(f);
+                }
+                std::snprintf(path, sizeof(path), "ps2_debug_dumps/storeimage_%u_alfa.pgm", s_n);
+                if (FILE *f = std::fopen(path, "wb"))
+                {
+                    std::fprintf(f, "P5\n%u %u\n255\n", static_cast<unsigned>(img.width), static_cast<unsigned>(img.height));
+                    for (uint32_t i = 0; i < static_cast<uint32_t>(img.width) * img.height; ++i)
+                        std::fputc(std::min(255, dst[i * 4u + 3u] * 2), f);
+                    std::fclose(f);
+                }
+            }
+            ++s_n;
+        }
+
         setReturnS32(ctx, 0);
     }
 
