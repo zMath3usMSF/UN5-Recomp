@@ -1487,6 +1487,7 @@ namespace
 
     PS2Runtime::RecompiledFunction g_qteUpdOrig = nullptr;
     void qteUpdateHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime); // abaixo
+    void qteDiagEnd();
 
     void onVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
     {
@@ -1574,6 +1575,7 @@ namespace
                 s_shotAt = tick + 180u;
             if (!uj)
                 ujShapeDump();
+            qteDiagEnd();
             g_uj = uj;
             g_ujTrs.clear();
             g_ujAnimCarry.clear();
@@ -1601,9 +1603,66 @@ namespace
     // segundo, a grade dos efeitos do UJ), sem o fator k. Os apertos (gatilho do controle, *(gp-0x3F4)+0x1C + porta*0x78
     // +0x68) dos quadros pulados entram no proximo que anda. [diag] PS2_UN5_QTE60=0 desliga.
     uint32_t g_qtePadAcc[2] = {};
+    // [diag] resumo de cada QTE no stderr ("[UN5 qte]"); PS2_UN5_QTELOG=1: uma linha por chamada em un5_qte.log
+    struct QteDiag
+    {
+        uint32_t obj = 0;
+        uint64_t v0 = 0, vLast = 0, f0 = 0, calls = 0, runs = 0;
+        int fps = 0;
+        int16_t type = 0, state = 0;
+        int32_t timer = 0, len = 0, timerMax = 0;
+    } g_qteDiag;
+    void qteDiagEnd()
+    {
+        QteDiag &d = g_qteDiag;
+        if (!d.obj)
+            return;
+        const double secs = static_cast<double>(d.vLast - d.v0) / static_cast<double>(std::max(1, g_ujVsyncHz));
+        std::fprintf(stderr, "[UN5 qte] tipo %d: %.2f s (%llu vsyncs, %llu quadros), chamadas %llu, updates %llu, "
+                             "timer %d (max %d) / duracao %d, estado %d, fps %d\n",
+                     d.type, secs, (unsigned long long)(d.vLast - d.v0),
+                     (unsigned long long)(g_ps2GameFrames.load(std::memory_order_relaxed) - d.f0),
+                     (unsigned long long)d.calls, (unsigned long long)d.runs, d.timer, d.timerMax, d.len, d.state, d.fps);
+        d = QteDiag{};
+    }
+    void qteDiagCall(const uint8_t *rdram, uint32_t obj, bool run)
+    {
+        static FILE *s_log = std::getenv("PS2_UN5_QTELOG") ? std::fopen("un5_qte.log", "w") : nullptr;
+        QteDiag &d = g_qteDiag;
+        obj &= 0x01FFFFFFu;
+        if (obj != d.obj)
+        {
+            qteDiagEnd();
+            if (!obj || obj + 0x70u > PS2_RAM_SIZE)
+                return;
+            d.obj = obj;
+            d.v0 = g_un5FpsVsyncTick;
+            d.f0 = g_ps2GameFrames.load(std::memory_order_relaxed);
+            std::memcpy(&d.type, rdram + obj + 4u, 2);
+        }
+        d.vLast = g_un5FpsVsyncTick;
+        d.fps = ps2VideoSettings().activeFps.load(std::memory_order_relaxed);
+        ++d.calls;
+        d.runs += run ? 1u : 0u;
+        std::memcpy(&d.state, rdram + obj + 0x62u, 2);
+        std::memcpy(&d.timer, rdram + obj + 0x64u, 4);
+        std::memcpy(&d.len, rdram + obj + 0x68u, 4);
+        d.timerMax = std::max(d.timerMax, d.timer);
+        if (s_log)
+            std::fprintf(s_log, "v%llu f%llu obj=%06x tipo=%d run=%d estado=%d timer=%d dur=%d fps=%d\n",
+                         (unsigned long long)g_un5FpsVsyncTick,
+                         (unsigned long long)g_ps2GameFrames.load(std::memory_order_relaxed), obj, d.type, run ? 1 : 0,
+                         d.state, d.timer, d.len, d.fps);
+    }
     void qteUpdateHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x378780(qte)
     {
         static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_QTE60"); return !(e && e[0] == '0'); }();
+        if (ctx->pc == 0x00378780u)
+        {
+            const uint32_t q = getRegU32(ctx, 4);
+            const int fps = ujActiveFps();
+            qteDiagCall(rdram, q, !(s_on && fps > 25 && q) || un5FpsFrameStep());
+        }
         uint32_t sys = 0;
         // retomada depois de preempcao (pc no meio da funcao): segue o original
         if (!s_on || ctx->pc != 0x00378780u || ujActiveFps() <= 25 || getRegU32(ctx, 4) == 0u ||
