@@ -76,6 +76,17 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @replace 0x1076b8
     WRITE8(ADD32(GPR_U32(ctx, 3), 1), (uint8_t)un5FpsVsyncsPerFrame(GPR_U32(ctx, 3), GPR_U32(ctx, 4) & 0xFFu));
 
+# Repeticao do controle (Pad_Update 0x113910, chamado pelo flip uma vez por quadro do jogo; porta: +0x64 segurado,
+# +0x68 gatilho, +0x70 repeticao, +0x74 anterior, +0x44 contador): segurando o mesmo botao, a repeticao sai no aperto,
+# depois de 15 quadros e entao a cada quadro. Os menus andam o cursor pela repeticao: a 60/120 ficava 2x/4x rapido.
+# Agora espera 15*k quadros (0,5 s) e repete a cada k quadros (30 por segundo), como a 30 fps.
+@replace 0x113cf4
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 3) < (int64_t)(15 << g_un5FpsShift)) ? 1 : 0);
+# (sw $s2, 0x70($v1) depois da espera): o contador volta k-1 quadros, a proxima repeticao sai daqui a k
+@after 0x113d24
+    if (g_un5FpsShift)
+        WRITE8(ADD32(GPR_U32(ctx, 3), 68), (uint8_t)((15 << g_un5FpsShift) - ((1 << g_un5FpsShift) - 1)));
+
 # Avanco das animacoes (0x1bf9a0, move $s2, $a1): o delta por quadro (8.8, 0x100 = 1 quadro) dividido pelo fator.
 # (g_un5FpsAnimFull: dentro das funcoes que rodam numa de cada k chamadas, como o JanKenPon, o delta fica inteiro.)
 @replace 0x1bf9dc
