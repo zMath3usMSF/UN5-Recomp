@@ -155,6 +155,22 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @replace 0x3908b4
     SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 4294967295u : 0u));
 
+# Tela de titulo (title.ccs; update 0x1e5300, escolha 0x1e4d90 pelo gatilho): a opcao escolhida pulsa com +0x44 indo e
+# voltando 0..10 um por quadro (0x1e5010: escala e altura), agora 1 a cada k quadros. Tempo parado ate o filme de
+# abertura (+0x4, desce 1 por quadro): 125 / 475 quadros e +125 a cada movimento (teto 125), vezes k.
+@replace 0x1e507c
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 4294967295u : 0u));
+@replace 0x1e50a4
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+@replace 0x1e55f4
+    SET_GPR_S32(ctx, 2, (int32_t)(125 << g_un5FpsShift));
+@replace 0x1e5588
+    SET_GPR_S32(ctx, 2, (int32_t)(475 << g_un5FpsShift));
+@replace 0x1e4e00
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 2) < (int64_t)(125 << g_un5FpsShift)) ? 1 : 0);
+@replace 0x1e4e0c
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), (uint32_t)(125 << g_un5FpsShift)));
+
 # Aleatorio da selecao (bola; roleta 0x3c8eb0, e 0x3c9a90 no outro modo): o quadro 0x3cbff0 zera a trava +0x48 todo
 # quadro e a roleta sorteia quando o contador +0x44 passa de 0 (um sorteio a cada 2 quadros, 15 por segundo). Agora
 # sorteia com +0x44 >= 2k-1 (a cada 2k quadros).
