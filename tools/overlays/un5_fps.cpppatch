@@ -272,6 +272,25 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
         if (GPR_S64(ctx, 4) >= t && g_un5FpsShift)
             WRITE8(GPR_U32(ctx, 5), (uint8_t)(t - ((1 << g_un5FpsShift) - 1)));
     }
+# Collection (amostrada): tela inicial 0x6c8220 (Characters/Movie/Music) - destaque da opcao pelo contador +0x10 de 0 a
+# 20 (expande +0x14 e apaga +0x18 = 1 - n/20); tela de personagens 0x6c9320 - icone escolhido vai e volta entre duas
+# poses (+0xE0) pelo contador +0xF0 de 0 a 10. Os dois andam 1 a cada k quadros.
+@replace ETC:0x6c82d8
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+@replace ETC:0x6c9388
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+# Mesmo molde (contador +1 por quadro que zera num limite) no resto do ETC: destaque 0x6c7970 (+0x2C, 21), transicao
+# 0x6c9ed0 (+0xF8, 16), espera do player 0x6d8e50 (+0x60, 31), timers 0x6e3710 (+0x44/+0x40, 60).
+@replace ETC:0x6c7ab8
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+@replace ETC:0x6c9f84
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+@replace ETC:0x6d9020
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+@replace ETC:0x6e3a88
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+@replace ETC:0x6e3ae4
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
 # Letreiro de texto rolante (0x38e860): +0x30 += velocidade +0x34 por quadro (/k); espera +0x3A antes de rolar
 # (1 a cada k quadros).
 @replace 0x38e8bc
