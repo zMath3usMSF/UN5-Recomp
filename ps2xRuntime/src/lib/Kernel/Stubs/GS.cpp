@@ -667,6 +667,71 @@ namespace ps2_stubs
         setReturnS32(ctx, 0);
     }
 
+    // Baixa um retangulo da VRAM (local -> host, TRXDIR=1) para dst, pelo mesmo caminho da GS que o jogo usa
+    static bool storeImageRaw(uint8_t *rdram, PS2Runtime *runtime, uint32_t sbp, uint32_t fbw, uint32_t psm, uint32_t x,
+                              uint32_t y, uint32_t w, uint32_t h, uint8_t *dst, uint32_t totalImageBytes)
+    {
+        uint64_t bitbltbuf = (static_cast<uint64_t>(sbp & 0x3FFFu) << 0) |
+                             (static_cast<uint64_t>(fbw & 0x3Fu) << 16) |
+                             (static_cast<uint64_t>(psm & 0x3Fu) << 24) |
+                             (static_cast<uint64_t>(0u) << 32) |
+                             (static_cast<uint64_t>(1u) << 48) |
+                             (static_cast<uint64_t>(0u) << 56);
+        uint64_t trxpos = (static_cast<uint64_t>(x & 0x7FFu) << 0) |
+                          (static_cast<uint64_t>(y & 0x7FFu) << 16) |
+                          (static_cast<uint64_t>(0u) << 32) |
+                          (static_cast<uint64_t>(0u) << 48);
+        uint64_t trxreg = static_cast<uint64_t>(h) << 32 | static_cast<uint64_t>(w);
+
+        uint32_t pktAddr = runtime->guestMalloc(80u, 16u);
+        if (pktAddr == 0)
+            return false;
+
+        uint8_t *pkt = getMemPtr(rdram, pktAddr);
+        if (!pkt)
+        {
+            runtime->guestFree(pktAddr);
+            return false;
+        }
+
+        uint64_t *q = reinterpret_cast<uint64_t *>(pkt);
+        q[0] = makeGiftagAplusD(4u);
+        q[1] = 0xEULL;
+        q[2] = bitbltbuf;
+        q[3] = 0x50ULL;
+        q[4] = trxpos;
+        q[5] = 0x51ULL;
+        q[6] = trxreg;
+        q[7] = 0x52ULL;
+        q[8] = 1ULL;
+        q[9] = 0x53ULL;
+
+        constexpr uint32_t GIF_CHANNEL = 0x1000A000;
+        constexpr uint32_t CHCR_STR_MODE0 = 0x101u;
+        auto &mem = runtime->memory();
+        mem.writeIORegister(GIF_CHANNEL + 0x10u, pktAddr);
+        mem.writeIORegister(GIF_CHANNEL + 0x20u, 5u);
+        mem.writeIORegister(GIF_CHANNEL + 0x00u, CHCR_STR_MODE0);
+        mem.processPendingTransfers();
+
+        runtime->gs().consumeLocalToHostBytes(dst, totalImageBytes);
+        runtime->guestFree(pktAddr);
+        return true;
+    }
+
+    // UN5, bloqueio de UJ: o print dos cacos (0x10f9a0) le o alvo 256x256 em 15360 (o buffer do bloom do UJ). No PS2 a
+    // GS executa a lista de um quadro durante o quadro seguinte, entao o download da tarefa do efeito ainda pega o 480
+    // com a copia do ultimo quadro com a cena; aqui a GS ja processou a lista do quadro do bloqueio (sem cena, so o
+    // HUD e a copia dele). ps2GsStoreImageSnapshot guarda o retangulo quando o efeito comeca (0x380440) e o proximo
+    // sceGsExecStoreImage do mesmo retangulo recebe essa foto.
+    struct StoreSnap
+    {
+        bool valid = false;
+        uint32_t sbp = 0, fbw = 0, psm = 0, w = 0, h = 0;
+        std::vector<uint8_t> data;
+    };
+    static StoreSnap g_storeSnap;
+
     void sceGsExecStoreImage(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         uint32_t imgAddr = getRegU32(ctx, 4);
@@ -697,56 +762,21 @@ namespace ps2_stubs
         }
 
         uint32_t sbp = static_cast<uint32_t>(img.vram_addr); // em blocos de 64 words, como o DBP do LoadImage
-        uint64_t bitbltbuf = (static_cast<uint64_t>(sbp & 0x3FFFu) << 0) |
-                             (static_cast<uint64_t>(fbw & 0x3Fu) << 16) |
-                             (static_cast<uint64_t>(img.psm & 0x3Fu) << 24) |
-                             (static_cast<uint64_t>(0u) << 32) |
-                             (static_cast<uint64_t>(1u) << 48) |
-                             (static_cast<uint64_t>(0u) << 56);
-        uint64_t trxpos = (static_cast<uint64_t>(img.x & 0x7FFu) << 0) |
-                          (static_cast<uint64_t>(img.y & 0x7FFu) << 16) |
-                          (static_cast<uint64_t>(0u) << 32) |
-                          (static_cast<uint64_t>(0u) << 48);
-        uint64_t trxreg = static_cast<uint64_t>(img.height) << 32 | static_cast<uint64_t>(img.width);
-
-        uint32_t pktAddr = runtime->guestMalloc(80u, 16u);
-        if (pktAddr == 0)
+        if (g_storeSnap.valid && g_storeSnap.sbp == sbp && g_storeSnap.fbw == fbw && g_storeSnap.psm == img.psm &&
+            g_storeSnap.w == img.width && g_storeSnap.h == img.height && img.x == 0 && img.y == 0 &&
+            g_storeSnap.data.size() == totalImageBytes)
+        {
+            std::memcpy(dst, g_storeSnap.data.data(), totalImageBytes);
+            std::fprintf(stderr, "[GS storeimage] usando a foto do inicio do efeito (sbp=%u %ux%u)\n", sbp,
+                         static_cast<unsigned>(img.width), static_cast<unsigned>(img.height));
+        }
+        else if (!storeImageRaw(rdram, runtime, sbp, fbw, img.psm, img.x, img.y, img.width, img.height, dst, totalImageBytes))
         {
             setReturnS32(ctx, -1);
             return;
         }
-
-        uint8_t *pkt = getMemPtr(rdram, pktAddr);
-        if (!pkt)
-        {
-            runtime->guestFree(pktAddr);
-            setReturnS32(ctx, -1);
-            return;
-        }
-
-        uint64_t *q = reinterpret_cast<uint64_t *>(pkt);
-        q[0] = makeGiftagAplusD(4u);
-        q[1] = 0xEULL;
-        q[2] = bitbltbuf;
-        q[3] = 0x50ULL;
-        q[4] = trxpos;
-        q[5] = 0x51ULL;
-        q[6] = trxreg;
-        q[7] = 0x52ULL;
-        q[8] = 1ULL;
-        q[9] = 0x53ULL;
-
-        constexpr uint32_t GIF_CHANNEL = 0x1000A000;
-        constexpr uint32_t CHCR_STR_MODE0 = 0x101u;
-        auto &mem = runtime->memory();
-        mem.writeIORegister(GIF_CHANNEL + 0x10u, pktAddr);
-        mem.writeIORegister(GIF_CHANNEL + 0x20u, 5u);
-        mem.writeIORegister(GIF_CHANNEL + 0x00u, CHCR_STR_MODE0);
-        mem.processPendingTransfers();
-
+        g_storeSnap.valid = false;
         ps2TraceGuestRangeWrite(rdram, dstAddr, totalImageBytes, "sceGsExecStoreImage", ctx);
-        runtime->gs().consumeLocalToHostBytes(dst, totalImageBytes);
-        runtime->guestFree(pktAddr);
 
         // [diag] cada download no stderr; PS2_STOREIMAGE_DUMP=1 grava ps2_debug_dumps/storeimage_N.ppm (32 bits)
         {
@@ -1577,4 +1607,25 @@ namespace ps2_stubs
     {
         setReturnU32(ctx, terminatePacketBuilderState(rdram, ctx, runtime));
     }
+}
+
+// UN5 (un5_fps.cpp, inicio do efeito de quebra 0x380440): foto do retangulo para o proximo sceGsExecStoreImage
+void ps2GsStoreImageSnapshot(uint8_t *rdram, PS2Runtime *runtime, uint32_t sbp, uint32_t fbw, uint32_t psm, uint32_t w,
+                             uint32_t h)
+{
+    using namespace ps2_stubs;
+    StoreSnap &sn = g_storeSnap;
+    sn.valid = false;
+    if (!runtime || !runtime->syncCoreSubsystems() || psm != 0u || w == 0u || h == 0u)
+        return;
+    sn.data.assign(static_cast<size_t>(w) * h * 4u, 0u);
+    if (!storeImageRaw(rdram, runtime, sbp, fbw, psm, 0u, 0u, w, h, sn.data.data(), static_cast<uint32_t>(sn.data.size())))
+        return;
+    sn.sbp = sbp;
+    sn.fbw = fbw;
+    sn.psm = psm;
+    sn.w = w;
+    sn.h = h;
+    sn.valid = true;
+    std::fprintf(stderr, "[GS storeimage] foto de sbp=%u %ux%u guardada\n", sbp, w, h);
 }

@@ -2523,6 +2523,34 @@ uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested)
 
 PS2_REGISTER_GAME_OVERRIDE("UN5 fps", "SLES_556.05", 0x00100008u, 0u, applyUn5Fps);
 
+// Bloqueio de UJ (efeito de quebra, strmcmn.ccs): o print dos cacos e o alvo 256x256 em 15360 (buffer do bloom do UJ),
+// baixado pela tarefa do efeito (0x37ffb0 -> 0x10f9a0). No PS2 o download ainda pega a copia do ultimo quadro com a
+// cena (a GS roda a lista de um quadro no seguinte); aqui a lista do quadro do bloqueio (estado 5 de 0x782170: sem a
+// cena, so HUD + flash) ja passou pela GS. Na entrada de 0x380440 (inicio do efeito) a area e fotografada e o proximo
+// sceGsExecStoreImage dela recebe a foto (GS.cpp). PS2_UN5_BREAK_SNAP=0 desliga.
+void ps2GsStoreImageSnapshot(uint8_t *rdram, PS2Runtime *runtime, uint32_t sbp, uint32_t fbw, uint32_t psm, uint32_t w,
+                             uint32_t h); // lib/Kernel/Stubs/GS.cpp
+namespace
+{
+    PS2Runtime::RecompiledFunction g_breakStartOrig = nullptr;
+    void breakStartHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x380440(lado)
+    {
+        if (ctx->pc == 0x00380440u && !g_ps2GuestUnwinding)
+            ps2GsStoreImageSnapshot(rdram, runtime, 15360u, 4u, 0u, 256u, 256u);
+        g_breakStartOrig(rdram, ctx, runtime);
+    }
+
+    void applyUn5Break(PS2Runtime &runtime)
+    {
+        if (const char *e = std::getenv("PS2_UN5_BREAK_SNAP"); e && e[0] == '0')
+            return;
+        g_breakStartOrig = runtime.lookupFunction(0x00380440u);
+        if (g_breakStartOrig)
+            runtime.replaceFunction(0x00380440u, &breakStartHook);
+    }
+}
+PS2_REGISTER_GAME_OVERRIDE("UN5 strbreak", "SLES_556.05", 0x00100008u, 0u, applyUn5Break);
+
 // ---------------------------------------------------------------- [diag] atores da luta (clone do taunt, suportes)
 // PS2_UN5_ACTORLOG=1: depois de cada chamada do taunt do Naruto (0x2A27B0) e por 400 vsyncs, a cada vsync, as escalas
 // dos lados no gerenciador (*(gp+0x50) +0xC8/+0xCC) e cada ator da lista (+0x14, proximo em +0x60): tipo (pela tabela
