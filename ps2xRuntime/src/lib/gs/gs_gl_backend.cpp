@@ -2739,6 +2739,7 @@ struct GSGLBackend::Impl
         GLuint tex = 0;
         int ox = 0, oy = 0, texaMode = 0, depth = 0;
         bool scaled = false; // alvo: na resolucao interna (S x S texels por texel da GS)
+        int scale = 0;       // texels por texel da GS quando nao e S (print em alta do UN5: 2S)
     };
 
     // Linhas de textura [v0, v1) que a primitiva le (caixa das coordenadas, com margem para o bilinear).
@@ -2897,6 +2898,7 @@ struct GSGLBackend::Impl
     GLuint hiresTex = 0;
     bool hiresOn = false;
     uint32_t hiresTbp = 0, hiresW = 0, hiresH = 0;
+    int hiresScale = 1;
     void un5HiresPoll()
     {
         int req;
@@ -2940,7 +2942,9 @@ struct GSGLBackend::Impl
         }
         Target &t = it->second;
         prepare(t, 448u);
-        const GLsizei dw = static_cast<GLsizei>(w) * S, dh = static_cast<GLsizei>(h) * S;
+        // 2S: a textura de 256 texels cobre a tela de 512, entao a tela inteira na resolucao interna cabe nela
+        hiresScale = 2 * S;
+        const GLsizei dw = static_cast<GLsizei>(w) * hiresScale, dh = static_cast<GLsizei>(h) * hiresScale;
         glGenTextures(1, &hiresTex);
         glBindTexture(GL_TEXTURE_2D, hiresTex);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -2971,7 +2975,7 @@ struct GSGLBackend::Impl
         hiresTbp = tbp;
         hiresW = w;
         hiresH = h;
-        std::fprintf(stderr, "[GS gl] print em alta: %dx%d (escala %d) no lugar da textura tbp=%u %ux%u\n", dw, dh, S, tbp,
+        std::fprintf(stderr, "[GS gl] print em alta: %dx%d (escala %d) no lugar da textura tbp=%u %ux%u\n", dw, dh, hiresScale, tbp,
                      w, h);
     }
 
@@ -3784,6 +3788,7 @@ struct GSGLBackend::Impl
                 tb.texaMode = 0;
                 tb.depth = 0;
                 tb.scaled = true;
+                tb.scale = hiresScale;
             }
             else if (!targetAsTexture(batch, &ct, zt, tb))
             {
@@ -3797,7 +3802,7 @@ struct GSGLBackend::Impl
             s.texOy = tb.oy;
             s.texaMode = tb.texaMode;
             s.texDepth = tb.depth;
-            s.texScale = tb.scaled ? S : 1;
+            s.texScale = tb.scale > 0 ? tb.scale : (tb.scaled ? S : 1);
             s.ta0 = st.texa.ta0;
             s.ta1 = st.texa.ta1;
             s.aem = st.texa.aem ? 1 : 0;
