@@ -283,6 +283,22 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # 0x6c9ed0 (+0xF8, 16), espera do player 0x6d8e50 (+0x60, 31), timers 0x6e3710 (+0x44/+0x40, 60).
 @replace ETC:0x6c7ab8
     SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+# Submenu do personagem (Figure/Ultimate Jutsu/Voice, amostrado): setas e destaque 0x6cb010 (+0x40, 21), entrada do botao
+# escolhido 0x6ca830 (+0x4C ate 3); espera de entrada 0x6c9ed0 (+0xF8, estado 0).
+@replace ETC:0x6cb2cc
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+@replace ETC:0x6ca898
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+@replace ETC:0x6cb214
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+@replace ETC:0x6d72d4
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+@replace ETC:0x6d79f8
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+@replace ETC:0x6e61e8
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+@replace ETC:0x6c9f20
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
 @replace ETC:0x6c9f84
     SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
 @replace ETC:0x6d9020
