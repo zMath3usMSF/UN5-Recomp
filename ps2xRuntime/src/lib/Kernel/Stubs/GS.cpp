@@ -1609,6 +1609,8 @@ namespace ps2_stubs
     }
 }
 
+void ps2GlUn5HiresRequest(int op, uint32_t tbp, uint32_t w, uint32_t h); // gs_gl_backend.cpp
+
 // UN5 (un5_fps.cpp, inicio do efeito de quebra 0x380440): foto do retangulo para o proximo sceGsExecStoreImage
 void ps2GsStoreImageSnapshot(uint8_t *rdram, PS2Runtime *runtime, uint32_t sbp, uint32_t fbw, uint32_t psm, uint32_t w,
                              uint32_t h)
@@ -1628,6 +1630,15 @@ void ps2GsStoreImageSnapshot(uint8_t *rdram, PS2Runtime *runtime, uint32_t sbp, 
     for (size_t k = 0; k < fb0.size(); k += 4u * 7u, ++samples)
         lit += (fb0[k] | fb0[k + 1u] | fb0[k + 2u]) > 16u ? 1u : 0u;
     const bool useFb0 = lit * 3u > samples; // mais de 1/3 aceso
+    // GL: a mesma imagem na resolucao interna (gs_gl_backend.cpp); a chamada sincrona faz a thread da GS montar agora,
+    // com o fb0 ainda no quadro anterior. PS2_UN5_BREAK_HIRES=0 desliga.
+    static const bool s_hires = [] { const char *e = std::getenv("PS2_UN5_BREAK_HIRES"); return !(e && e[0] == '0'); }();
+    if (useFb0 && s_hires)
+    {
+        ps2GlUn5HiresRequest(1, sbp, w, h);
+        uint8_t dummy = 0;
+        runtime->gs().consumeLocalToHostBytes(&dummy, 0u);
+    }
     const uint8_t *src = fb0.data();
     uint32_t srcH = 448u;
     if (!useFb0)

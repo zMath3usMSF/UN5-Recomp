@@ -951,6 +951,26 @@ std::atomic<bool> g_ps2CpuFrameWanted{false};
 extern std::atomic<bool> g_ps2MovieActive;
 extern std::atomic<int64_t> g_ps2MovieLastPictureMs;
 
+// UN5, bloqueio de UJ: o print dos cacos e uma textura 256x256 (a tela reduzida e em cinza, montada pela CPU), entao
+// fica serrilhado em qualquer resolucao interna. ps2GlUn5HiresRequest(1, tbp, w, h) (lado do EE, antes de uma chamada
+// sincrona a GS como o download do print) pede a mesma imagem montada pela GPU do fb0 na resolucao interna (reduzida
+// para w x h * S, invertida na vertical, cinza (77 R + 151 G + 28 B) / 256 como 0x37ffb0, alfa 0x80); enquanto ligada,
+// desenhos com a textura CT32 w x h em tbp usam ela (como um alvo na resolucao interna). 2 = desligar.
+namespace
+{
+    std::mutex g_un5HiresMutex;
+    int g_un5HiresReq = 0;
+    uint32_t g_un5HiresTbp = 0, g_un5HiresW = 0, g_un5HiresH = 0;
+}
+void ps2GlUn5HiresRequest(int op, uint32_t tbp, uint32_t w, uint32_t h)
+{
+    std::lock_guard<std::mutex> lock(g_un5HiresMutex);
+    g_un5HiresReq = op;
+    g_un5HiresTbp = tbp;
+    g_un5HiresW = w;
+    g_un5HiresH = h;
+}
+
 struct GSGLBackend::Impl
 {
     GSCpuBackend &mem;
@@ -2874,6 +2894,87 @@ struct GSGLBackend::Impl
         return false;
     }
 
+    GLuint hiresTex = 0;
+    bool hiresOn = false;
+    uint32_t hiresTbp = 0, hiresW = 0, hiresH = 0;
+    void un5HiresPoll()
+    {
+        int req;
+        uint32_t tbp, w, h;
+        {
+            std::lock_guard<std::mutex> lock(g_un5HiresMutex);
+            req = g_un5HiresReq;
+            g_un5HiresReq = 0;
+            tbp = g_un5HiresTbp;
+            w = g_un5HiresW;
+            h = g_un5HiresH;
+        }
+        if (!req || !ok)
+            return;
+        flushBatch();
+        if (hiresTex)
+        {
+            for (auto f = fbos.begin(); f != fbos.end();)
+            {
+                if ((f->first >> 32) == hiresTex)
+                {
+                    glDeleteFramebuffers(1, &f->second);
+                    f = fbos.erase(f);
+                }
+                else
+                    ++f;
+            }
+            glDeleteTextures(1, &hiresTex);
+            hiresTex = 0;
+        }
+        hiresOn = false;
+        glDirty = true;
+        gc.tex = ~0u;
+        if (req != 1 || w == 0u || h == 0u)
+            return;
+        auto it = targets.find(0ull); // fb0 (cor)
+        if (it == targets.end())
+        {
+            std::fprintf(stderr, "[GS gl] print em alta: fb0 sem alvo na GPU\n");
+            return;
+        }
+        Target &t = it->second;
+        prepare(t, 448u);
+        const GLsizei dw = static_cast<GLsizei>(w) * S, dh = static_cast<GLsizei>(h) * S;
+        glGenTextures(1, &hiresTex);
+        glBindTexture(GL_TEXTURE_2D, hiresTex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, dw, dh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fboFor(t.tex, 0));
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fboFor(hiresTex, 0));
+        glDisable(GL_SCISSOR_TEST);
+        // linha 0 do print = fim da tela (a copia do jogo vai de v 448 a 0)
+        glBlitFramebuffer(0, 0, 512 * S, 448 * S, 0, dh, dw, 0, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        std::vector<uint8_t> px(static_cast<size_t>(dw) * dh * 4u);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fboFor(hiresTex, 0));
+        glReadPixels(0, 0, dw, dh, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+        for (size_t i = 0; i < px.size(); i += 4u)
+        {
+            const uint32_t g = (px[i] * 0x4Du + px[i + 1u] * 0x97u + px[i + 2u] * 0x1Cu) >> 8;
+            px[i] = px[i + 1u] = px[i + 2u] = static_cast<uint8_t>(g);
+            px[i + 3u] = 0x80u;
+        }
+        glBindTexture(GL_TEXTURE_2D, hiresTex);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, dw, dh, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+        gc.tex = ~0u;
+        glDirty = true;
+        hiresOn = true;
+        hiresTbp = tbp;
+        hiresW = w;
+        hiresH = h;
+        std::fprintf(stderr, "[GS gl] print em alta: %dx%d (escala %d) no lugar da textura tbp=%u %ux%u\n", dw, dh, S, tbp,
+                     w, h);
+    }
+
     GLuint decodedTexture(const GSDrawState &st, uint32_t w, uint32_t h)
     {
         const GSTex0Reg &tx = st.context.tex0;
@@ -3676,7 +3777,15 @@ struct GSGLBackend::Impl
         if (st.prim.tme)
         {
             TexBind tb;
-            if (!targetAsTexture(batch, &ct, zt, tb))
+            if (hiresOn && c.tex0.tbp0 == hiresTbp && c.tex0.psm == GS_PSM_CT32 && texW == hiresW && texH == hiresH)
+            {
+                tb.tex = hiresTex; // UN5: print do bloqueio de UJ na resolucao interna (un5HiresPoll)
+                tb.ox = tb.oy = 0;
+                tb.texaMode = 0;
+                tb.depth = 0;
+                tb.scaled = true;
+            }
+            else if (!targetAsTexture(batch, &ct, zt, tb))
             {
                 tb.tex = decodedTexture(st, texW, texH);
                 tb.ox = tb.oy = 0;
@@ -4116,6 +4225,7 @@ PresentationFrame GSGLBackend::Present(const GSPresentationRequest &request)
         return m_memory->Present(request);
     Impl &im = *m_impl;
     im.checkScale();
+    im.un5HiresPoll(); // UN5: liga/desliga o print em alta do bloqueio de UJ
     im.statsTick();
     ++im.watchPresent;
     if (im.directPresentOn())
@@ -4270,6 +4380,8 @@ bool GSGLBackend::ClearFramebuffer(const GSContext &context, uint32_t rgba)
 
 uint32_t GSGLBackend::ConsumeLocalToHostBytes(uint8_t *dst, uint32_t maxBytes)
 {
+    if (m_impl->ok)
+        m_impl->un5HiresPoll(); // pedido do print em alta (chamada sincrona na thread da GS)
     return m_memory->ConsumeLocalToHostBytes(dst, maxBytes);
 }
 

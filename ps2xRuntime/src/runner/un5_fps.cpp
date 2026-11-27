@@ -2538,6 +2538,7 @@ int un5WideOn(); // un5_overrides.cpp
 void ps2GsStoreImageSnapshot(uint8_t *rdram, PS2Runtime *runtime, uint32_t sbp, uint32_t fbw, uint32_t psm, uint32_t w,
                              uint32_t h); // lib/Kernel/Stubs/GS.cpp
 void ps2GsDumpDisplay(uint8_t *rdram, PS2Runtime *runtime, const char *path); // lib/Kernel/Stubs/GS.cpp
+void ps2GlUn5HiresRequest(int op, uint32_t tbp, uint32_t w, uint32_t h); // lib/gs/gs_gl_backend.cpp
 namespace
 {
     constexpr uint32_t kGlobalCamPtr = 0x61989Cu;
@@ -2618,6 +2619,11 @@ namespace
     void breakVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
     {
         const bool active = breakRd32(rdram, kBreakTask) != 0u;
+        // fim do efeito: o GL volta a usar a textura da VRAM em 15360 (o bloom do proximo UJ usa a mesma area)
+        static bool s_wasActive = false;
+        if (s_wasActive && !active)
+            ps2GlUn5HiresRequest(2, 0u, 0u, 0u);
+        s_wasActive = active;
         // a camera do modelo nao veio (efeito acabou no meio): a global volta depois de 2 vsyncs
         static uint32_t s_pend = 0, s_age = 0;
         s_age = g_breakPendingCam && g_breakPendingCam == s_pend ? s_age + 1u : 0u;
