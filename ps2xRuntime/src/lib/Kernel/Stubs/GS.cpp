@@ -1618,14 +1618,53 @@ void ps2GsStoreImageSnapshot(uint8_t *rdram, PS2Runtime *runtime, uint32_t sbp, 
     sn.valid = false;
     if (!runtime || !runtime->syncCoreSubsystems() || psm != 0u || w == 0u || h == 0u)
         return;
-    sn.data.assign(static_cast<size_t>(w) * h * 4u, 0u);
-    if (!storeImageRaw(rdram, runtime, sbp, fbw, psm, 0u, 0u, w, h, sn.data.data(), static_cast<uint32_t>(sn.data.size())))
+    // O print e a copia que o jogo faz do fb0 para o alvo (sprite 512x448 -> w x h, UV (0,448)-(512,0): invertida na
+    // vertical). Aqui ela sai da ultima tela inteira: o fb0 com o quadro anterior (cena + HUD) ou, se ele ja foi limpo,
+    // o fb112 (a tela exibida, 512 linhas). A area do alvo nessa hora guarda texturas, nao a tela.
+    std::vector<uint8_t> fb0(512u * 448u * 4u), fb112;
+    if (!storeImageRaw(rdram, runtime, 0u, 8u, 0u, 0u, 0u, 512u, 448u, fb0.data(), static_cast<uint32_t>(fb0.size())))
         return;
+    uint64_t lit = 0, samples = 0;
+    for (size_t k = 0; k < fb0.size(); k += 4u * 7u, ++samples)
+        lit += (fb0[k] | fb0[k + 1u] | fb0[k + 2u]) > 16u ? 1u : 0u;
+    const bool useFb0 = lit * 3u > samples; // mais de 1/3 aceso
+    const uint8_t *src = fb0.data();
+    uint32_t srcH = 448u;
+    if (!useFb0)
+    {
+        fb112.resize(512u * 512u * 4u);
+        if (!storeImageRaw(rdram, runtime, 112u * 32u, 8u, 0u, 0u, 0u, 512u, 512u, fb112.data(),
+                           static_cast<uint32_t>(fb112.size())))
+            return;
+        src = fb112.data();
+        srcH = 512u;
+    }
+    sn.data.assign(static_cast<size_t>(w) * h * 4u, 0u);
+    for (uint32_t dy = 0; dy < h; ++dy)
+    {
+        // invertida: a linha 0 do alvo vem do fim da tela; media da caixa de pixels que a linha/coluna cobre
+        const uint32_t ya = srcH - 1u - std::min(srcH - 1u, ((dy + 1u) * srcH - 1u) / h);
+        const uint32_t yb = srcH - 1u - std::min(srcH - 1u, (dy * srcH) / h);
+        for (uint32_t dx = 0; dx < w; ++dx)
+        {
+            const uint32_t x0 = (dx * 512u) / w, x1 = std::max(x0, ((dx + 1u) * 512u - 1u) / w);
+            uint32_t acc[3] = {}, n = 0;
+            for (uint32_t y = ya; y <= yb; ++y)
+                for (uint32_t x = x0; x <= x1; ++x, ++n)
+                    for (int c = 0; c < 3; ++c)
+                        acc[c] += src[(static_cast<size_t>(y) * 512u + x) * 4u + c];
+            uint8_t *o = sn.data.data() + (static_cast<size_t>(dy) * w + dx) * 4u;
+            for (int c = 0; c < 3; ++c)
+                o[c] = static_cast<uint8_t>(acc[c] / std::max(1u, n));
+            o[3] = 0x80u;
+        }
+    }
     sn.sbp = sbp;
     sn.fbw = fbw;
     sn.psm = psm;
     sn.w = w;
     sn.h = h;
     sn.valid = true;
-    std::fprintf(stderr, "[GS storeimage] foto de sbp=%u %ux%u guardada\n", sbp, w, h);
+    std::fprintf(stderr, "[GS storeimage] foto de sbp=%u %ux%u feita do %s (fb0 aceso %.0f%%)\n", sbp, w, h,
+                 useFb0 ? "fb0" : "fb112", samples ? 100.0 * static_cast<double>(lit) / static_cast<double>(samples) : 0.0);
 }
