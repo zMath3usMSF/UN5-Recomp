@@ -104,6 +104,42 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = un5FpsLerpK(v); }
 @replace 0x3cc2dc
     { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+# Mesmo molde do cursor segurado em outros menus (achados por varredura: funcao que le o controle, contador que desce 1
+# por quadro e so deixa o segurado passar em 0, recarregado com 4 a cada movimento = anda 1 a cada 5 quadros):
+# 0x39ae40 (+0x40), 0x39d5f0 (+0x2C, recargas em 0x39cf60/0x39d4b0), BTL 0x8922a0 (+0x18), 0x89c3e0 (+0x4A),
+# 0x89e1d0 (+0x40). Recarga 5k-1.
+@replace 0x39afac
+    SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
+@replace 0x39b08c
+    SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
+@replace 0x39d0b8
+    SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
+@replace 0x39d564
+    SET_GPR_S32(ctx, 3, (int32_t)((5 << g_un5FpsShift) - 1));
+@replace BTL:0x892538
+    SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
+@replace BTL:0x8926b0
+    SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
+@replace BTL:0x892860
+    SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
+@replace BTL:0x8928cc
+    SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
+@replace BTL:0x89c734
+    SET_GPR_S32(ctx, 3, (int32_t)((5 << g_un5FpsShift) - 1));
+@replace BTL:0x89c76c
+    SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
+@replace BTL:0x89e2a8
+    SET_GPR_S32(ctx, 3, (int32_t)((5 << g_un5FpsShift) - 1));
+@replace BTL:0x89e46c
+    SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
+
+# Aleatorio da selecao (bola; roleta 0x3c8eb0, e 0x3c9a90 no outro modo): o quadro 0x3cbff0 zera a trava +0x48 todo
+# quadro e a roleta sorteia quando o contador +0x44 passa de 0 (um sorteio a cada 2 quadros, 15 por segundo). Agora
+# sorteia com +0x44 >= 2k-1 (a cada 2k quadros).
+@cond 0x3c8eec
+    GPR_S64(ctx, 3) < (int64_t)((2 << g_un5FpsShift) - 1)
+@cond 0x3c9ad4
+    GPR_S64(ctx, 3) >= (int64_t)((2 << g_un5FpsShift) - 1)
 
 # Avanco das animacoes (0x1bf9a0, move $s2, $a1): o delta por quadro (8.8, 0x100 = 1 quadro) dividido pelo fator.
 # (g_un5FpsAnimFull: dentro das funcoes que rodam numa de cada k chamadas, como o JanKenPon, o delta fica inteiro.)
