@@ -1668,3 +1668,21 @@ void ps2GsStoreImageSnapshot(uint8_t *rdram, PS2Runtime *runtime, uint32_t sbp, 
     std::fprintf(stderr, "[GS storeimage] foto de sbp=%u %ux%u feita do %s (fb0 aceso %.0f%%)\n", sbp, w, h,
                  useFb0 ? "fb0" : "fb112", samples ? 100.0 * static_cast<double>(lit) / static_cast<double>(samples) : 0.0);
 }
+
+// [diag] UN5: grava a tela exibida (fb112, 512x512) em path (PPM)
+void ps2GsDumpDisplay(uint8_t *rdram, PS2Runtime *runtime, const char *path)
+{
+    using namespace ps2_stubs;
+    if (!runtime || !runtime->syncCoreSubsystems())
+        return;
+    std::vector<uint8_t> px(512u * 512u * 4u);
+    if (!storeImageRaw(rdram, runtime, 112u * 32u, 8u, 0u, 0u, 0u, 512u, 512u, px.data(), static_cast<uint32_t>(px.size())))
+        return;
+    if (FILE *f = std::fopen(path, "wb"))
+    {
+        std::fprintf(f, "P6\n512 512\n255\n");
+        for (size_t i = 0; i < 512u * 512u; ++i)
+            std::fwrite(px.data() + i * 4u, 1, 3, f);
+        std::fclose(f);
+    }
+}

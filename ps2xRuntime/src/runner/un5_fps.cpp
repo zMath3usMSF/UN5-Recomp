@@ -2535,6 +2535,7 @@ PS2_REGISTER_GAME_OVERRIDE("UN5 fps", "SLES_556.05", 0x00100008u, 0u, applyUn5Fp
 int un5WideOn(); // un5_overrides.cpp
 void ps2GsStoreImageSnapshot(uint8_t *rdram, PS2Runtime *runtime, uint32_t sbp, uint32_t fbw, uint32_t psm, uint32_t w,
                              uint32_t h); // lib/Kernel/Stubs/GS.cpp
+void ps2GsDumpDisplay(uint8_t *rdram, PS2Runtime *runtime, const char *path); // lib/Kernel/Stubs/GS.cpp
 namespace
 {
     constexpr uint32_t kGlobalCamPtr = 0x61989Cu;
@@ -2589,9 +2590,33 @@ namespace
         g_breakStartOrig(rdram, ctx, runtime);
     }
 
-    void breakVsync(PS2Runtime &, uint8_t *rdram, uint64_t)
+    void breakVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
     {
-        breakWideUpdate(rdram, breakRd32(rdram, kBreakTask) != 0u);
+        const bool active = breakRd32(rdram, kBreakTask) != 0u;
+        breakWideUpdate(rdram, active);
+        // [diag] PS2_UN5_BREAK_SHOT=1: a tela exibida em alguns pontos do efeito (ps2_debug_dumps/quebra_<vsyncs>.ppm)
+        static const bool s_shots = std::getenv("PS2_UN5_BREAK_SHOT") != nullptr;
+        static uint64_t s_t0 = 0;
+        static bool s_was = false;
+        if (s_shots)
+        {
+            if (active && !s_was)
+                s_t0 = tick;
+            if (s_t0)
+            {
+                static const uint64_t kAt[] = {1, 3, 6, 10, 15, 20, 30, 45, 60, 90};
+                for (uint64_t at : kAt)
+                    if (tick - s_t0 == at)
+                    {
+                        char path[96];
+                        std::snprintf(path, sizeof(path), "ps2_debug_dumps/quebra_%03llu.ppm", (unsigned long long)at);
+                        ps2GsDumpDisplay(rdram, &runtime, path);
+                    }
+                if (tick - s_t0 > 90u)
+                    s_t0 = 0;
+            }
+        }
+        s_was = active;
     }
 
     void applyUn5Break(PS2Runtime &runtime)
