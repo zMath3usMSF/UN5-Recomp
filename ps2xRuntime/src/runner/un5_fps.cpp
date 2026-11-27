@@ -2579,6 +2579,27 @@ namespace
         }
     }
 
+    // [diag] PS2_UN5_BREAK_SHOT=1: cada montagem de projecao (0x10dd00(camera)) durante o efeito: camera, escala, ra
+    PS2Runtime::RecompiledFunction g_breakProjOrig = nullptr;
+    void breakProjHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x10dd00(camera)
+    {
+        if (ctx->pc == 0x0010DD00u && breakRd32(rdram, kBreakTask) != 0u)
+        {
+            static unsigned s_n = 0;
+            if (s_n < 300u)
+            {
+                ++s_n;
+                const uint32_t cam = getRegU32(ctx, 4);
+                const uint32_t sc = breakRd32(rdram, cam + 0x274u);
+                float f;
+                std::memcpy(&f, &sc, 4);
+                std::fprintf(stderr, "[UN5 break] projecao cam=0x%x escala=%.3f ra=0x%x global=0x%x\n", cam, f,
+                             getRegU32(ctx, 31), breakRd32(rdram, kGlobalCamPtr));
+            }
+        }
+        g_breakProjOrig(rdram, ctx, runtime);
+    }
+
     void breakStartHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x380440(lado)
     {
         if (ctx->pc == 0x00380440u && !g_ps2GuestUnwinding)
@@ -2629,6 +2650,12 @@ namespace
         if (g_breakStartOrig)
             runtime.replaceFunction(0x00380440u, &breakStartHook);
         ps2_game_overrides::addVsyncHook(&breakVsync);
+        if (std::getenv("PS2_UN5_BREAK_SHOT"))
+        {
+            g_breakProjOrig = runtime.lookupFunction(0x0010DD00u);
+            if (g_breakProjOrig)
+                runtime.replaceFunction(0x0010DD00u, &breakProjHook);
+        }
     }
 }
 PS2_REGISTER_GAME_OVERRIDE("UN5 strbreak", "SLES_556.05", 0x00100008u, 0u, applyUn5Break);
