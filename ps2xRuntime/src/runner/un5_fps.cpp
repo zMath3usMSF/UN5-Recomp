@@ -2655,8 +2655,52 @@ namespace
         s_was = active;
     }
 
+    // [diag] PS2_UN5_BREAK_SHOT=1: fases do desenho do efeito (0x37fe20(arg): 1 = imagem parada, -1 = quebra) e todo
+    // avanco de animacao (0x1bf9a0(anim, delta, a2)) da ANM_strbreak (*(gp-0x68)) enquanto o efeito existe
+    PS2Runtime::RecompiledFunction g_breakDrawOrig = nullptr, g_breakAnimOrig = nullptr;
+    void breakDrawDiag(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x37fe20(arg)
+    {
+        static int32_t s_last = 0x7FFFFFFF;
+        static unsigned s_n = 0;
+        const int32_t arg = static_cast<int32_t>(getRegU32(ctx, 4));
+        if (ctx->pc == 0x0037FE20u && s_n < 400u)
+        {
+            ++s_n;
+            const uint32_t anim = breakRd32(rdram, 0x617EF0u - 0x68u) & 0x01FFFFFFu;
+            std::fprintf(stderr, "[UN5 break] desenho arg=%d v%llu f%llu anim=0x%x +0x94=%04x +0x100=%08x%s\n", arg,
+                         (unsigned long long)g_un5FpsVsyncTick,
+                         (unsigned long long)g_ps2GameFrames.load(std::memory_order_relaxed), anim,
+                         anim ? (breakRd32(rdram, anim + 0x94u) & 0xFFFFu) : 0u, anim ? breakRd32(rdram, anim + 0x100u) : 0u,
+                         arg != s_last ? " <- fase" : "");
+            s_last = arg;
+        }
+        g_breakDrawOrig(rdram, ctx, runtime);
+    }
+    void breakAnimDiag(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1bf9a0(anim, delta, a2)
+    {
+        const uint32_t anim = getRegU32(ctx, 4) & 0x01FFFFFFu;
+        if (ctx->pc == 0x001BF9A0u && anim && anim == (breakRd32(rdram, 0x617EF0u - 0x68u) & 0x01FFFFFFu))
+        {
+            static unsigned s_n = 0;
+            if (s_n++ < 400u)
+                std::fprintf(stderr, "[UN5 break] avanco anim=0x%x delta=0x%x a2=%u ra=0x%x v%llu shift=%d animFull=%d\n", anim,
+                             getRegU32(ctx, 5), getRegU32(ctx, 6), getRegU32(ctx, 31),
+                             (unsigned long long)g_un5FpsVsyncTick, g_un5FpsShift, g_un5FpsAnimFull);
+        }
+        g_breakAnimOrig(rdram, ctx, runtime);
+    }
+
     void applyUn5Break(PS2Runtime &runtime)
     {
+        if (std::getenv("PS2_UN5_BREAK_SHOT"))
+        {
+            g_breakDrawOrig = runtime.lookupFunction(0x0037FE20u);
+            if (g_breakDrawOrig)
+                runtime.replaceFunction(0x0037FE20u, &breakDrawDiag);
+            g_breakAnimOrig = runtime.lookupFunction(0x001BF9A0u);
+            if (g_breakAnimOrig)
+                runtime.replaceFunction(0x001BF9A0u, &breakAnimDiag);
+        }
         if (const char *e = std::getenv("PS2_UN5_BREAK_SNAP"); e && e[0] == '0')
             g_breakSnap = false;
         if (const char *e = std::getenv("PS2_UN5_BREAK_WIDE"); e && e[0] == '0')
