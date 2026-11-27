@@ -133,6 +133,28 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @replace BTL:0x89e46c
     SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
 
+# Menu principal (update 0x396b90; +0x30 gatilho, +0x34 repeticao, +0x38 segurado, P1|P2): roda de modos. Segurar
+# cima/baixo (0x396340, segurado) so anda com a roda (+0x28) a menos de 0.1 do lugar; cada passo poe +-1.0 e o passo
+# linear 0x398bb0 (alvo f12, passo f13 por quadro: 0.1 na roda, 0.3 em 0x39ae40) a traz de volta. Passo / k.
+@replace 0x398bb0
+    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 4), 0)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[0] = f; }
+    ctx->f[13] = ctx->f[13] / (float)(1 << g_un5FpsShift);
+# Janela de menu (ccMenuWindow, usada nos menus do jogo todo): abrir/fechar conta +0x46 de N (+0x48) ate 0 por quadro
+# (0x390c10, progresso (N - resto) / N); setters 0x390a50 (abrir) e 0x390a90 (fechar) passam N*k. O pisca +0x4A
+# (0x390870, vai e volta 0..9) anda 1 a cada k quadros.
+@replace 0x390a50
+    WRITE16(ADD32(GPR_U32(ctx, 4), 72), (uint16_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@replace 0x390a54
+    WRITE16(ADD32(GPR_U32(ctx, 4), 70), (uint16_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@replace 0x390a90
+    WRITE16(ADD32(GPR_U32(ctx, 4), 72), (uint16_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@replace 0x390a94
+    WRITE16(ADD32(GPR_U32(ctx, 4), 70), (uint16_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@replace 0x390888
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+@replace 0x3908b4
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 4294967295u : 0u));
+
 # Aleatorio da selecao (bola; roleta 0x3c8eb0, e 0x3c9a90 no outro modo): o quadro 0x3cbff0 zera a trava +0x48 todo
 # quadro e a roleta sorteia quando o contador +0x44 passa de 0 (um sorteio a cada 2 quadros, 15 por segundo). Agora
 # sorteia com +0x44 >= 2k-1 (a cada 2k quadros).
