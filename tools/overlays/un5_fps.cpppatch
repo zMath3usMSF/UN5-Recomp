@@ -258,6 +258,36 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @replace ETC:0x6e6cbc
     { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6e6890 +0.2000
 
+# Cursor animado dos menus (0x38d790, via 0x38d920; 15 chamadores, achado amostrando o Shop): contador +0x0 de 0 a 100
+# (fases <10/<15/<20 e pisca pela paridade), 1 por quadro -> 1 a cada k quadros.
+@replace 0x38d7a4
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+# Repeticao do controle global do loop principal (0x1e6950, chamado por 0x1e6b20; contador por porta em gp-0x20C,
+# repeticao em +0x70): segurando o mesmo botao conta ate 15 e depois repete todo quadro. Agora conta ate 15k e, ao
+# repetir, o contador volta k-1 quadros (repete a cada k).
+@replace 0x1e6a70
+    {
+        const int64_t t = (int64_t)(15 << g_un5FpsShift);
+        SET_GPR_U64(ctx, 1, (GPR_S64(ctx, 4) < t) ? 1 : 0);
+        if (GPR_S64(ctx, 4) >= t && g_un5FpsShift)
+            WRITE8(GPR_U32(ctx, 5), (uint8_t)(t - ((1 << g_un5FpsShift) - 1)));
+    }
+# Letreiro de texto rolante (0x38e860): +0x30 += velocidade +0x34 por quadro (/k); espera +0x3A antes de rolar
+# (1 a cada k quadros).
+@replace 0x38e8bc
+    ctx->f[0] = FPU_ADD_S(ctx->f[0], ctx->f[1] / (float)(1 << g_un5FpsShift));
+@replace 0x38e940
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 4), un5FpsFrameStep() ? 1u : 0u));
+# Passos fixos de 0.05 por quadro nos menus 0x39a280 / 0x39ae40 / 0x39d5f0 (un5_stepscan.py): / k.
+@replace 0x39a2f0
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace 0x39b0fc
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace 0x39d770
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace 0x39da90
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+
 # Aleatorio da selecao (bola; roleta 0x3c8eb0, e 0x3c9a90 no outro modo): o quadro 0x3cbff0 zera a trava +0x48 todo
 # quadro e a roleta sorteia quando o contador +0x44 passa de 0 (um sorteio a cada 2 quadros, 15 por segundo). Agora
 # sorteia com +0x44 >= 2k-1 (a cada 2k quadros).
