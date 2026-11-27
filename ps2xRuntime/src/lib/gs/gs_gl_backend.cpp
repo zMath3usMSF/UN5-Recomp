@@ -2953,19 +2953,26 @@ struct GSGLBackend::Impl
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, dw, dh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, fboFor(t.tex, 0));
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fboFor(hiresTex, 0));
-        glDisable(GL_SCISSOR_TEST);
-        // linha 0 do print = fim da tela (a copia do jogo vai de v 448 a 0)
-        glBlitFramebuffer(0, 0, 512 * S, 448 * S, 0, dh, dw, 0, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        // a tela inteira na resolucao interna, lida direto do alvo (como a descida com S = 1; o glBlitFramebuffer daqui
+        // saia preto)
+        const GLsizei sw = 512 * S, sh = 448 * S;
+        std::vector<uint8_t> src(static_cast<size_t>(sw) * sh * 4u);
+        glBindFramebuffer(GL_FRAMEBUFFER, fboFor(t.tex, 0));
+        glReadPixels(0, 0, sw, sh, GL_RGBA, GL_UNSIGNED_BYTE, src.data());
+        // linha 0 do print = fim da tela (a copia do jogo vai de v 448 a 0); 448 linhas esticadas para as dh
         std::vector<uint8_t> px(static_cast<size_t>(dw) * dh * 4u);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, fboFor(hiresTex, 0));
-        glReadPixels(0, 0, dw, dh, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
-        for (size_t i = 0; i < px.size(); i += 4u)
+        for (GLsizei y = 0; y < dh; ++y)
         {
-            const uint32_t g = (px[i] * 0x4Du + px[i + 1u] * 0x97u + px[i + 2u] * 0x1Cu) >> 8;
-            px[i] = px[i + 1u] = px[i + 2u] = static_cast<uint8_t>(g);
-            px[i + 3u] = 0x80u;
+            const GLsizei sy = sh - 1 - std::min<GLsizei>(sh - 1, static_cast<GLsizei>((static_cast<int64_t>(y) * sh) / dh));
+            const uint8_t *row = src.data() + static_cast<size_t>(sy) * sw * 4u;
+            uint8_t *o = px.data() + static_cast<size_t>(y) * dw * 4u;
+            for (GLsizei x = 0; x < dw; ++x, o += 4)
+            {
+                const uint8_t *p = row + static_cast<size_t>((static_cast<int64_t>(x) * sw) / dw) * 4u;
+                const uint32_t g = (p[0] * 0x4Du + p[1] * 0x97u + p[2] * 0x1Cu) >> 8;
+                o[0] = o[1] = o[2] = static_cast<uint8_t>(g);
+                o[3] = 0x80u;
+            }
         }
         glBindTexture(GL_TEXTURE_2D, hiresTex);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, dw, dh, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
