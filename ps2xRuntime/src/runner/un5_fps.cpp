@@ -2528,10 +2528,11 @@ PS2_REGISTER_GAME_OVERRIDE("UN5 fps", "SLES_556.05", 0x00100008u, 0u, applyUn5Fp
 // 0x782170) nao desenha a cena (so HUD + flash), entao a copia saia so com o HUD. Na entrada de 0x380440 (inicio do
 // efeito) GS.cpp monta a mesma copia (reduzida, invertida) da ultima tela inteira e o proximo sceGsExecStoreImage dela
 // recebe essa foto. PS2_UN5_BREAK_SNAP=0 desliga.
-// Widescreen: os cacos (modelo BLT_strbreak, animacao ANM_strbreak) sao desenhados pela camera global *(0x61989C)
-// (as cameras gp-0x7C/-0x78 do efeito apontam para ela em +0x3C), cuja escala x +0x274 e 0.75 no widescreen: o modelo,
-// feito para cobrir o 4:3, ficava no meio. Enquanto o efeito existe (tarefa gp-0x5C) a escala vai para 1.0 (a luta
-// fica parada) e volta a 0.75 quando ele termina. PS2_UN5_BREAK_WIDE=0 desliga.
+// Widescreen: a imagem e os cacos (BLT_strbreak, ANM_strbreak) sao modelos 3D feitos para cobrir o 4:3; as cameras
+// que os projetam tem escala x +0x274 = 0.75 no widescreen e ficavam no meio. Enquanto o efeito existe (tarefa gp-0x5C)
+// toda projecao montada (0x10dd00) com 0.75 sai com 1.0 (a luta fica parada; o HUD usa a matriz 2D, nao essa escala). O
+// flip do widescreen (un5_overrides.cpp) grava 0.75 na camera principal a cada quadro, por isso a troca e feita em cada
+// montagem; no fim do efeito as outras cameras trocadas voltam a 0.75. PS2_UN5_BREAK_WIDE=0 desliga.
 int un5WideOn(); // un5_overrides.cpp
 void ps2GsStoreImageSnapshot(uint8_t *rdram, PS2Runtime *runtime, uint32_t sbp, uint32_t fbw, uint32_t psm, uint32_t w,
                              uint32_t h); // lib/Kernel/Stubs/GS.cpp
@@ -2543,7 +2544,7 @@ namespace
     constexpr uint32_t kWideScale = 0x3F400000u, kFullScale = 0x3F800000u; // 0.75, 1.0
     PS2Runtime::RecompiledFunction g_breakStartOrig = nullptr;
     bool g_breakSnap = true, g_breakWide = true;
-    uint32_t g_breakCam = 0; // camera com a escala trocada para 1.0 (0 = nenhuma)
+    std::vector<uint32_t> g_breakCams; // cameras com a escala trocada para 1.0 durante o efeito
 
     uint32_t breakRd32(const uint8_t *rdram, uint32_t a)
     {
@@ -2559,41 +2560,34 @@ namespace
         if (a >= 0x1000u && a + 4u <= PS2_RAM_SIZE)
             std::memcpy(rdram + a, &v, 4u);
     }
-    // escala da camera global: 1.0 durante o efeito no widescreen, 0.75 de volta depois
-    void breakWideUpdate(uint8_t *rdram, bool active)
+    // fim do efeito: as cameras trocadas (que ainda estao em 1.0) voltam a 0.75
+    void breakWideRestore(uint8_t *rdram)
     {
-        if (active && g_breakWide && un5WideOn() && !g_breakCam)
-        {
-            const uint32_t cam = breakRd32(rdram, kGlobalCamPtr) & 0x01FFFFFFu;
-            if (cam && breakRd32(rdram, cam + 0x274u) == kWideScale)
-            {
-                breakWr32(rdram, cam + 0x274u, kFullScale);
-                g_breakCam = cam;
-            }
-        }
-        else if (!active && g_breakCam)
-        {
-            if (breakRd32(rdram, g_breakCam + 0x274u) == kFullScale && un5WideOn())
-                breakWr32(rdram, g_breakCam + 0x274u, kWideScale);
-            g_breakCam = 0;
-        }
+        for (uint32_t cam : g_breakCams)
+            if (breakRd32(rdram, cam + 0x274u) == kFullScale && un5WideOn())
+                breakWr32(rdram, cam + 0x274u, kWideScale);
+        g_breakCams.clear();
     }
 
-    // [diag] PS2_UN5_BREAK_SHOT=1: cada montagem de projecao (0x10dd00(camera)) durante o efeito: camera, escala, ra
     PS2Runtime::RecompiledFunction g_breakProjOrig = nullptr;
     void breakProjHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x10dd00(camera)
     {
-        if (ctx->pc == 0x0010DD00u && breakRd32(rdram, kBreakTask) != 0u)
+        if (ctx->pc == 0x0010DD00u && breakRd32(rdram, kBreakTask) != 0u && un5WideOn())
         {
+            const uint32_t cam = getRegU32(ctx, 4) & 0x01FFFFFFu;
+            if (breakRd32(rdram, cam + 0x274u) == kWideScale)
+            {
+                breakWr32(rdram, cam + 0x274u, kFullScale);
+                if (std::find(g_breakCams.begin(), g_breakCams.end(), cam) == g_breakCams.end())
+                    g_breakCams.push_back(cam);
+            }
+            // [diag] PS2_UN5_BREAK_SHOT=1: camera e quem montou
+            static const bool s_log = std::getenv("PS2_UN5_BREAK_SHOT") != nullptr;
             static unsigned s_n = 0;
-            if (s_n < 300u)
+            if (s_log && s_n < 40u)
             {
                 ++s_n;
-                const uint32_t cam = getRegU32(ctx, 4);
-                const uint32_t sc = breakRd32(rdram, cam + 0x274u);
-                float f;
-                std::memcpy(&f, &sc, 4);
-                std::fprintf(stderr, "[UN5 break] projecao cam=0x%x escala=%.3f ra=0x%x global=0x%x\n", cam, f,
+                std::fprintf(stderr, "[UN5 break] projecao cam=0x%x ra=0x%x global=0x%x (1.0)\n", cam,
                              getRegU32(ctx, 31), breakRd32(rdram, kGlobalCamPtr));
             }
         }
@@ -2606,7 +2600,6 @@ namespace
         {
             if (g_breakSnap)
                 ps2GsStoreImageSnapshot(rdram, runtime, 15360u, 4u, 0u, 256u, 256u);
-            breakWideUpdate(rdram, true);
         }
         g_breakStartOrig(rdram, ctx, runtime);
     }
@@ -2614,7 +2607,8 @@ namespace
     void breakVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
     {
         const bool active = breakRd32(rdram, kBreakTask) != 0u;
-        breakWideUpdate(rdram, active);
+        if (!active && !g_breakCams.empty())
+            breakWideRestore(rdram);
         // [diag] PS2_UN5_BREAK_SHOT=1: a tela exibida em alguns pontos do efeito (ps2_debug_dumps/quebra_<vsyncs>.ppm)
         static const bool s_shots = std::getenv("PS2_UN5_BREAK_SHOT") != nullptr;
         static uint64_t s_t0 = 0;
@@ -2650,7 +2644,7 @@ namespace
         if (g_breakStartOrig)
             runtime.replaceFunction(0x00380440u, &breakStartHook);
         ps2_game_overrides::addVsyncHook(&breakVsync);
-        if (std::getenv("PS2_UN5_BREAK_SHOT"))
+        if (g_breakWide)
         {
             g_breakProjOrig = runtime.lookupFunction(0x0010DD00u);
             if (g_breakProjOrig)
