@@ -87,6 +87,24 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     if (g_un5FpsShift)
         WRITE8(ADD32(GPR_U32(ctx, 3), 68), (uint8_t)((15 << g_un5FpsShift) - ((1 << g_un5FpsShift) - 1)));
 
+# Selecao de personagens (update 0x3c8680: +0x50 gatilho, +0x58 segurado; +0x5C = gatilho, ou gatilho|segurado com o
+# contador +0x60 em 0, que desce 1 por quadro). Mover o cursor (0x3c8b50 grade, 0x3c9d80) poe +0x60 = 4: segurando,
+# anda 1 a cada 5 quadros. Agora 5k-1 (a cada 5k quadros, 6 por segundo como a 30).
+@replace 0x3c8b68
+    SET_GPR_S32(ctx, 7, (int32_t)((5 << g_un5FpsShift) - 1));
+@replace 0x3c9da8
+    SET_GPR_S32(ctx, 3, (int32_t)((5 << g_un5FpsShift) - 1));
+# 0x3cbff0 (quadro da selecao): passo 0.2 por quadro do fade +0x6C e da rolagem da grade +0x28/+0x38 (o cursor so anda
+# de novo com |+0x28| <= 1), 0.2/k; +0xBC aproxima de 1 com fator 0.02 (LerpK); +0x64 (pisca) +0.03 por quadro, /k.
+@replace 0x3cc188
+    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[2] = v / (float)(1 << g_un5FpsShift); }
+@replace 0x3cc1c4
+    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[2] = v / (float)(1 << g_un5FpsShift); }
+@replace 0x3cc2a8
+    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = un5FpsLerpK(v); }
+@replace 0x3cc2dc
+    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+
 # Avanco das animacoes (0x1bf9a0, move $s2, $a1): o delta por quadro (8.8, 0x100 = 1 quadro) dividido pelo fator.
 # (g_un5FpsAnimFull: dentro das funcoes que rodam numa de cada k chamadas, como o JanKenPon, o delta fica inteiro.)
 @replace 0x1bf9dc
