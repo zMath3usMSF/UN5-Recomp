@@ -2969,6 +2969,24 @@ struct GSGLBackend::Impl
         }
         glBindTexture(GL_TEXTURE_2D, hiresTex);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, dw, dh, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+        // [diag] PS2_STOREIMAGE_DUMP=1: a imagem montada (reduzida para 256x256) e o estado do alvo fb0
+        static const bool s_dump = std::getenv("PS2_STOREIMAGE_DUMP") != nullptr;
+        if (s_dump)
+        {
+            uint64_t sum = 0;
+            for (size_t i = 0; i < px.size(); i += 4u)
+                sum += px[i];
+            std::fprintf(stderr, "[GS gl] print em alta: fb0 texW=%u rows=%u gpuDirty=%d stale=%d S=%d media=%.1f\n", t.texW,
+                         t.rows, t.gpuDirty ? 1 : 0, t.stale ? 1 : 0, S, static_cast<double>(sum) / static_cast<double>(px.size() / 4u));
+            if (FILE *f = std::fopen("ps2_debug_dumps/print_alta.ppm", "wb"))
+            {
+                std::fprintf(f, "P6\n%u %u\n255\n", w, h);
+                for (uint32_t y = 0; y < h; ++y)
+                    for (uint32_t x = 0; x < w; ++x)
+                        std::fwrite(px.data() + (static_cast<size_t>(y) * hiresScale * dw + static_cast<size_t>(x) * hiresScale) * 4u, 1, 3, f);
+                std::fclose(f);
+            }
+        }
         gc.tex = ~0u;
         glDirty = true;
         hiresOn = true;
