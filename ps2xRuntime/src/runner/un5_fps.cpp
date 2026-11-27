@@ -2523,30 +2523,87 @@ uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested)
 
 PS2_REGISTER_GAME_OVERRIDE("UN5 fps", "SLES_556.05", 0x00100008u, 0u, applyUn5Fps);
 
-// Bloqueio de UJ (efeito de quebra, strmcmn.ccs): o print dos cacos e o alvo 256x256 em 15360 (buffer do bloom do UJ),
-// baixado pela tarefa do efeito (0x37ffb0 -> 0x10f9a0). No PS2 o download ainda pega a copia do ultimo quadro com a
-// cena (a GS roda a lista de um quadro no seguinte); aqui a lista do quadro do bloqueio (estado 5 de 0x782170: sem a
-// cena, so HUD + flash) ja passou pela GS. Na entrada de 0x380440 (inicio do efeito) a area e fotografada e o proximo
-// sceGsExecStoreImage dela recebe a foto (GS.cpp). PS2_UN5_BREAK_SNAP=0 desliga.
+// Bloqueio de UJ (efeito de quebra, strmcmn.ccs): o print dos cacos e o alvo 256x256 em 15360, baixado pela tarefa do
+// efeito (0x37ffb0 -> 0x10f9a0) depois que a lista do quadro do bloqueio copia o fb0 para la. Esse quadro (estado 5 de
+// 0x782170) nao desenha a cena (so HUD + flash), entao a copia saia so com o HUD. Na entrada de 0x380440 (inicio do
+// efeito) GS.cpp monta a mesma copia (reduzida, invertida) da ultima tela inteira e o proximo sceGsExecStoreImage dela
+// recebe essa foto. PS2_UN5_BREAK_SNAP=0 desliga.
+// Widescreen: os cacos (modelo BLT_strbreak, animacao ANM_strbreak) sao desenhados pela camera global *(0x61989C)
+// (as cameras gp-0x7C/-0x78 do efeito apontam para ela em +0x3C), cuja escala x +0x274 e 0.75 no widescreen: o modelo,
+// feito para cobrir o 4:3, ficava no meio. Enquanto o efeito existe (tarefa gp-0x5C) a escala vai para 1.0 (a luta
+// fica parada) e volta a 0.75 quando ele termina. PS2_UN5_BREAK_WIDE=0 desliga.
+int un5WideOn(); // un5_overrides.cpp
 void ps2GsStoreImageSnapshot(uint8_t *rdram, PS2Runtime *runtime, uint32_t sbp, uint32_t fbw, uint32_t psm, uint32_t w,
                              uint32_t h); // lib/Kernel/Stubs/GS.cpp
 namespace
 {
+    constexpr uint32_t kGlobalCamPtr = 0x61989Cu;
+    constexpr uint32_t kBreakTask = 0x617EF0u - 0x5Cu;
+    constexpr uint32_t kWideScale = 0x3F400000u, kFullScale = 0x3F800000u; // 0.75, 1.0
     PS2Runtime::RecompiledFunction g_breakStartOrig = nullptr;
+    bool g_breakSnap = true, g_breakWide = true;
+    uint32_t g_breakCam = 0; // camera com a escala trocada para 1.0 (0 = nenhuma)
+
+    uint32_t breakRd32(const uint8_t *rdram, uint32_t a)
+    {
+        uint32_t v = 0;
+        a &= 0x01FFFFFFu;
+        if (a >= 0x1000u && a + 4u <= PS2_RAM_SIZE)
+            std::memcpy(&v, rdram + a, 4u);
+        return v;
+    }
+    void breakWr32(uint8_t *rdram, uint32_t a, uint32_t v)
+    {
+        a &= 0x01FFFFFFu;
+        if (a >= 0x1000u && a + 4u <= PS2_RAM_SIZE)
+            std::memcpy(rdram + a, &v, 4u);
+    }
+    // escala da camera global: 1.0 durante o efeito no widescreen, 0.75 de volta depois
+    void breakWideUpdate(uint8_t *rdram, bool active)
+    {
+        if (active && g_breakWide && un5WideOn() && !g_breakCam)
+        {
+            const uint32_t cam = breakRd32(rdram, kGlobalCamPtr) & 0x01FFFFFFu;
+            if (cam && breakRd32(rdram, cam + 0x274u) == kWideScale)
+            {
+                breakWr32(rdram, cam + 0x274u, kFullScale);
+                g_breakCam = cam;
+            }
+        }
+        else if (!active && g_breakCam)
+        {
+            if (breakRd32(rdram, g_breakCam + 0x274u) == kFullScale && un5WideOn())
+                breakWr32(rdram, g_breakCam + 0x274u, kWideScale);
+            g_breakCam = 0;
+        }
+    }
+
     void breakStartHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x380440(lado)
     {
         if (ctx->pc == 0x00380440u && !g_ps2GuestUnwinding)
-            ps2GsStoreImageSnapshot(rdram, runtime, 15360u, 4u, 0u, 256u, 256u);
+        {
+            if (g_breakSnap)
+                ps2GsStoreImageSnapshot(rdram, runtime, 15360u, 4u, 0u, 256u, 256u);
+            breakWideUpdate(rdram, true);
+        }
         g_breakStartOrig(rdram, ctx, runtime);
+    }
+
+    void breakVsync(PS2Runtime &, uint8_t *rdram, uint64_t)
+    {
+        breakWideUpdate(rdram, breakRd32(rdram, kBreakTask) != 0u);
     }
 
     void applyUn5Break(PS2Runtime &runtime)
     {
         if (const char *e = std::getenv("PS2_UN5_BREAK_SNAP"); e && e[0] == '0')
-            return;
+            g_breakSnap = false;
+        if (const char *e = std::getenv("PS2_UN5_BREAK_WIDE"); e && e[0] == '0')
+            g_breakWide = false;
         g_breakStartOrig = runtime.lookupFunction(0x00380440u);
         if (g_breakStartOrig)
             runtime.replaceFunction(0x00380440u, &breakStartHook);
+        ps2_game_overrides::addVsyncHook(&breakVsync);
     }
 }
 PS2_REGISTER_GAME_OVERRIDE("UN5 strbreak", "SLES_556.05", 0x00100008u, 0u, applyUn5Break);
