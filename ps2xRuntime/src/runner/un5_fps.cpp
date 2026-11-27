@@ -783,7 +783,12 @@ namespace
     void ujAnimLog(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1bf9a0(anim, delta, a2)
     {
         const uint32_t a = getRegU32(ctx, 4) & 0x01FFFFFFu, d = getRegU32(ctx, 5), ra = getRegU32(ctx, 31);
-        if (const int fps = ujActiveFps(); fps > 25 && a && !g_un5FpsAnimFull)
+        // a ANM_strbreak do bloqueio de UJ (0x37fe20 -> 0x37ff58, anim em gp-0x68) e da luta, nao do stream: no ritmo do
+        // UJ ela parava a imagem em 2,5 quadros (0.83 por chamada ate passar de 1) em vez de 2,0, ja com os cacos
+        // separados, e quebrava a 25 quadros por segundo
+        uint32_t breakAnim = 0;
+        std::memcpy(&breakAnim, rdram + 0x617E88u, 4);
+        if (const int fps = ujActiveFps(); fps > 25 && a && !g_un5FpsAnimFull && a != (breakAnim & 0x01FFFFFFu))
         {
             uint32_t &carry = g_ujAnimCarry[a];
             const uint64_t num = static_cast<uint64_t>(d) * 25u + carry;
