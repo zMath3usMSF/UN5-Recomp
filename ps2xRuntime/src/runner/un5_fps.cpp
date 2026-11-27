@@ -2561,25 +2561,48 @@ namespace
     }
 
     PS2Runtime::RecompiledFunction g_breakProjOrig = nullptr;
+    uint32_t g_breakPendingCam = 0; // camera global em 1.0 esperando a montagem da camera do modelo
+    void breakPendingRestore(uint8_t *rdram)
+    {
+        if (g_breakPendingCam && breakRd32(rdram, g_breakPendingCam + 0x274u) == kFullScale)
+            breakWr32(rdram, g_breakPendingCam + 0x274u, kWideScale);
+        g_breakPendingCam = 0;
+    }
     void breakProjHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x10e430(camera, ...)
     {
-        const uint32_t cam = getRegU32(ctx, 4) & 0x01FFFFFFu;
-        const bool stretch = ctx->pc == 0x0010E430u && getRegU32(ctx, 31) == 0x0037FEB8u && un5WideOn() && cam &&
-                             breakRd32(rdram, cam + 0x274u) == kWideScale;
-        if (stretch)
+        const uint32_t cam = getRegU32(ctx, 4) & 0x01FFFFFFu, ra = getRegU32(ctx, 31);
+        const bool entry = ctx->pc == 0x0010E430u;
+        // 0x37fe20 monta a camera global (ra 0x37feb8) e depois o desenho do modelo (0x1bff50) monta a camera dele
+        // (ra 0x1c0188), que copia a escala da global (0x1c03f4): a global fica em 1.0 ate essa segunda montagem
+        if (entry && g_breakPendingCam && ra != 0x001C0188u)
+            breakPendingRestore(rdram);
+        const bool global = entry && ra == 0x0037FEB8u && un5WideOn() && cam &&
+                            breakRd32(rdram, cam + 0x274u) == kWideScale;
+        const bool model = entry && ra == 0x001C0188u && g_breakPendingCam != 0u && cam;
+        if (global)
+            breakWr32(rdram, cam + 0x274u, kFullScale);
+        if (model && breakRd32(rdram, cam + 0x274u) == kWideScale)
             breakWr32(rdram, cam + 0x274u, kFullScale);
         // [diag] PS2_UN5_BREAK_SHOT=1: montagens durante o efeito (camera, quem chamou)
         static const bool s_log = std::getenv("PS2_UN5_BREAK_SHOT") != nullptr;
-        if (s_log && ctx->pc == 0x0010E430u && breakRd32(rdram, kBreakTask) != 0u)
+        if (s_log && entry && breakRd32(rdram, kBreakTask) != 0u)
         {
             static unsigned s_n = 0;
             if (s_n++ < 60u)
-                std::fprintf(stderr, "[UN5 break] 0x10e430 cam=0x%x ra=0x%x global=0x%x%s\n", cam, getRegU32(ctx, 31),
-                             breakRd32(rdram, kGlobalCamPtr), stretch ? " (1.0)" : "");
+                std::fprintf(stderr, "[UN5 break] 0x10e430 cam=0x%x ra=0x%x global=0x%x%s\n", cam, ra,
+                             breakRd32(rdram, kGlobalCamPtr), global || model ? " (1.0)" : "");
         }
         g_breakProjOrig(rdram, ctx, runtime);
-        if (stretch && !g_ps2GuestUnwinding && breakRd32(rdram, cam + 0x274u) == kFullScale)
-            breakWr32(rdram, cam + 0x274u, kWideScale);
+        if (g_ps2GuestUnwinding)
+            return;
+        if (global)
+            g_breakPendingCam = cam;
+        if (model)
+        {
+            if (breakRd32(rdram, cam + 0x274u) == kFullScale)
+                breakWr32(rdram, cam + 0x274u, kWideScale);
+            breakPendingRestore(rdram);
+        }
     }
 
     void breakStartHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x380440(lado)
@@ -2595,6 +2618,12 @@ namespace
     void breakVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
     {
         const bool active = breakRd32(rdram, kBreakTask) != 0u;
+        // a camera do modelo nao veio (efeito acabou no meio): a global volta depois de 2 vsyncs
+        static uint32_t s_pend = 0, s_age = 0;
+        s_age = g_breakPendingCam && g_breakPendingCam == s_pend ? s_age + 1u : 0u;
+        s_pend = g_breakPendingCam;
+        if (s_age >= 2u)
+            breakPendingRestore(rdram);
         // [diag] PS2_UN5_BREAK_SHOT=1: a tela exibida em alguns pontos do efeito (ps2_debug_dumps/quebra_<vsyncs>.ppm)
         static const bool s_shots = std::getenv("PS2_UN5_BREAK_SHOT") != nullptr;
         static uint64_t s_t0 = 0;
