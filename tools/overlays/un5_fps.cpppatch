@@ -154,6 +154,15 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     WRITE16(ADD32(GPR_U32(ctx, 4), 70), (uint16_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
 @replace 0x390888
     SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+# Janela de opcoes (Sim/Nao: confirmacao de saida do Collection etc.) fecha em 0x391f50 gravando 8 direto, sem o setter.
+@replace 0x391fb4
+    WRITE16(ADD32(GPR_U32(ctx, 4), 72), (uint16_t)(GPR_U32(ctx, 2) << g_un5FpsShift));
+@replace 0x391fb8
+    WRITE16(ADD32(GPR_U32(ctx, 4), 70), (uint16_t)(GPR_U32(ctx, 2) << g_un5FpsShift));
+# Ao abrir, 0x390c10 tambem usa N como margem em pixels (retangulo N maior de cada lado, pula para o final no fim):
+# com N*k a margem e o pulo ficavam k vezes maiores. Margem = N original.
+@replace 0x390cac
+    ctx->f[20] = ctx->f[21] / (float)(1 << g_un5FpsShift);
 @replace 0x3908b4
     SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 4294967295u : 0u));
 
