@@ -1255,6 +1255,44 @@ namespace
         g_wideFxOrig(rdram, ctx, runtime);
     }
 
+    // Widescreen: cenas 3D dentro de molduras do Collection (Music, Characters > Figure/Ultimate Jutsu/Voice): o ETC monta
+    // a camera com 0x10e670(cam, x, y, largura, altura, centro x/y, escala x/y) num retangulo menor que a tela, em
+    // coordenadas 4:3 (512x384), enquanto a moldura (HUD) e escalada 0,75 em torno do centro: o modelo vazava da
+    // moldura. O retangulo vai para o espaco da HUD e a escala X fica 0,75 (proporcao certa depois do 16:9).
+    PS2Runtime::RecompiledFunction g_wideInsetOrig = nullptr;
+    void wideInsetCamHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x10e670
+    {
+        const uint32_t ra = getRegU32(ctx, 31);
+        // [diag] PS2_WIDE_LOG: cameras montadas pelo ETC (mudancas) em un5_wide_bg.txt
+        static const bool s_log = std::getenv("PS2_WIDE_LOG") != nullptr;
+        if (s_log && ctx->pc == 0x0010E670u && ra >= 0x6C6D00u && ra < 0x6F0C00u)
+        {
+            static uint32_t s_lastRa = 0;
+            static float s_last[8] = {};
+            const float cur[8] = {ctx->f[12], ctx->f[13], ctx->f[14], ctx->f[15], ctx->f[16], ctx->f[17], ctx->f[18], ctx->f[19]};
+            if (ra != s_lastRa || std::memcmp(cur, s_last, sizeof(cur)) != 0)
+                if (FILE *lf = std::fopen("un5_wide_bg.txt", "a"))
+                {
+                    std::fprintf(lf, "v%llu CAM ra=%06x cam=%06x x=%g y=%g w=%g h=%g cx=%g cy=%g sx=%g sy=%g\n",
+                                 (unsigned long long)g_un5FpsVsyncTick, ra, getRegU32(ctx, 4) & 0x01FFFFFFu, cur[0], cur[1],
+                                 cur[2], cur[3], cur[4], cur[5], cur[6], cur[7]);
+                    std::fclose(lf);
+                }
+            s_lastRa = ra;
+            std::memcpy(s_last, cur, sizeof(cur));
+        }
+        if (ctx->pc == 0x0010E670u && un5WideOn() && ra >= 0x6C6D00u && ra < 0x6F0C00u && ctx->f[14] > 0.0f &&
+            ctx->f[14] < 500.0f && ctx->f[18] == 1.0f && rdram[0x6C6D04u] == 3u)
+        {
+            constexpr float k = 0.75f;
+            ctx->f[12] = 256.0f + (ctx->f[12] + ctx->f[14] * 0.5f - 256.0f) * k - ctx->f[14] * k * 0.5f;
+            ctx->f[14] *= k;
+            ctx->f[16] *= k;
+            ctx->f[18] = k;
+        }
+        g_wideInsetOrig(rdram, ctx, runtime);
+    }
+
     void ujStreamLog(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1b92c0(anim, frame, alvo)
     {
         const uint32_t a = getRegU32(ctx, 4) & 0x01FFFFFFu, f0 = getRegU32(ctx, 5), f1 = getRegU32(ctx, 6), ra = getRegU32(ctx, 31);
@@ -1574,6 +1612,12 @@ namespace
             g_wideFxOrig = runtime.lookupFunction(0x00184E60u);
             if (g_wideFxOrig)
                 runtime.replaceFunction(0x00184E60u, &wideScreenFxHook);
+        }
+        if (!g_wideInsetOrig)
+        {
+            g_wideInsetOrig = runtime.lookupFunction(0x0010E670u);
+            if (g_wideInsetOrig)
+                runtime.replaceFunction(0x0010E670u, &wideInsetCamHook);
         }
         // [diag] com PS2_GS_TRACE=1: captura da GS 3 s depois de cada UJ terminar (gs_trace/captura_N), para comparar o
         // quadro depois do ultimo UJ bom com o do primeiro bugado. PS2_UN5_UJ_SHOT=0 desliga.
