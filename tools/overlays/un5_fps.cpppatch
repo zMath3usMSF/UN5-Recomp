@@ -317,6 +317,11 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6c9f84
     SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsEtcStep() ? 1u : 0u));
+# Collection rodando Characters (0x6daa60, filho em +0x54): no Back o filho devolve 2, o pai liga +0x48 e conta +0x4C
+# ate 16 antes do fade +0x44 da tela principal; o filho espera os mesmos 16 (0x6c9f84) para sair. So o filho era
+# escalado: a 60/120 a tela principal entrava no meio da saida de Characters (Movie/Music nao passam por aqui).
+@replace ETC:0x6daa8c
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6d9020
     SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6e3a88
