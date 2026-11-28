@@ -96,6 +96,11 @@ SCOPE.update({n: '3EYE/ENDDEMO' for n in ('MDL_haikei', 'MDL_black_panel', 'MDL_
 ENDDEMO_LEAVES = {f'OBJ_leaf{i:02d}' for i in range(1, 7)}
 ANIM_ROOTS |= ENDDEMO_LEAVES
 SCOPE.update({n: '3EYE/ENDDEMO' for n in ENDDEMO_LEAVES})
+# HOME (Collection): pincel da troca de tela (ANM_home_flash_a/b), 4 faixas (retangulo -2088..2088 + rabo ate ~2585)
+# que andam de x=783 a -30 e no fim cobriam so ate ~+293 (faixa sem pincel na borda direita do 16:9). So a ponta de
+# tras (x >= 2088) vai EDGE_SHIFT para a direita: escalar a faixa inteira mostrava a ponta reta da frente no 16:9.
+TAIL_SHIFT = {f'MDL_hf_{i:02d}': 2088 for i in range(1, 5)}
+SCOPE.update({n: 'HOME' for n in TAIL_SHIFT})
 
 
 def in_scope(name, base):
@@ -180,6 +185,18 @@ def widen(data, factor, log, base=''):
         m = ccslib.parse_model(ccs, c)
         if c.name in EDGE:
             changed += widen_edge(ccs, c, m, log)
+            continue
+        if c.name in TAIL_SHIFT and in_scope(c.name, base):
+            d = round(EDGE_SHIFT * 4096 / m['scale'])
+            for i, me in enumerate(m['meshes']):
+                v = ccslib.verts(ccs, me)
+                n = 0
+                for k, (x, y, z) in enumerate(v):
+                    if x >= TAIL_SHIFT[c.name]:
+                        struct.pack_into('<h', data, me.pos_off + k * 6, x + d)
+                        n += 1
+                log(f'    {c.name} mesh{i} {n}/{len(v)}v x >= {TAIL_SHIFT[c.name]} + {d}')
+            changed += 1
             continue
         for i, me in enumerate(m['meshes']):
             v = ccslib.verts(ccs, me)
