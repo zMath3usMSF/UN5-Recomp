@@ -28,6 +28,9 @@ import sys
 import ccslib
 
 FILES = ['OPTION', 'OUGI', 'BATTLEGAUGE', 'CMN/GAUGE', 'CHARSEL1', 'ADV/ADVGAUGE', 'VS', 'MODESEL1', 'TITLE', 'SHOP', 'HOME', '3EYE/ENDDEMO', 'XNINKA']
+# telas de loading (animacao do canto inferior direito, ANM_xloada): o grupo inteiro vai para a borda do 16:9
+LOADING_FILES = [f'LOADING/LOADING{i:02d}' for i in range(14)]
+FILES += LOADING_FILES
 
 # model name -> factor (None = default), applied even when the heuristic misses
 FORCE = {
@@ -105,6 +108,22 @@ EDGE_SHIFT = 256 * 4 / 3 - 256
 ANIM_EDGE = {'OBJ_op_face': 10.0, 'OBJ_thunder': 0.0, 'OBJ_wind': 0.0}
 # ENDDEMO: estatuas do fundo (verde a esquerda, laranja a direita) vao para as bordas do 16:9
 SCOPE.update({'OBJ_thunder': '3EYE/ENDDEMO', 'OBJ_wind': '3EYE/ENDDEMO'})
+
+
+
+def root_object_names(ccs):
+    """Objects without a parent, plus animated names that have no object chunk."""
+    d = ccs.data
+    u32 = lambda o: struct.unpack_from('<I', d, o)[0]
+    nm = lambda i: ccs.names[i][0] if i < len(ccs.names) else ''
+    objs = {c.name: u32(c.off + 4) for c in ccs.chunks if c.type == ccslib.T_OBJECT}
+    roots = {n for n, parent in objs.items() if not parent}
+    for c in ccs.chunks:
+        if c.type == 0x0700:
+            roots |= {nm(u32(q)) for t, q, _ in ccslib.anim_subchunks(ccs, c)
+                      if t in (0x0101, 0x0102) and nm(u32(q)) not in objs}
+    return roots - {''}
+
 
 MAX_VERTS, MIN_WIDTH, MIN_ASPECT, MAX_ASPECT = 8, 480, 1.15, 1.7
 
@@ -196,6 +215,15 @@ def widen(data, factor, log, base=''):
     if es:
         log(f'    {len(es)} X positions moved to the 16:9 edge (+-{EDGE_SHIFT:.1f})')
         changed += 1
+    if base in LOADING_FILES:
+        # todos os objetos raiz (pose do clump e chaves) andam o mesmo: a composicao fica, a margem ate a borda direita
+        # e a do 4:3
+        ls = ccslib.object_position_x_offsets(ccs, root_object_names(ccs))
+        for o in ls:
+            struct.pack_into('<f', data, o, struct.unpack_from('<f', data, o)[0] + EDGE_SHIFT)
+        if ls:
+            log(f'    {len(ls)} X positions of the loading animation + {EDGE_SHIFT:.1f}')
+            changed += 1
     xs = ccslib.object_position_x_offsets(ccs, {n for n in ANIM_ROOTS if in_scope(n, base)})
     for o in xs:
         struct.pack_into('<f', data, o, struct.unpack_from('<f', data, o)[0] * ANIM_FACTOR)

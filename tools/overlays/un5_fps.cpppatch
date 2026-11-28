@@ -363,9 +363,17 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # Chamadas do avanco que ja passam o delta inteiro (delay slot vazio do jal 0x1bf9a0): compensam a divisao.
 @before 0x255b40
     SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
-# "Fix Loadings"
-@before 0x206f30
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+# Tela de loading (LOADINGxx.CCS, desenho 0x206e10): o "Fix Loadings" do codigo do usuario (<< shift antes do avanco
+# 0x206f30) desfazia a divisao do 0x1bf9dc e a animacao ANM_xloada andava 2x/4x. Removido: as tres animacoes do
+# loading (+4, +8, +0xC) passam pelo avanco central como as outras. Os contadores em quadros do loading:
+# 0x206ff0 estado 2 (+4 ate 6 antes do estado 3) e o loading de gp-0x128 (0x2086c0: +0xC ate 25, minimo de 50 quadros
+# em +4 antes de sair) contam quadros do jogo: x k.
+@replace 0x207080
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 3) < (int64_t)(6 << g_un5FpsShift)) ? 1 : 0);
+@replace 0x208934
+    SET_GPR_U64(ctx, 3, ((int64_t)GPR_S64(ctx, 3) < (int64_t)(25 << g_un5FpsShift)) ? 1 : 0);
+@replace 0x2089e8
+    SET_GPR_U64(ctx, 3, ((int64_t)GPR_S64(ctx, 3) < (int64_t)(50 << g_un5FpsShift)) ? 1 : 0);
 
 # Relogio da luta: 0x6C532C = desconto por quadro (0x44444: 1/60 s em unidades de 2^24 por segundo). Nas duas
 # inicializacoes (o codigo do usuario so tinha a de 0x1f3594 e usava 0x11111 = 1/4 em 60 fps).
