@@ -46,6 +46,8 @@ void un5FpsWidgetTick(uint32_t obj);                                     // src/
 float un5FpsWidgetScale();                                               // src/runner/un5_fps.cpp: 1/k
 int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n); // src/runner/un5_fps.cpp
 int un5FpsFrameStep();                                                   // src/runner/un5_fps.cpp: 1 = anda neste quadro
+int un5FpsEtcShift();                                                    // src/runner/un5_fps.cpp: shift no overlay ETC ([diag] PS2_UN5_FPS_ETC=0 -> 0)
+int un5FpsEtcStep();
 int un5FpsMapSw(int bit);                                                // 0x236600: PS2_UN5_FPS_MAPSW (bits 1 contadores, 2 deslocamento, 4 interpolacao)
 int un5FpsFxStep(uint32_t ra);                                           // src/runner/un5_fps.cpp: gerenciador de efeitos anda agora
 int un5FpsHitGate(uint32_t victim);                                      // src/runner/un5_fps.cpp: 1 = pode aceitar hit
@@ -176,87 +178,87 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 #   passo / k.
 @replace ETC:0x6dca60
     { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 4), 0)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[0] = f; }
-    ctx->f[13] = ctx->f[13] / (float)(1 << g_un5FpsShift);
+    ctx->f[13] = ctx->f[13] / (float)(1 << un5FpsEtcShift());
 # - cursor segurado no molde do charsel (0x6e2130: contador +0x34 recarregado com 4, so anda com |+0x24| <= 1): 5k-1.
 @replace ETC:0x6e2238
-    SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
+    SET_GPR_S32(ctx, 2, (int32_t)((5 << un5FpsEtcShift()) - 1));
 @replace ETC:0x6e2294
-    SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
+    SET_GPR_S32(ctx, 2, (int32_t)((5 << un5FpsEtcShift()) - 1));
 # - Shop, controle 0x6eb0b0: contador por direcao +0x2C[d] sobe 1 por quadro segurando; o segurado (+0x28) passa no 1o
 #   quadro e de 20 em diante todo quadro. Agora de 20k em diante a cada k quadros.
 @replace ETC:0x6eb1b8
-    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 3) < (int64_t)(20 << g_un5FpsShift) || ((GPR_S64(ctx, 3) - (20 << g_un5FpsShift)) & ((1 << g_un5FpsShift) - 1)) != 0) ? 1 : 0);
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 3) < (int64_t)(20 << un5FpsEtcShift()) || ((GPR_S64(ctx, 3) - (20 << un5FpsEtcShift())) & ((1 << un5FpsEtcShift()) - 1)) != 0) ? 1 : 0);
 # - 0x6e3710: espera +0x3C = 4 + aleatorio (desce 1 por quadro, age em 0) -> (4 + r + 1)k - 1.
 @replace ETC:0x6e3960
-    SET_GPR_S32(ctx, 3, (int32_t)(((GPR_U32(ctx, 3) + GPR_U32(ctx, 2) + 1u) << g_un5FpsShift) - 1u));
+    SET_GPR_S32(ctx, 3, (int32_t)(((GPR_U32(ctx, 3) + GPR_U32(ctx, 2) + 1u) << un5FpsEtcShift()) - 1u));
 @replace ETC:0x6e3a44
-    SET_GPR_S32(ctx, 3, (int32_t)(((GPR_U32(ctx, 3) + GPR_U32(ctx, 2) + 1u) << g_un5FpsShift) - 1u));
+    SET_GPR_S32(ctx, 3, (int32_t)(((GPR_U32(ctx, 3) + GPR_U32(ctx, 2) + 1u) << un5FpsEtcShift()) - 1u));
 @replace ETC:0x6e3b88
-    SET_GPR_S32(ctx, 2, (int32_t)(((GPR_U32(ctx, 3) + GPR_U32(ctx, 2) + 1u) << g_un5FpsShift) - 1u));
+    SET_GPR_S32(ctx, 2, (int32_t)(((GPR_U32(ctx, 3) + GPR_U32(ctx, 2) + 1u) << un5FpsEtcShift()) - 1u));
 @replace ETC:0x6e3c10
-    SET_GPR_S32(ctx, 3, (int32_t)(((GPR_U32(ctx, 3) + GPR_U32(ctx, 2) + 1u) << g_un5FpsShift) - 1u));
+    SET_GPR_S32(ctx, 3, (int32_t)(((GPR_U32(ctx, 3) + GPR_U32(ctx, 2) + 1u) << un5FpsEtcShift()) - 1u));
 # - passos fixos por quadro (campo += c; grava no mesmo campo; achados por varredura, saltos de 1.0 de cursor fora):
 #   fades/rolagens 0.2, 0.4, 0.5, 0.05 -> c / k.
 @replace ETC:0x6c830c
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6c8220 +0.5000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6c8220 +0.5000
 @replace ETC:0x6cb2dc
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6cb010 +0.5000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6cb010 +0.5000
 @replace ETC:0x6cd224
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6cd170 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6cd170 +0.2000
 @replace ETC:0x6d0338
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6d02c0 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6d02c0 +0.2000
 @replace ETC:0x6da88c
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6da850 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6da850 +0.2000
 @replace ETC:0x6daab8
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6daa60 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6daa60 +0.2000
 @replace ETC:0x6daaf8
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6daa60 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6daa60 +0.2000
 @replace ETC:0x6dae0c
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6dadf0 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6dadf0 +0.2000
 @replace ETC:0x6daf3c
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6daf20 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6daf20 +0.2000
 @replace ETC:0x6db07c
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6db060 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6db060 +0.2000
 @replace ETC:0x6db174
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6db150 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6db150 +0.2000
 @replace ETC:0x6db2f4
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6db2d0 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6db2d0 +0.2000
 @replace ETC:0x6db74c
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6db590 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6db590 +0.2000
 @replace ETC:0x6db820
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6db590 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6db590 +0.2000
 @replace ETC:0x6db8c4
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6db590 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6db590 +0.2000
 @replace ETC:0x6df86c
-    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6df860 +0.0500
+    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6df860 +0.0500
 @replace ETC:0x6e005c
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6dfff0 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6dfff0 +0.2000
 @replace ETC:0x6e01fc
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6dfff0 +0.4000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6dfff0 +0.4000
 @replace ETC:0x6e0260
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6dfff0 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6dfff0 +0.2000
 @replace ETC:0x6e02c0
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6dfff0 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6dfff0 +0.2000
 @replace ETC:0x6e0c3c
-    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6e0c30 +0.0500
+    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6e0c30 +0.0500
 @replace ETC:0x6e19f0
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6e19a0 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6e19a0 +0.2000
 @replace ETC:0x6e1a4c
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6e19a0 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6e19a0 +0.2000
 @replace ETC:0x6e1aa4
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6e19a0 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6e19a0 +0.2000
 @replace ETC:0x6e1af4
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6e19a0 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6e19a0 +0.2000
 @replace ETC:0x6e22ec
-    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6e22e0 +0.0500
+    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6e22e0 +0.0500
 @replace ETC:0x6e23bc
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6e2330 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6e2330 +0.2000
 @replace ETC:0x6e2408
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6e2330 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6e2330 +0.2000
 @replace ETC:0x6e6b88
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6e6890 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6e6890 +0.2000
 @replace ETC:0x6e6cbc
-    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); } // 0x6e6890 +0.2000
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << un5FpsEtcShift()); } // 0x6e6890 +0.2000
 
 # Cursor animado dos menus (0x38d790, via 0x38d920; 15 chamadores, achado amostrando o Shop): contador +0x0 de 0 a 100
 # (fases <10/<15/<20 e pisca pela paridade), 1 por quadro -> 1 a cada k quadros.
@@ -276,37 +278,37 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # 20 (expande +0x14 e apaga +0x18 = 1 - n/20); tela de personagens 0x6c9320 - icone escolhido vai e volta entre duas
 # poses (+0xE0) pelo contador +0xF0 de 0 a 10. Os dois andam 1 a cada k quadros.
 @replace ETC:0x6c82d8
-    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6c9388
-    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsEtcStep() ? 1u : 0u));
 # Mesmo molde (contador +1 por quadro que zera num limite) no resto do ETC: destaque 0x6c7970 (+0x2C, 21), transicao
 # 0x6c9ed0 (+0xF8, 16), espera do player 0x6d8e50 (+0x60, 31), timers 0x6e3710 (+0x44/+0x40, 60).
 @replace ETC:0x6c7ab8
-    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsEtcStep() ? 1u : 0u));
 # Submenu do personagem (Figure/Ultimate Jutsu/Voice, amostrado): setas e destaque 0x6cb010 (+0x40, 21), entrada do botao
 # escolhido 0x6ca830 (+0x4C ate 3); espera de entrada 0x6c9ed0 (+0xF8, estado 0).
 @replace ETC:0x6cb2cc
-    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6ca898
-    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6cb214
-    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6d72d4
-    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6d79f8
-    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6e61e8
-    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6c9f20
-    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6c9f84
-    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6d9020
-    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6e3a88
-    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6e3ae4
-    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsEtcStep() ? 1u : 0u));
 # Letreiro de texto rolante (0x38e860): +0x30 += velocidade +0x34 por quadro (/k); espera +0x3A antes de rolar
 # (1 a cada k quadros).
 @replace 0x38e8bc

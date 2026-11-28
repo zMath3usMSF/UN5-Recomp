@@ -2048,6 +2048,15 @@ int un5FpsFrameStep()
     return g_un5FpsShift && !jkpStepNow() ? 0 : 1;
 }
 
+// [diag] PS2_UN5_FPS_ETC=0: desliga as correcoes de ritmo do overlay ETC (Shop/Collection/...) do un5_fps.cpppatch
+static bool un5FpsEtcOn()
+{
+    static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_FPS_ETC"); return !(e && e[0] == '0'); }();
+    return s_on;
+}
+int un5FpsEtcShift() { return un5FpsEtcOn() ? g_un5FpsShift : 0; }
+int un5FpsEtcStep() { return un5FpsEtcOn() ? un5FpsFrameStep() : 1; }
+
 // Gate do gerenciador de efeitos 0x355730 (entrada da funcao, ra = quem chamou: 0x313b60 tick de interface ou o thunk
 // 0x3bd960). [diag] PS2_UN5_FX_GATE=0 desliga (anda todo quadro, como antes de f370d52); a cada 20 s loga quantas
 // chamadas foram puladas por chamador.
