@@ -818,6 +818,23 @@ namespace
                          (unsigned long long)g_ps2GameFrames.load(std::memory_order_relaxed), tag, a, a1, ra, clip, t0, t1);
         }
     }
+    // [diag] PS2_UN5_BLURLOG=1: cada chamada de 0x10d430(camera, cor, forca) diferente da anterior vai para o stderr
+    PS2Runtime::RecompiledFunction g_blurOrig = nullptr;
+    void blurLogHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (ctx->pc == 0x0010D430u)
+        {
+            static uint32_t s_last = 0xFFFFFFFFu, s_lastRa = 0;
+            uint32_t bits; std::memcpy(&bits, &ctx->f[12], 4);
+            const uint32_t ra = getRegU32(ctx, 31);
+            if (bits != s_last || ra != s_lastRa)
+                std::fprintf(stderr, "[UN5 blur] f%llu cam=%06x cor=%06x forca=%.2f ra=%06x\n",
+                             (unsigned long long)g_ps2GameFrames.load(std::memory_order_relaxed), getRegU32(ctx, 4) & 0x01FFFFFFu,
+                             getRegU32(ctx, 5) & 0xFFFFFFu, ctx->f[12], ra);
+            s_last = bits; s_lastRa = ra;
+        }
+        g_blurOrig(rdram, ctx, runtime);
+    }
     void motDrawHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) { motCall(g_motDrawOrig, "draw", 0x001BFF50u, rdram, ctx, runtime); }
     void motAdvHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) { motCall(g_motAdvOrig, "adv ", 0x001BF9A0u, rdram, ctx, runtime); }
     void motSeekHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) { motCall(g_motSeekOrig, "seek", 0x001BFD70u, rdram, ctx, runtime); }
@@ -1590,6 +1607,12 @@ namespace
         const bool uj = inUltimateJutsu(rdram);
         // instalados no primeiro UJ (por cima das variantes do modulo NTSC, que ja estao na tabela nessa hora)
         static const bool s_ujLogOn = std::getenv("PS2_UN5_UJLOG") != nullptr;
+        if (!g_blurOrig && std::getenv("PS2_UN5_BLURLOG"))
+        {
+            g_blurOrig = runtime.lookupFunction(0x0010D430u);
+            if (g_blurOrig)
+                runtime.replaceFunction(0x0010D430u, &blurLogHook);
+        }
         if (!g_motDrawOrig && std::getenv("PS2_UN5_MOTLOG"))
         {
             g_motDrawOrig = runtime.lookupFunction(0x001BFF50u);
