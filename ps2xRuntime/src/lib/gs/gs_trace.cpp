@@ -836,11 +836,11 @@ namespace GsTrace
             {
                 const GSVertex &v = b.vertices[i];
                 if (st.prim.tme && st.prim.fst)
-                    cap(s, " v%u(%.1f,%.1f z%.0f uv%.1f,%.1f c%u,%u,%u,%u)", i, v.x - ox, v.y - oy, v.z, v.u / 16.0f, v.v / 16.0f, v.r, v.g, v.b, v.a);
+                    cap(s, " v%u(%.1f,%.1f z%.0f uv%.1f,%.1f c%u,%u,%u,%u f%u)", i, v.x - ox, v.y - oy, v.z, v.u / 16.0f, v.v / 16.0f, v.r, v.g, v.b, v.a, v.fog);
                 else if (st.prim.tme)
-                    cap(s, " v%u(%.1f,%.1f z%.0f stq%.4g,%.4g,%.4g c%u,%u,%u,%u)", i, v.x - ox, v.y - oy, v.z, v.s, v.t, v.q, v.r, v.g, v.b, v.a);
+                    cap(s, " v%u(%.1f,%.1f z%.0f stq%.4g,%.4g,%.4g c%u,%u,%u,%u f%u)", i, v.x - ox, v.y - oy, v.z, v.s, v.t, v.q, v.r, v.g, v.b, v.a, v.fog);
                 else
-                    cap(s, " v%u(%.1f,%.1f z%.0f c%u,%u,%u,%u)", i, v.x - ox, v.y - oy, v.z, v.r, v.g, v.b, v.a);
+                    cap(s, " v%u(%.1f,%.1f z%.0f c%u,%u,%u,%u f%u)", i, v.x - ox, v.y - oy, v.z, v.r, v.g, v.b, v.a, v.fog);
             }
             cap(s, "\n");
         }
