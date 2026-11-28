@@ -111,18 +111,33 @@ SCOPE.update({'OBJ_thunder': '3EYE/ENDDEMO', 'OBJ_wind': '3EYE/ENDDEMO'})
 
 
 
-def root_object_names(ccs):
-    """Objects without a parent, plus animated names that have no object chunk."""
+def loading_shift_offsets(ccs):
+    """X offsets of the loading animation roots: the first object of each clump (the hierarchy is in the clumps; the
+    object chunk parse skips some after a resync) and animated names outside every clump (loose copies like fire02..11).
+    Roots at x 0 with no position in the animation stay where they are."""
     d = ccs.data
     u32 = lambda o: struct.unpack_from('<I', d, o)[0]
     nm = lambda i: ccs.names[i][0] if i < len(ccs.names) else ''
-    objs = {c.name: u32(c.off + 4) for c in ccs.chunks if c.type == ccslib.T_OBJECT}
-    roots = {n for n, parent in objs.items() if not parent}
+    roots, in_clump, animated = set(), set(), set()
     for c in ccs.chunks:
-        if c.type == 0x0700:
-            roots |= {nm(u32(q)) for t, q, _ in ccslib.anim_subchunks(ccs, c)
-                      if t in (0x0101, 0x0102) and nm(u32(q)) not in objs}
-    return roots - {''}
+        if c.type == ccslib.T_CLUMP:
+            n = u32(c.off + 4)
+            names = [nm(u32(c.off + 8 + 4 * j)) for j in range(n)]
+            if names:
+                roots.add(names[0])
+            in_clump |= set(names)
+        elif c.type == 0x0700:
+            for t, q, _ in ccslib.anim_subchunks(ccs, c):
+                if t == 0x0102 and u32(q + 4) & 7 in (1, 2) or t == 0x0101:
+                    animated.add(nm(u32(q)))
+    roots |= animated - in_clump
+    out = []
+    for name in sorted(roots - {''}):
+        offs = ccslib.object_position_x_offsets(ccs, {name})
+        if name not in animated and all(struct.unpack_from('<f', d, o)[0] == 0.0 for o in offs):
+            continue
+        out += offs
+    return out
 
 
 MAX_VERTS, MIN_WIDTH, MIN_ASPECT, MAX_ASPECT = 8, 480, 1.15, 1.7
@@ -218,7 +233,7 @@ def widen(data, factor, log, base=''):
     if base in LOADING_FILES:
         # todos os objetos raiz (pose do clump e chaves) andam o mesmo: a composicao fica, a margem ate a borda direita
         # e a do 4:3
-        ls = ccslib.object_position_x_offsets(ccs, root_object_names(ccs))
+        ls = loading_shift_offsets(ccs)
         for o in ls:
             struct.pack_into('<f', data, o, struct.unpack_from('<f', data, o)[0] + EDGE_SHIFT)
         if ls:

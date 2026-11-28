@@ -364,10 +364,17 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @before 0x255b40
     SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
 # Tela de loading (LOADINGxx.CCS, desenho 0x206e10): o "Fix Loadings" do codigo do usuario (<< shift antes do avanco
-# 0x206f30) desfazia a divisao do 0x1bf9dc e a animacao ANM_xloada andava 2x/4x. Removido: as tres animacoes do
-# loading (+4, +8, +0xC) passam pelo avanco central como as outras. Os contadores em quadros do loading:
+# 0x206f30) desfazia a divisao do 0x1bf9dc e a animacao ANM_xloada andava 2x/4x. Com o avanco fracionario (1/k) os
+# loadings de sprite piscavam e alguns 3D deformavam: as tres animacoes do loading (+4, +8, +0xC) andam na grade de
+# 30 fps, o quadro inteiro num de cada k quadros do jogo (un5FpsFrameStep) e 0 nos outros. Os contadores do loading:
 # 0x206ff0 estado 2 (+4 ate 6 antes do estado 3) e o loading de gp-0x128 (0x2086c0: +0xC ate 25, minimo de 50 quadros
 # em +4 antes de sair) contam quadros do jogo: x k.
+@before 0x206e8c
+    SET_GPR_S32(ctx, 5, (int32_t)(un5FpsFrameStep() ? GPR_U32(ctx, 5) << g_un5FpsShift : 0u));
+@before 0x206ee4
+    SET_GPR_S32(ctx, 5, (int32_t)(un5FpsFrameStep() ? GPR_U32(ctx, 5) << g_un5FpsShift : 0u));
+@before 0x206f30
+    SET_GPR_S32(ctx, 5, (int32_t)(un5FpsFrameStep() ? GPR_U32(ctx, 5) << g_un5FpsShift : 0u));
 @replace 0x207080
     SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 3) < (int64_t)(6 << g_un5FpsShift)) ? 1 : 0);
 @replace 0x208934
