@@ -25,6 +25,7 @@
 #include <stdexcept>
 #include <fstream>
 #include <algorithm>
+#include <filesystem>
 #include <array>
 #include <cstring>
 #include <limits>
@@ -3387,6 +3388,40 @@ void PS2Runtime::run()
         }
         if (presentationTexture.id)
             DrawTexturePro(presentationTexture, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+        {
+            // [diag] F10: grava os proximos 60 quadros mostrados (sem overlays) em ps2_debug_dumps/rajada_NN_q<quadro do
+            // jogo>.ppm, reduzidos a 640 de largura; guardados na memoria e gravados no fim (para nao atrasar a captura).
+            static int s_burstLeft = 0;
+            static std::vector<std::pair<Image, uint64_t>> s_burst;
+            if (IsKeyPressed(KEY_F10) && s_burstLeft == 0)
+                s_burstLeft = 60;
+            if (s_burstLeft > 0 && presentationTexture.id)
+            {
+                Image im = LoadImageFromTexture(presentationTexture);
+                ImageResize(&im, 640, std::max(1, im.height * 640 / std::max(1, im.width)));
+                ImageFormat(&im, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
+                s_burst.emplace_back(im, g_ps2GameFrames.load(std::memory_order_relaxed));
+                if (--s_burstLeft == 0)
+                {
+                    std::filesystem::create_directories("ps2_debug_dumps");
+                    for (size_t i = 0; i < s_burst.size(); ++i)
+                    {
+                        Image &b = s_burst[i].first;
+                        char path[128];
+                        std::snprintf(path, sizeof(path), "ps2_debug_dumps/rajada_%02zu_q%llu.ppm", i, static_cast<unsigned long long>(s_burst[i].second));
+                        if (std::FILE *f = std::fopen(path, "wb"))
+                        {
+                            std::fprintf(f, "P6\n%d %d\n255\n", b.width, b.height);
+                            std::fwrite(b.data, 1, static_cast<size_t>(b.width) * b.height * 3u, f);
+                            std::fclose(f);
+                        }
+                        UnloadImage(b);
+                    }
+                    std::fprintf(stderr, "[rajada] %zu quadros em ps2_debug_dumps/rajada_*.ppm\n", s_burst.size());
+                    s_burst.clear();
+                }
+            }
+        }
         DrawPerfOverlay(this);
         DrawPauseOverlay();
         if (m_debugUiInitialized && m_debugUiDrawCallback)
