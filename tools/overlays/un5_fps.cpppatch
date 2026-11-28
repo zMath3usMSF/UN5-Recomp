@@ -281,6 +281,20 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6c9388
     SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsEtcStep() ? 1u : 0u));
+# Fade de tela global (ccScFade, objeto gp-0x38C): cada fade tem contador (+6) e duracao (+8) em quadros e "acabou"
+# (0x184f30) quando contador >= duracao; as telas trocam quando o fade acaba. A 60/120 o fade acabava k vezes antes e
+# cortava as animacoes da transicao (Collection voltando de Characters: o pincel 0xb77da0 parava na metade, fundo
+# meio apagado; a 120 corte seco). Achado com PS2_UN5_MOTLOG + F10. Duracao x k nos que iniciam (0x184e60, 0x184d20,
+# 0x184dc0) e no ContinueFade (0x184ef0); <= 0 fica.
+@replace 0x184eb8
+    { const int32_t d = (int16_t)GPR_U32(ctx, 5); WRITE16(ADD32(GPR_U32(ctx, 8), 4), (uint16_t)(d > 0 ? ((d << g_un5FpsShift) > 0x7FFF ? 0x7FFF : (d << g_un5FpsShift)) : d)); }
+@replace 0x184d78
+    { const int32_t d = (int16_t)GPR_U32(ctx, 5); WRITE16(ADD32(GPR_U32(ctx, 7), 4), (uint16_t)(d > 0 ? ((d << g_un5FpsShift) > 0x7FFF ? 0x7FFF : (d << g_un5FpsShift)) : d)); }
+@replace 0x184e18
+    { const int32_t d = (int16_t)GPR_U32(ctx, 5); WRITE16(ADD32(GPR_U32(ctx, 8), 4), (uint16_t)(d > 0 ? ((d << g_un5FpsShift) > 0x7FFF ? 0x7FFF : (d << g_un5FpsShift)) : d)); }
+@replace 0x184f08
+    { const int32_t d = (int16_t)GPR_U32(ctx, 6); WRITE16(ADD32(GPR_U32(ctx, 4), 8), (uint16_t)(d > 0 ? ((d << g_un5FpsShift) > 0x7FFF ? 0x7FFF : (d << g_un5FpsShift)) : d)); }
+
 # Mesmo molde (contador +1 por quadro que zera num limite) no resto do ETC: destaque 0x6c7970 (+0x2C, 21), transicao
 # 0x6c9ed0 (+0xF8, 16), espera do player 0x6d8e50 (+0x60, 31), timers 0x6e3710 (+0x44/+0x40, 60).
 @replace ETC:0x6c7ab8

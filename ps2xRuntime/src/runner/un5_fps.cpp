@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstring>
 #include <mutex>
+extern "C" __declspec(dllimport) short __stdcall GetAsyncKeyState(int vKey); // [diag] F10 do PS2_UN5_MOTLOG
 #include <utility>
 #include <atomic>
 #include <unordered_map>
@@ -780,6 +781,47 @@ namespace
     // com a sobra guardada por animacao; 0x1bf9dc ainda faz >> shift, entao o valor passado e o desejado << shift.
     std::unordered_map<uint32_t, uint32_t> g_ujAnimCarry; // sobra em 1/fps de unidade, por animacao
     int ujActiveFps(); // abaixo
+    // [diag] PS2_UN5_MOTLOG=1: apertando F10, os proximos 120 quadros do jogo gravam em un5_mot.log cada desenho de
+    // modelo (0x1bff50) e cada avanco/seek de animacao (0x1bf9a0 / 0x1bfd70) com o tempo +0xF0 antes/depois e o ra.
+    PS2Runtime::RecompiledFunction g_motDrawOrig = nullptr, g_motAdvOrig = nullptr, g_motSeekOrig = nullptr;
+    std::FILE *g_motLog = nullptr;
+    uint64_t g_motUntil = 0;
+    bool motOn()
+    {
+        static bool s_was = false;
+        const bool down = (GetAsyncKeyState(0x79 /* VK_F10 */) & 0x8000) != 0;
+        const uint64_t f = g_ps2GameFrames.load(std::memory_order_relaxed);
+        if (down && !s_was && g_motLog)
+        {
+            g_motUntil = f + 120u;
+            std::fprintf(g_motLog, "==== F10 em f%llu\n", (unsigned long long)f);
+        }
+        s_was = down;
+        return g_motLog && f < g_motUntil;
+    }
+    void motCall(PS2Runtime::RecompiledFunction orig, const char *tag, uint32_t entry, uint8_t *rdram, R5900Context *ctx,
+                 PS2Runtime *runtime)
+    {
+        const uint32_t a = getRegU32(ctx, 4) & 0x01FFFFFFu, a1 = getRegU32(ctx, 5), ra = getRegU32(ctx, 31);
+        const bool log = ctx->pc == entry && a && a < 0x02000000u && motOn();
+        uint32_t t0 = 0, t1 = 0, clip = 0;
+        if (log)
+        {
+            std::memcpy(&t0, rdram + a + 0xF0u, 4);
+            std::memcpy(&clip, rdram + a + 0x90u, 4);
+        }
+        orig(rdram, ctx, runtime);
+        if (log)
+        {
+            std::memcpy(&t1, rdram + a + 0xF0u, 4);
+            std::fprintf(g_motLog, "f%llu %s obj=%06x a1=%x ra=%06x clip=%06x t=%u->%u\n",
+                         (unsigned long long)g_ps2GameFrames.load(std::memory_order_relaxed), tag, a, a1, ra, clip, t0, t1);
+        }
+    }
+    void motDrawHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) { motCall(g_motDrawOrig, "draw", 0x001BFF50u, rdram, ctx, runtime); }
+    void motAdvHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) { motCall(g_motAdvOrig, "adv ", 0x001BF9A0u, rdram, ctx, runtime); }
+    void motSeekHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) { motCall(g_motSeekOrig, "seek", 0x001BFD70u, rdram, ctx, runtime); }
+
     void ujAnimLog(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1bf9a0(anim, delta, a2)
     {
         const uint32_t a = getRegU32(ctx, 4) & 0x01FFFFFFu, d = getRegU32(ctx, 5), ra = getRegU32(ctx, 31);
@@ -1548,6 +1590,20 @@ namespace
         const bool uj = inUltimateJutsu(rdram);
         // instalados no primeiro UJ (por cima das variantes do modulo NTSC, que ja estao na tabela nessa hora)
         static const bool s_ujLogOn = std::getenv("PS2_UN5_UJLOG") != nullptr;
+        if (!g_motDrawOrig && std::getenv("PS2_UN5_MOTLOG"))
+        {
+            g_motDrawOrig = runtime.lookupFunction(0x001BFF50u);
+            g_motAdvOrig = runtime.lookupFunction(0x001BF9A0u);
+            g_motSeekOrig = runtime.lookupFunction(0x001BFD70u);
+            if (g_motDrawOrig && g_motAdvOrig && g_motSeekOrig)
+            {
+                g_motLog = std::fopen("un5_mot.log", "w");
+                runtime.replaceFunction(0x001BFF50u, &motDrawHook);
+                runtime.replaceFunction(0x001BF9A0u, &motAdvHook);
+                runtime.replaceFunction(0x001BFD70u, &motSeekHook);
+                std::fprintf(stderr, "[UN5 mot] log de modelos/animacoes: F10 grava 120 quadros em un5_mot.log\n");
+            }
+        }
         if (uj && !g_ujVertOrig)
         {
             g_ujVertOrig = runtime.lookupFunction(0x001831C0u);
