@@ -1680,6 +1680,71 @@ namespace
         return tables;
     }
 
+    // Ordem de carga dos overlays em cada endereco base (mais recente no fim). Um overlay menor carregado por cima de
+    // um maior deixa o resto do anterior na memoria, e o jogo usa essa sobra: o UJ do Collection (ETC carregado)
+    // chama 0x8a0880 do BTL, que ficou depois do fim do ETC.
+    struct OverlayLoadHistory
+    {
+        uint32_t loadBase = 0u;
+        std::atomic<uint32_t> count{0u};
+        std::atomic<uint32_t> ids[8];
+    };
+    OverlayLoadHistory g_overlayHistory[4];
+    std::mutex g_overlayHistoryMutex;
+
+    OverlayLoadHistory *overlayHistoryFor(uint32_t loadBase, uint32_t currentId)
+    {
+        for (OverlayLoadHistory &h : g_overlayHistory)
+        {
+            const uint32_t n = h.count.load(std::memory_order_acquire);
+            if (n && h.loadBase == loadBase && h.ids[n - 1u].load(std::memory_order_relaxed) == currentId)
+                return &h; // caminho comum: nada mudou
+        }
+        std::lock_guard<std::mutex> lock(g_overlayHistoryMutex);
+        OverlayLoadHistory *slot = nullptr;
+        for (OverlayLoadHistory &h : g_overlayHistory)
+        {
+            if (h.count.load(std::memory_order_relaxed) && h.loadBase == loadBase)
+            {
+                slot = &h;
+                break;
+            }
+            if (!slot && !h.count.load(std::memory_order_relaxed))
+                slot = &h;
+        }
+        if (!slot)
+            return nullptr;
+        slot->loadBase = loadBase;
+        uint32_t n = slot->count.load(std::memory_order_relaxed);
+        if (n && slot->ids[n - 1u].load(std::memory_order_relaxed) == currentId)
+            return slot;
+        // tira o id da lista (se ja estava) e poe no fim
+        uint32_t w = 0u;
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const uint32_t id = slot->ids[i].load(std::memory_order_relaxed);
+            if (id != currentId)
+                slot->ids[w++].store(id, std::memory_order_relaxed);
+        }
+        if (w == 8u)
+        {
+            for (uint32_t i = 1; i < 8u; ++i)
+                slot->ids[i - 1u].store(slot->ids[i].load(std::memory_order_relaxed), std::memory_order_relaxed);
+            --w;
+        }
+        slot->ids[w++].store(currentId, std::memory_order_relaxed);
+        slot->count.store(w, std::memory_order_release);
+        return slot;
+    }
+
+    const PS2OverlayTable *overlayById(uint32_t loadBase, uint32_t id)
+    {
+        for (const PS2OverlayTable &overlay : overlayTables())
+            if (overlay.loadBase == loadBase && overlay.overlayId == id)
+                return &overlay;
+        return nullptr;
+    }
+
     // Function of the overlay currently loaded in guest memory, or nullptr.
     PS2Runtime::RecompiledFunction overlayFunction(const uint8_t *rdram, uint32_t address)
     {
@@ -1703,13 +1768,32 @@ namespace
             uint32_t id = 0u;
             std::memcpy(&magic, rdram + overlay.loadBase, sizeof(magic));
             std::memcpy(&id, rdram + overlay.loadBase + 4u, sizeof(id));
-            if (magic != kOverlayHeaderMagic || id != overlay.overlayId)
+            if (magic != kOverlayHeaderMagic)
             {
                 continue;
             }
+            if (id == overlay.overlayId)
+            {
+                overlayHistoryFor(overlay.loadBase, id);
+                const uint32_t slot = (address - overlay.tableBase) >> 2;
+                return slot < overlay.slotCount ? overlay.table[slot] : nullptr;
+            }
 
-            const uint32_t slot = (address - overlay.tableBase) >> 2;
-            return slot < overlay.slotCount ? overlay.table[slot] : nullptr;
+            // outro overlay no lugar: vale a sobra do mais recente que cobria o endereco (o atual primeiro)
+            OverlayLoadHistory *h = overlayHistoryFor(overlay.loadBase, id);
+            if (!h)
+                continue;
+            const uint32_t n = h->count.load(std::memory_order_acquire);
+            for (uint32_t i = n; i-- > 0u;)
+            {
+                const PS2OverlayTable *o = overlayById(overlay.loadBase, h->ids[i].load(std::memory_order_relaxed));
+                if (!o || address < o->tableBase || address >= o->tableEnd)
+                    continue;
+                if (o->overlayId != overlay.overlayId)
+                    break; // um carregado depois cobre o endereco: nao e sobra deste
+                const uint32_t slot = (address - overlay.tableBase) >> 2;
+                return slot < overlay.slotCount ? overlay.table[slot] : nullptr;
+            }
         }
         return nullptr;
     }

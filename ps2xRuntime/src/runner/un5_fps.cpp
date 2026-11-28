@@ -671,10 +671,17 @@ namespace
         return rd32(ram, kBtlModeAddr, mode) && (mode & 0xFFFFFFu) == ('B' | ('T' << 8) | ('L' << 16));
     }
 
+    // overlay ETC carregado (Collection: o UJ do personagem toca com o ETC, usando a sobra do BTL na memoria)
+    bool etcLoaded(const uint8_t *ram)
+    {
+        uint32_t magic = 0, id = 0;
+        return rd32(ram, 0x6C6D00u, magic) && magic == 0x336F574Du && rd32(ram, 0x6C6D04u, id) && id == 3u;
+    }
+
     bool inUltimateJutsu(const uint8_t *ram)
     {
         uint32_t mgr = 0;
-        return btlLoaded(ram) && rd32(ram, kUjManagerAddr, mgr) && mgr != 0u;
+        return (btlLoaded(ram) || etcLoaded(ram)) && rd32(ram, kUjManagerAddr, mgr) && mgr != 0u;
     }
 
     // sysGetBattleStatus: 0 fora da luta
