@@ -1601,6 +1601,19 @@ namespace
 
     void onVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
     {
+        // Bug do jogo: diorama 6 do Collection ("White Fang of the Leaf!?", DIO6) - a Chiyo (dio6cyb) so e desenhada se
+        // o grupo de itens da loja do personagem dela foi comprado (0x6c6ea0), mas a tabela do ETC (0x6EE660, linha 4)
+        // marca o grupo 9 (Choji) em vez do 19 (Chiyo, ifcyb). Corrige quando o ETC esta carregado.
+        if (etcLoaded(rdram))
+        {
+            uint32_t chiyoGroup = 0;
+            std::memcpy(&chiyoGroup, rdram + 0x6EE87Cu, 4);
+            if (chiyoGroup == 9u && std::memcmp(rdram + 0x6EE880u, "\xD0\x39\x61\x00", 4) == 0)
+            {
+                chiyoGroup = 19u;
+                std::memcpy(rdram + 0x6EE87Cu, &chiyoGroup, 4);
+            }
+        }
         if (!g_ujVertOrig) // vertices da API 2D (formas do UJ, arco do HUD do RPG); por cima da variante do modulo NTSC
         {
             g_ujVertOrig = runtime.lookupFunction(0x001831C0u);
