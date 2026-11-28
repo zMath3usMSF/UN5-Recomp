@@ -1926,7 +1926,7 @@ void GS::vertexKick(bool drawing)
 void GS::processImageData(const uint8_t *data, uint32_t sizeBytes)
 {
     if (GsTrace::on())
-        GsTrace::imageData(sizeBytes);
+        GsTrace::imageData(sizeBytes, data);
     if (m_backend)
         m_backend->UploadImage(data, sizeBytes);
 }

@@ -881,12 +881,16 @@ namespace GsTrace
             bb.sbw, bb.spsm, cmd.trxreg.rrw, cmd.trxreg.rrh, cmd.trxpos.ssax, cmd.trxpos.ssay, cmd.trxpos.dsax, cmd.trxpos.dsay);
     }
 
-    void imageData(uint32_t sizeBytes)
+    void imageData(uint32_t sizeBytes, const uint8_t *data)
     {
         State &s = S();
         std::lock_guard<std::mutex> lock(s.mutex);
         s.frame.imageBytes += sizeBytes;
-        cap(s, "  IMAGE %uB\n", sizeBytes);
+        uint32_t h = 2166136261u; // [diag] FNV-1a do conteudo (qual imagem foi enviada)
+        if (data)
+            for (uint32_t i = 0; i < sizeBytes; ++i)
+                h = (h ^ data[i]) * 16777619u;
+        cap(s, "  IMAGE %uB hash=%08x\n", sizeBytes, data ? h : 0u);
     }
 
     void clutLoad(const GSTex0Reg &t)

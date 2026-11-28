@@ -54,7 +54,7 @@ namespace GsTrace
     void unknownReg(uint8_t addr, uint64_t value);
     void prim(const GSPrimitiveBatch &batch);
     void transfer(const GSTransferCommand &command);
-    void imageData(uint32_t sizeBytes);
+    void imageData(uint32_t sizeBytes, const uint8_t *data = nullptr);
     void clutLoad(const GSTex0Reg &tex0);
     void texFlush();
 
