@@ -1302,6 +1302,28 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     if (g_un5FpsShift)
         ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
 
+# Tela de vencedor (ENDDEMO, update BTL 0x784760): o temporizador de fases +0x8 (8, 20, 20, 4, 10, 21, 11, 60... quadros entre
+# pincel, nuvens, WINNER, nome girando e o personagem) descia 1 por quadro do jogo: a 60/120 tudo comecava 2x/4x antes e as
+# fases eram cortadas. Agora desce 1 a cada k quadros (as animacoes CCS ja andam 1/k no 0x1bf9a0).
+@replace BTL:0x7847c4
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 4294967295u : 0u));
+@replace BTL:0x784c74
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 4294967295u : 0u));
+@replace BTL:0x784cac
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 4294967295u : 0u));
+@replace BTL:0x784e48
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 4294967295u : 0u));
+@replace BTL:0x784ebc
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 4294967295u : 0u));
+@replace BTL:0x784f34
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 4294967295u : 0u));
+@replace BTL:0x784fd0
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 4294967295u : 0u));
+@replace BTL:0x78544c
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 4294967295u : 0u));
+@replace BTL:0x7854bc
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 4294967295u : 0u));
+
 # Tela de resultados depois da luta (BTL, update 0x72c480 / desenho 0x72c770): as 5 nuvens do fundo andam x += velocidade
 # (+0x20 += +0x28, volta em 512) a cada quadro -> velocidade / k. O contador +0x14 (espera de 30 quadros, barras crescendo,
 # numeros e carimbo) sobe no fim do desenho (0x72ca18) a cada quadro -> a cada k quadros.
