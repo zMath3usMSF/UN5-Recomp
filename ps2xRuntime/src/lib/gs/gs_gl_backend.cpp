@@ -405,6 +405,9 @@ uniform int u_blendFix;    // 1: X = FIX, 0: X = As
 uniform float u_fix;
 uniform int u_pabe;
 uniform int u_fb16;
+uniform sampler2D u_dst;   // copia do alvo (mesmas coordenadas) quando u_dstRead
+uniform int u_dstRead;     // 1: mistura feita aqui com Cd/Ad lidos da copia (GL_DST_ALPHA seria Ad/255, nao Ad/128)
+uniform int u_blendSel;    // ALPHA: A | B << 2 | C << 4 | D << 6
 
 int wrapc(int c, int size, int mode, int mn, int mx)
 {
@@ -566,6 +569,21 @@ void main()
         rgb = max(rgb + floor(-rgb * x / 128.0), vec3(0.0));
     else if (u_shaderBlend == 4)
         rgb = vec3(0.0);
+    if (u_dstRead != 0)
+    {
+        vec4 d = texelFetch(u_dst, ivec2(gl_FragCoord.xy), 0);
+        vec3 cd = floor(d.rgb * 255.0 + 0.5);
+        float ad = floor(d.a * 255.0 + 0.5);
+        int sa = u_blendSel & 3, sb = (u_blendSel >> 2) & 3, sc = (u_blendSel >> 4) & 3, sd = (u_blendSel >> 6) & 3;
+        vec3 ca = sa == 0 ? c.rgb : (sa == 1 ? cd : vec3(0.0));
+        vec3 cb = sb == 0 ? c.rgb : (sb == 1 ? cd : vec3(0.0));
+        vec3 cdd = sd == 0 ? c.rgb : (sd == 1 ? cd : vec3(0.0));
+        float xc = sc == 0 ? as : (sc == 1 ? ad : u_fix);
+        if (u_pabe != 0 && as < 128.0)
+            rgb = c.rgb;
+        else
+            rgb = clamp(floor((ca - cb) * xc / 128.0) + cdd, vec3(0.0), vec3(255.0));
+    }
     float aout = u_fba != 0 ? float(int(as) | 128) : as;
     if (u_fb16 != 0)
     {
@@ -939,6 +957,7 @@ void main()
         int32_t fb16;
         int32_t texScale; // u_texScale: S num alvo lido como textura, 1 numa textura da VRAM
         int32_t sx0, sy0, sx1, sy1;
+        int32_t dstRead, blendSel; // mistura com Ad: a conta inteira no shader, com o destino copiado (u_dst)
     };
 }
 
@@ -986,7 +1005,7 @@ struct GSGLBackend::Impl
     struct Uniforms
     {
         GLint targetSize, tex, tme, iip, coordMode, linear, tfx, tcc, texSize, texOrigin, wrap, region, texaMode, texDepth, texa, ate, atst,
-            aref, afailPass, fge, fogCol, fba, shaderBlend, blendFix, fix, pabe, fb16, pixOff, texScale;
+            aref, afailPass, fge, fogCol, fba, shaderBlend, blendFix, fix, pabe, fb16, pixOff, texScale, dst, dstRead, blendSel;
     } u{};
     // Resolucao interna (janela do F1): cada pixel da GS vira S x S texels nas texturas dos alvos. A VRAM, as linhas
     // sujas, as mascaras e o resto da contabilidade continuam em pixels da GS; so o que toca as texturas multiplica.
@@ -1298,8 +1317,12 @@ struct GSGLBackend::Impl
         PS2GL_UNIFORM(fb16, "u_fb16")
         PS2GL_UNIFORM(pixOff, "u_pixOff")
         PS2GL_UNIFORM(texScale, "u_texScale")
+        PS2GL_UNIFORM(dst, "u_dst")
+        PS2GL_UNIFORM(dstRead, "u_dstRead")
+        PS2GL_UNIFORM(blendSel, "u_blendSel")
 #undef PS2GL_UNIFORM
         glUniform1i(u.tex, 0);
+        glUniform1i(u.dst, 1);
         glUniform2f(u.targetSize, static_cast<float>(kTargetW), static_cast<float>(kTargetH));
         glUniform1f(u.pixOff, 0.5f);
         {
@@ -1562,6 +1585,10 @@ struct GSGLBackend::Impl
             glDeleteTextures(1, &copyTex);
         copyTex = 0;
         copyW = 0;
+        if (dstTex)
+            glDeleteTextures(1, &dstTex);
+        dstTex = 0;
+        dstW = 0;
         S = want;
         applyScaleUniforms();
         ps2VideoSettings().activeScale = S;
@@ -3484,6 +3511,69 @@ struct GSGLBackend::Impl
         }
     }
 
+    // Mistura com Ad (C=1): o alvo guarda o alfa em a/255 e o GL_DST_ALPHA daria Ad/255 em vez de Ad/128 (o 0x80 do
+    // PS2 = 1.0 virava 0.5). Ex.: tone shade do Naruto 4 caudas no UN5 (ALPHA=0x52, Cd - Cs*Ad, escurece o corpo pelo
+    // alfa que o modelo deixou). PS2_GL_DSTREAD=0 volta ao GL_DST_ALPHA.
+    static bool dstReadOn()
+    {
+        static const bool on = [] { const char *e = std::getenv("PS2_GL_DSTREAD"); return !(e && e[0] == '0'); }();
+        return on;
+    }
+    GLuint dstTex = 0;
+    uint32_t dstW = 0;
+    // Copia para dstTex a caixa do lote (recortada pelo scissor) do alvo de cor, nas mesmas coordenadas.
+    void copyDst(const GlDrawState &s)
+    {
+        uint32_t texW = 0;
+        for (const auto &kv : targets)
+            if (kv.second.tex == s.colorTex)
+                texW = kv.second.texW;
+        if (!texW)
+            return;
+        if (!dstTex || dstW < texW)
+        {
+            if (dstTex)
+            {
+                for (auto f = fbos.begin(); f != fbos.end();)
+                {
+                    if ((f->first >> 32) == dstTex)
+                    {
+                        glDeleteFramebuffers(1, &f->second);
+                        f = fbos.erase(f);
+                    }
+                    else
+                        ++f;
+                }
+                glDeleteTextures(1, &dstTex);
+            }
+            dstW = std::max(dstW, texW);
+            glGenTextures(1, &dstTex);
+            glBindTexture(GL_TEXTURE_2D, dstTex);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(dstW) * S, kTargetH * S, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        }
+        const int x0 = std::max(s.sx0, static_cast<int>(std::floor(bbX0)) - 1);
+        const int y0 = std::max(s.sy0, static_cast<int>(std::floor(bbY0)) - 1);
+        const int x1 = std::min({s.sx1 + 1, static_cast<int>(std::ceil(bbX1)) + 1, static_cast<int>(texW)});
+        const int y1 = std::min({s.sy1 + 1, static_cast<int>(std::ceil(bbY1)) + 1, kTargetH});
+        glDirty = true; // tudo vai de novo no desenho (FBO, scissor, textura)
+        ++gst.blits;
+        if (x1 > x0 && y1 > y0)
+        {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, fboFor(s.colorTex, 0));
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fboFor(dstTex, 0));
+            glDisable(GL_SCISSOR_TEST);
+            glBlitFramebuffer(x0 * S, y0 * S, x1 * S, y1 * S, x0 * S, y0 * S, x1 * S, y1 * S, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        }
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, dstTex);
+        glActiveTexture(GL_TEXTURE0);
+    }
+
     // ------------------------------------------------------------ desenho
     void flushBatch()
     {
@@ -3493,6 +3583,8 @@ struct GSGLBackend::Impl
             return;
         }
         const GlDrawState &s = cur;
+        if (s.dstRead)
+            copyDst(s);
         // PS2_GL_STATECACHE=0: manda tudo a cada lote, como antes (para comparar se aparecer erro de imagem)
         static const bool s_cache = [] { const char *e = std::getenv("PS2_GL_STATECACHE"); return !(e && e[0] == '0'); }();
         if (!s_cache)
@@ -3577,6 +3669,8 @@ struct GSGLBackend::Impl
             PS2GL_U1(pabe)
             PS2GL_U1(fb16)
             PS2GL_U1(texScale)
+            PS2GL_U1(dstRead)
+            PS2GL_U1(blendSel)
 #undef PS2GL_U1
             if (all || s.texW != p.texW || s.texH != p.texH)
                 glUniform2i(u.texSize, s.texW, s.texH), ++n;
@@ -3597,7 +3691,7 @@ struct GSGLBackend::Impl
             gst.uniforms += n;
         }
 
-        const GLint blend = s.abe ? 1 : 0;
+        const GLint blend = (s.abe && !s.dstRead) ? 1 : 0;
         if (gc.blend != blend)
         {
             if (blend)
@@ -3607,7 +3701,7 @@ struct GSGLBackend::Impl
             gc.blend = blend;
             ++gst.binds;
         }
-        if (s.abe)
+        if (blend)
         {
             if (gc.eq != s.eq)
             {
@@ -3866,11 +3960,13 @@ struct GSGLBackend::Impl
             const uint64_t al = c.alpha;
             const uint32_t asel = al & 3u, bsel = (al >> 2) & 3u, csel = (al >> 4) & 3u, dsel = (al >> 6) & 3u;
             const BlendCfg bc = blendConfig(asel, bsel, csel, dsel);
-            if (bc.approx || csel == 1u)
+            if ((bc.approx || csel == 1u) && !(csel == 1u && dstReadOn()))
                 GsTrace::note("gl-blend-aprox", "GL: mistura ALPHA=0x%02x aproximada (A=%u B=%u C=%u D=%u)", static_cast<unsigned>(al & 0xFFu), asel, bsel,
                               csel, dsel);
             s.abe = 1;
-            s.shaderBlend = bc.shaderBlend;
+            s.dstRead = (csel == 1u && dstReadOn()) ? 1 : 0;
+            s.blendSel = s.dstRead ? static_cast<int32_t>(al & 0xFFu) : 0;
+            s.shaderBlend = s.dstRead ? 0 : bc.shaderBlend;
             s.eq = bc.eq;
             s.src = bc.src;
             s.dst = bc.dst;
@@ -4094,6 +4190,8 @@ struct GSGLBackend::Impl
         markDirty(ct);
         if (s.maskA)
             ct.wroteHigh = true;
+        if (s.dstRead)
+            flushBatch(); // cada primitiva le o destino que a anterior deixou
         if (zt && zwrite)
         {
             markDirty(*zt);
