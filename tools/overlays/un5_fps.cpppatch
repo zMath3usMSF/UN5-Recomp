@@ -238,6 +238,33 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     ctx->f[0] = FPU_ADD_S(ctx->f[0], ctx->f[1] / (float)(1 << un5FpsEtcShift()));
 @replace ETC:0x6e3ba8
     SET_GPR_S32(ctx, 4, (int32_t)(20 << un5FpsEtcShift()));
+# - visualizador de figure do Collection (Characters > Figure e a outra tela de modelo, 0x6cd4c0/0x6d06b0): controle
+#   manual 0x6cb4e0 soma por quadro passo da tabela (+0x20 mover, +0x24 girar, +0x28 zoom) * analogico -> passo / k;
+#   entrada 0x6cd170/0x6d02c0: angulo *= 0.7 por quadro (giro desacelerando) -> 0.7^(1/k).
+@replace ETC:0x6cb654
+    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 5), 36)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[1] = f / (float)(1 << un5FpsEtcShift()); }
+@replace ETC:0x6cb698
+    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 5), 36)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[1] = f / (float)(1 << un5FpsEtcShift()); }
+@replace ETC:0x6cb8cc
+    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 5), 36)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[1] = f / (float)(1 << un5FpsEtcShift()); }
+@replace ETC:0x6cb900
+    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 5), 36)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[1] = f / (float)(1 << un5FpsEtcShift()); }
+@replace ETC:0x6cb6dc
+    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 5), 32)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[1] = f / (float)(1 << un5FpsEtcShift()); }
+@replace ETC:0x6cb720
+    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 5), 32)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[1] = f / (float)(1 << un5FpsEtcShift()); }
+@replace ETC:0x6cb934
+    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 5), 32)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[1] = f / (float)(1 << un5FpsEtcShift()); }
+@replace ETC:0x6cb968
+    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 5), 32)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[1] = f / (float)(1 << un5FpsEtcShift()); }
+@replace ETC:0x6cb768
+    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 5), 40)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[1] = f / (float)(1 << un5FpsEtcShift()); }
+@replace ETC:0x6cb99c
+    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 5), 40)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[1] = f / (float)(1 << un5FpsEtcShift()); }
+@replace ETC:0x6cd1e4
+    { const int s = un5FpsEtcShift(); ctx->f[1] = s >= 2 ? 0.9146912f : (s == 1 ? 0.8366600f : 0.7f); }
+@replace ETC:0x6d02f8
+    { const int s = un5FpsEtcShift(); ctx->f[1] = s >= 2 ? 0.9146912f : (s == 1 ? 0.8366600f : 0.7f); }
 # - shuriken do bonus game (0x6e2c00): posicao +0x10 += direcao +0x20 * 20 por quadro -> xyz / k (o mesmo vetor *0.8
 #   recua a posicao ao bater, sem mudar).
 @replace ETC:0x6e2c6c
