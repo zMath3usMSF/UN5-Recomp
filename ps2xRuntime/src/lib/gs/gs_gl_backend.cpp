@@ -408,6 +408,10 @@ uniform int u_fb16;
 uniform sampler2D u_dst;   // copia do alvo (mesmas coordenadas) quando u_dstRead
 uniform int u_dstRead;     // 1: mistura feita aqui com Cd/Ad lidos da copia (GL_DST_ALPHA seria Ad/255, nao Ad/128)
 uniform int u_blendSel;    // ALPHA: A | B << 2 | C << 4 | D << 6
+uniform float u_pixOff;    // 0.5 / escala (a escala S = 0.5 / u_pixOff)
+uniform int u_texNative;   // alvo lido com conteudo nativo (reducao do bloom): amostra nos texels da GS, 1 texel por bloco S x S
+uniform int u_dstNative;   // desenho num alvo nativo: cada bloco S x S sai igual ao pixel da GS (avaliado no 1o subpixel)
+vec3 g_tex;                // v_tex (ou v_tex no 1o subpixel do bloco, com u_dstNative)
 
 int wrapc(int c, int size, int mode, int mn, int mx)
 {
@@ -442,7 +446,8 @@ vec4 texel(int u, int v)
 {
     u = wrapc(u, u_texSize.x, u_wrap.x, u_region.x, u_region.y);
     v = wrapc(v, u_texSize.y, u_wrap.y, u_region.z, u_region.w);
-    return fetchTex(ivec2(u, v) + u_texOrigin);
+    ivec2 p = ivec2(u, v) + u_texOrigin;
+    return fetchTex(u_texNative != 0 ? p * u_texScale : p);
 }
 
 // Texel (hu, hv) de um alvo na resolucao interna: o texel da GS que o contem passa pelo CLAMP/REPEAT e o deslocamento
@@ -458,25 +463,56 @@ vec4 texelHi(int hu, int hv)
     return fetchTex((ivec2(u, v) + u_texOrigin) * s + sub);
 }
 
+// Texel (u, v) da GS de um alvo na resolucao interna como a media dos S x S texels dele (ate 3 x 3 amostras).
+vec4 texelAvg(int u, int v)
+{
+    int n = u_texScale;
+    u = wrapc(u, u_texSize.x, u_wrap.x, u_region.x, u_region.y);
+    v = wrapc(v, u_texSize.y, u_wrap.y, u_region.z, u_region.w);
+    ivec2 base = (ivec2(u, v) + u_texOrigin) * n;
+    int k = min(n, 3);
+    vec4 acc = vec4(0.0);
+    for (int j = 0; j < k; ++j)
+        for (int i = 0; i < k; ++i)
+            acc += fetchTex(base + ivec2((i * n + n / 2) / k, (j * n + n / 2) / k));
+    return floor(acc / float(k * k) + 0.5);
+}
+
 vec4 sampleTex()
 {
     float uf;
     float vf;
     if (u_coordMode == 0)
     {
-        uf = v_tex.x;
-        vf = v_tex.y;
+        uf = g_tex.x;
+        vf = g_tex.y;
     }
     else
     {
-        float q = abs(v_tex.z) > 1e-8 ? v_tex.z : 1.0;
-        uf = v_tex.x / q * float(u_texSize.x);
-        vf = v_tex.y / q * float(u_texSize.y);
+        float q = abs(g_tex.z) > 1e-8 ? g_tex.z : 1.0;
+        uf = g_tex.x / q * float(u_texSize.x);
+        vf = g_tex.y / q * float(u_texSize.y);
     }
-    if (u_texScale > 1)
+    if (u_texScale > 1 && u_texNative == 0)
     {
         // alvo na resolucao interna: amostra a textura grande (nas coordenadas da GS vezes S)
         float s = float(u_texScale);
+        if (u_dstNative != 0)
+        {
+            // reducao para um alvo nativo (bloom): conta da GS nos texels nativos, cada um a media do seu bloco S x S
+            // (no PS2 o bilinear da reducao 2:1 mistura 2 texels; amostrar a alta num ponto so deixava degraus)
+            if (u_linear == 0)
+                return texelAvg(int(floor(uf + 1.0 / 1024.0)), int(floor(vf + 1.0 / 1024.0)));
+            float su = uf - 0.5;
+            float sv = vf - 0.5;
+            int u0 = int(floor(su));
+            int v0 = int(floor(sv));
+            float wx = float(clamp(int((su - float(u0)) * 256.0 + 0.5), 0, 256));
+            float wy = float(clamp(int((sv - float(v0)) * 256.0 + 0.5), 0, 256));
+            vec4 top = texelAvg(u0, v0) * (256.0 - wx) + texelAvg(u0 + 1, v0) * wx;
+            vec4 bot = texelAvg(u0, v0 + 1) * (256.0 - wx) + texelAvg(u0 + 1, v0 + 1) * wx;
+            return floor((top * (256.0 - wy) + bot * wy) / 65536.0);
+        }
         if (u_linear == 0)
             return texelHi(int(floor(uf * s + s / 1024.0)), int(floor(vf * s + s / 1024.0)));
         float hu = uf * s - 0.5;
@@ -519,7 +555,23 @@ bool alphaPass(float a)
 
 void main()
 {
-    vec4 vc = floor(u_iip != 0 ? v_col : v_colFlat);
+    // As derivadas ficam fora de qualquer if. Interpolacao afim (noperspective): o valor no 1o subpixel do bloco e
+    // v + dF/dx * dx + dF/dy * dy.
+    float sc = 0.5 / u_pixOff;
+    vec2 nOff = floor(gl_FragCoord.xy / sc) * sc + vec2(0.5) - gl_FragCoord.xy;
+    vec3 dTx = dFdx(v_tex), dTy = dFdy(v_tex);
+    vec4 dCx = dFdx(v_col), dCy = dFdy(v_col);
+    float dFx = dFdx(v_fog), dFy = dFdy(v_fog);
+    g_tex = v_tex;
+    vec4 colI = v_col;
+    float fogI = v_fog;
+    if (u_dstNative != 0)
+    {
+        g_tex = v_tex + dTx * nOff.x + dTy * nOff.y;
+        colI = clamp(v_col + dCx * nOff.x + dCy * nOff.y, vec4(0.0), vec4(255.0));
+        fogI = clamp(v_fog + dFx * nOff.x + dFy * nOff.y, 0.0, 255.0);
+    }
+    vec4 vc = floor(u_iip != 0 ? colI : v_colFlat);
     vec4 c = vc;
     if (u_tme != 0)
     {
@@ -547,7 +599,7 @@ void main()
     }
     if (u_fge != 0)
     {
-        float f = floor(v_fog);
+        float f = floor(fogI);
         c.rgb = floor(f * c.rgb / 256.0) + floor((255.0 - f) * u_fogCol / 256.0);
     }
     if (u_ate != 0)
@@ -957,6 +1009,7 @@ void main()
         int32_t fb16;
         int32_t texScale; // u_texScale: S num alvo lido como textura, 1 numa textura da VRAM
         int32_t sx0, sy0, sx1, sy1;
+        int32_t texNative, dstNative; // bloom em alta: reducoes de alvo com cara de resolucao nativa
         int32_t dstRead, blendSel; // mistura com Ad: a conta inteira no shader, com o destino copiado (u_dst)
     };
 }
@@ -1005,7 +1058,7 @@ struct GSGLBackend::Impl
     struct Uniforms
     {
         GLint targetSize, tex, tme, iip, coordMode, linear, tfx, tcc, texSize, texOrigin, wrap, region, texaMode, texDepth, texa, ate, atst,
-            aref, afailPass, fge, fogCol, fba, shaderBlend, blendFix, fix, pabe, fb16, pixOff, texScale, dst, dstRead, blendSel;
+            aref, afailPass, fge, fogCol, fba, shaderBlend, blendFix, fix, pabe, fb16, pixOff, texScale, dst, dstRead, blendSel, texNative, dstNative;
     } u{};
     // Resolucao interna (janela do F1): cada pixel da GS vira S x S texels nas texturas dos alvos. A VRAM, as linhas
     // sujas, as mascaras e o resto da contabilidade continuam em pixels da GS; so o que toca as texturas multiplica.
@@ -1036,6 +1089,7 @@ struct GSGLBackend::Impl
         uint64_t xferSerial = 0;         // a transferencia em curso trata este alvo por blocos
         uint64_t cpuRectsSerial = 0;     // cpuRects ja tem os retangulos da transferencia xferSerial
         bool wroteHigh = false;          // a GPU escreveu o byte alto (alfa / Z32) desde a ultima descida
+        bool nativeLook = false;         // o ultimo desenho foi uma reducao de alvo (bloom): conteudo em blocos S x S nativos
     };
     uint64_t drawCounter = 0;
     uint64_t aliasEpoch = 0; // muda quando o conjunto de linhas sujas de algum alvo cresce
@@ -1320,6 +1374,8 @@ struct GSGLBackend::Impl
         PS2GL_UNIFORM(dst, "u_dst")
         PS2GL_UNIFORM(dstRead, "u_dstRead")
         PS2GL_UNIFORM(blendSel, "u_blendSel")
+        PS2GL_UNIFORM(texNative, "u_texNative")
+        PS2GL_UNIFORM(dstNative, "u_dstNative")
 #undef PS2GL_UNIFORM
         glUniform1i(u.tex, 0);
         glUniform1i(u.dst, 1);
@@ -2767,6 +2823,8 @@ struct GSGLBackend::Impl
         int ox = 0, oy = 0, texaMode = 0, depth = 0;
         bool scaled = false; // alvo: na resolucao interna (S x S texels por texel da GS)
         int scale = 0;       // texels por texel da GS quando nao e S (print em alta do UN5: 2S)
+        bool fromTarget = false; // alvo de cor lido como textura
+        bool native = false;     // ... com conteudo nativo (nativeLook)
     };
 
     // Linhas de textura [v0, v1) que a primitiva le (caixa das coordenadas, com margem para o bilinear).
@@ -2917,6 +2975,8 @@ struct GSGLBackend::Impl
             out.oy = static_cast<int>(oy);
             out.texaMode = psm == GS_PSM_CT24 ? 1 : (is16(psm) ? 2 : 0);
             out.scaled = true;
+            out.fromTarget = true;
+            out.native = t.nativeLook;
             return true;
         }
         return false;
@@ -3514,6 +3574,12 @@ struct GSGLBackend::Impl
     // Mistura com Ad (C=1): o alvo guarda o alfa em a/255 e o GL_DST_ALPHA daria Ad/255 em vez de Ad/128 (o 0x80 do
     // PS2 = 1.0 virava 0.5). Ex.: tone shade do Naruto 4 caudas no UN5 (ALPHA=0x52, Cd - Cs*Ad, escurece o corpo pelo
     // alfa que o modelo deixou). PS2_GL_DSTREAD=0 volta ao GL_DST_ALPHA.
+    // PS2_GL_NATIVE_SCALE=0: reducoes de alvo (bloom) na resolucao interna inteira, como antes.
+    static bool nativeScaleOn()
+    {
+        static const bool on = [] { const char *e = std::getenv("PS2_GL_NATIVE_SCALE"); return !(e && e[0] == '0'); }();
+        return on;
+    }
     static bool dstReadOn()
     {
         static const bool on = [] { const char *e = std::getenv("PS2_GL_DSTREAD"); return !(e && e[0] == '0'); }();
@@ -3671,6 +3737,8 @@ struct GSGLBackend::Impl
             PS2GL_U1(texScale)
             PS2GL_U1(dstRead)
             PS2GL_U1(blendSel)
+            PS2GL_U1(texNative)
+            PS2GL_U1(dstNative)
 #undef PS2GL_U1
             if (all || s.texW != p.texW || s.texH != p.texH)
                 glUniform2i(u.texSize, s.texW, s.texH), ++n;
@@ -3922,6 +3990,38 @@ struct GSGLBackend::Impl
             s.texaMode = tb.texaMode;
             s.texDepth = tb.depth;
             s.texScale = tb.scale > 0 ? tb.scale : (tb.scaled ? S : 1);
+            if (S > 1 && nativeScaleOn() && tb.fromTarget && tb.scale == 0)
+            {
+                // Reducao de um alvo por sprite (o bloom do UN5: fb0 512 -> 256 -> 128 -> 64 e volta): na resolucao
+                // interna a copia reduzida guardava S vezes mais detalhe e o brilho virava uma copia nitida do
+                // personagem (fantasma). Como o "Native Scaling" do PCSX2: o destino fica com o conteudo nativo.
+                bool down = false;
+                if (type == GS_PRIM_SPRITE && batch.vertexCount >= 2u)
+                {
+                    const GSVertex &a = batch.vertices[0], &b = batch.vertices[1];
+                    auto tc = [&](const GSVertex &v, float &uu, float &vv)
+                    {
+                        if (st.prim.fst)
+                        {
+                            uu = static_cast<float>(v.u) / 16.0f;
+                            vv = static_cast<float>(v.v) / 16.0f;
+                        }
+                        else
+                        {
+                            const float q = std::fabs(v.q) > 1e-8f ? v.q : 1.0f;
+                            uu = v.s / q * static_cast<float>(texW);
+                            vv = v.t / q * static_cast<float>(texH);
+                        }
+                    };
+                    float ua, va, ub, vb;
+                    tc(a, ua, va);
+                    tc(b, ub, vb);
+                    const float dx = std::fabs(b.x - a.x), dy = std::fabs(b.y - a.y);
+                    down = (dx > 0.0f && std::fabs(ub - ua) >= 1.5f * dx) || (dy > 0.0f && std::fabs(vb - va) >= 1.5f * dy);
+                }
+                s.texNative = tb.native ? 1 : 0;
+                s.dstNative = (down || (ct.nativeLook && tb.native)) ? 1 : 0;
+            }
             s.ta0 = st.texa.ta0;
             s.ta1 = st.texa.ta1;
             s.aem = st.texa.aem ? 1 : 0;
@@ -4188,6 +4288,7 @@ struct GSGLBackend::Impl
                 maskClear(t, static_cast<uint32_t>(ix0), static_cast<uint32_t>(iy0), static_cast<uint32_t>(ix1), static_cast<uint32_t>(iy1));
         };
         markDirty(ct);
+        ct.nativeLook = s.dstNative != 0;
         if (s.maskA)
             ct.wroteHigh = true;
         if (s.dstRead)
