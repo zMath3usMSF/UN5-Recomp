@@ -67,7 +67,8 @@ int un5FpsObjTracked(uint32_t obj);
 int un5FpsObjOwned(uint32_t obj);                                         // furacao (criado por 0x8662e4)
 void un5FpsObjTargetSync(uint8_t *rdram, uint32_t obj, int run);         // alvo do objeto: hit delay como em 30 fps
 void un5FpsObjHold(uint32_t obj, int32_t n);
-void un5FpsObjAnimOpen(uint8_t *rdram, uint32_t obj, int base);          // animacao do objeto anda o quadro inteiro
+void un5FpsObjAnimOpen(uint8_t *rdram, uint32_t obj, int base);
+float un5FpsCharDt(uint8_t *rdram, uint32_t ch);                          // 1AC do personagem (1.0 sem)          // animacao do objeto anda o quadro inteiro
 int un5FpsObjBegin(uint32_t obj);
 void un5FpsObjEnd();
 int un5FpsObjStep(uint8_t *rdram, uint32_t obj); // src/runner/un5_fps.cpp: 1 = logica do objeto roda neste quadro
@@ -804,6 +805,43 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     un5FpsObjAnimOpen(rdram, GPR_U32(ctx, 16), 0);
 @before BTL:0x832650
     un5FpsObjEnd();
+# Rampa de velocidade do jutsu (slot 78, a todo vsync): a base 0x7aad20 faz +0x364 += +0x368 * 1AC do dono (e +0x374,
+# empurrao do dono/vitima +0x994/+0x998); o update proprio do ccSkillJRY000 (0x7d5190, Jiraiya) soma sem o 1AC: em 60/120
+# a aceleracao era k vezes maior. As 6 somas levam o 1AC do dono como na base.
+@replace BTL:0x7d51fc
+    ctx->f[0] = ctx->f[0] + ctx->f[1] * (g_un5FpsShift ? un5FpsCharDt(rdram, READ32(ADD32(GPR_U32(ctx, 17), 0x31C))) : 1.0f);
+@replace BTL:0x7d52ac
+    ctx->f[0] = ctx->f[0] + ctx->f[1] * (g_un5FpsShift ? un5FpsCharDt(rdram, READ32(ADD32(GPR_U32(ctx, 17), 0x31C))) : 1.0f);
+@replace BTL:0x7d5374
+    ctx->f[0] = ctx->f[0] + ctx->f[1] * (g_un5FpsShift ? un5FpsCharDt(rdram, READ32(ADD32(GPR_U32(ctx, 17), 0x31C))) : 1.0f);
+@replace BTL:0x7d53dc
+    ctx->f[0] = ctx->f[0] + ctx->f[1] * (g_un5FpsShift ? un5FpsCharDt(rdram, READ32(ADD32(GPR_U32(ctx, 17), 0x31C))) : 1.0f);
+@replace BTL:0x7d5510
+    ctx->f[0] = ctx->f[0] + ctx->f[1] * (g_un5FpsShift ? un5FpsCharDt(rdram, READ32(ADD32(GPR_U32(ctx, 17), 0x31C))) : 1.0f);
+@replace BTL:0x7d5680
+    ctx->f[0] = ctx->f[0] + ctx->f[1] * (g_un5FpsShift ? un5FpsCharDt(rdram, READ32(ADD32(GPR_U32(ctx, 17), 0x31C))) : 1.0f);
+# Logica no tick do jutsu (grade de 30 fps) que usa o 1AC do personagem como se rodasse por vsync (0.5/0.25 em 60/120):
+# ccSkillANB000 (0x8238e0: fase ate +0x1038 < 30 * 1AC; 0x825c40/0x828250: +0x1044 += +0x1048 * 1AC) e o contador do
+# ccSklObjSKM001New3 (slot 4 0x836750, no passo do acumulador: +0xBFC += 1 / 1AC ate 90). O 1AC lido vale x k (1.0 em
+# tempo normal; as camaras lentas do jogo continuam).
+@after BTL:0x82438c
+    if (g_un5FpsShift)
+        ctx->f[2] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x825db8
+    if (g_un5FpsShift)
+        ctx->f[3] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x828504
+    if (g_un5FpsShift)
+        ctx->f[3] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x836878
+    if (g_un5FpsShift)
+        ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x836e68
+    if (g_un5FpsShift)
+        ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+@after BTL:0x837144
+    if (g_un5FpsShift)
+        ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
 # [diag] PS2_UN5_SKILLLOG=1: chamadas das funcoes dos objetos de jutsu (slots 2/4/10/11/12/21/24/25/31 das vtables ccSkillObj*)
 @before BTL:0x792540
     un5FpsObjDiag(rdram, 0x792540u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // .11 DDR001Bomb.11 GAW001QuickSand.11 KBW001Anb.11 KKW001Awake.11 KKW001Dog.11 KKW001DogA.1

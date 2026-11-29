@@ -579,6 +579,16 @@ void un5FpsObjAnimOpen(uint8_t *rdram, uint32_t obj, int base)
     g_objOpen = 1;
     ++g_un5FpsAnimFull;
 }
+// 1AC (+0x1AC) do personagem do jutsu (o dono, skill+0x31C); 1.0 sem personagem
+float un5FpsCharDt(uint8_t *rdram, uint32_t ch)
+{
+    ch &= 0x01FFFFFFu;
+    if (!rdram || !ch || ch >= 0x2000000u - 0x200u)
+        return 1.0f;
+    float f;
+    std::memcpy(&f, rdram + ch + 0x1ACu, 4);
+    return f;
+}
 std::vector<uint32_t> g_skillNew; // criados e ainda sem update (primeiro update completo)
 void un5FpsSkillNew(uint32_t skill)
 {
