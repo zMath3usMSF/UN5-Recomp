@@ -56,7 +56,7 @@ FORCE = {
     'MDL_bf_01': 4 / 3, 'MDL_flash01': 4 / 3, 'MDL_line01': 4 / 3,
     # 3EYE/ENDDEMO (tela de vitoria): fundo +-258 (x4/3 cobre o 16:9 sem cortar a arte), painel preto e efeitos de
     # tela cheia
-    'MDL_haikei': 4 / 3, 'MDL_black_panel': None, 'MDL_back_ef01': None, 'MDL_back_ef02': None,
+    'MDL_haikei': 4 / 3, 'MDL_back_ef01': None, 'MDL_back_ef02': None,
 }
 # only the vertices at this |x| (world units) are stretched by the factor: the rectangle corners of a background
 # that also carries a shape (HOME MDL_haikei, collection screens: 4:3 cream rectangle +-265 with the orange circle)
@@ -101,6 +101,10 @@ SCOPE.update({n: '3EYE/ENDDEMO' for n in ENDDEMO_LEAVES})
 # tras (x >= 2088) vai EDGE_SHIFT para a direita: escalar a faixa inteira mostrava a ponta reta da frente no 16:9.
 TAIL_SHIFT = {f'MDL_hf_{i:02d}': 2088 for i in range(1, 5)}
 SCOPE.update({n: 'HOME' for n in TAIL_SHIFT})
+# ENDDEMO: o painel preto que sai da tela de vitoria (ANM_end_haikei01, desliza para a direita) leva as manchas de pincel
+# (OBJ_black..black07) na borda esquerda; esticado x1.5 a borda reta passava das manchas (retangulos em vez do pincel).
+# As manchas ja cobrem a margem esquerda do 16:9: so a borda direita vai EDGE_SHIFT para fora.
+TAIL_SHIFT['MDL_black_panel'] = 1
 
 
 def in_scope(name, base):
