@@ -13,6 +13,7 @@
 #include "../lib/ps2_video_settings.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <chrono>
@@ -1310,35 +1311,79 @@ namespace
     // a camera com 0x10e670(cam, x, y, largura, altura, centro x/y, escala x/y) num retangulo menor que a tela, em
     // coordenadas 4:3 (512x384), enquanto a moldura (HUD) e escalada 0,75 em torno do centro: o modelo vazava da
     // moldura. O retangulo vai para o espaco da HUD e a escala X fica 0,75 (proporcao certa depois do 16:9).
-    PS2Runtime::RecompiledFunction g_wideInsetOrig = nullptr;
+    PS2Runtime::RecompiledFunction g_wideInsetOrig = nullptr, g_camLogScrOrig = nullptr;
+    // [diag] PS2_UN5_CAMLOG=1: cada 0x10e670 (camera: x y w h cx cy sx sy) e 0x10eee0 (tela: sx sy rot cx cy ox oy) com
+    // ra e argumentos diferentes da ultima vez em un5_cam.log
+    void camLogLine(const char *tag, uint32_t ra, uint32_t cam, const float *v, int n)
+    {
+        static std::FILE *s_f = std::fopen("un5_cam.log", "w");
+        static std::unordered_map<uint64_t, std::array<float, 8>> s_last;
+        std::array<float, 8> cur{};
+        for (int i = 0; i < n; ++i) cur[i] = v[i];
+        auto &l = s_last[(uint64_t)ra << 32 | cam];
+        if (!s_f || l == cur) return;
+        l = cur;
+        std::fprintf(s_f, "v%llu %s ra=%06x cam=%06x", (unsigned long long)g_un5FpsVsyncTick, tag, ra, cam);
+        for (int i = 0; i < n; ++i) std::fprintf(s_f, " %g", v[i]);
+        std::fputc('\n', s_f);
+        std::fflush(s_f);
+    }
+    int g_cutInSide = 0; // cutin do Shippuden: 1 = esquerda, 2 = direita (ultima camera do retrato montada)
+    void camLogScrHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x10eee0(cam, sx, sy, rot, cx, cy, ox, oy)
+    {
+        static const bool s_log = std::getenv("PS2_UN5_CAMLOG") != nullptr;
+        const uint32_t ra = getRegU32(ctx, 31);
+        // Cutin: a tela 2D das cameras do cutin volta a escala 1.0 todo quadro; X = (x - cx) * sx + cx + ox. Escala 0,75
+        // presa na borda do lado do cutin, como as cameras (wideInsetCamHook). As de tela cheia (moldura 0x889aac, borrao
+        // 0x88a500): ox -64 na esquerda, +64 na direita. As do retrato/faixas (0x889638, 0x889964, 0x889b60): -64 na
+        // esquerda, 0 na direita (achado no jogo; com +64 ou -64 a ponta das faixas saia do borrao na direita).
+        if (ctx->pc == 0x0010EEE0u && g_cutInSide && ctx->f[12] == 1.0f && un5WideOn() && rdram[0x6C6D04u] == 1u)
+        {
+            const bool full = ra == 0x889AACu || ra == 0x88A500u;
+            if (full || ra == 0x889638u || ra == 0x889964u || ra == 0x889B60u)
+            {
+                const float sign = g_cutInSide == 2 ? (full ? 1.0f : 0.0f) : -1.0f;
+                ctx->f[12] = 0.75f;
+                ctx->f[17] += sign * (ctx->f[15] * 0.25f);
+            }
+        }
+        if (s_log && ctx->pc == 0x0010EEE0u)
+        {
+            const float v[7] = {ctx->f[12], ctx->f[13], ctx->f[14], ctx->f[15], ctx->f[16], ctx->f[17], ctx->f[18]};
+            camLogLine("SCR", ra, getRegU32(ctx, 4) & 0x01FFFFFFu, v, 7);
+        }
+        g_camLogScrOrig(rdram, ctx, runtime);
+    }
     void wideInsetCamHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x10e670
     {
         const uint32_t ra = getRegU32(ctx, 31);
         // [diag] PS2_WIDE_LOG: cameras montadas pelo ETC (mudancas) em un5_wide_bg.txt
         static const bool s_log = std::getenv("PS2_WIDE_LOG") != nullptr;
-        if (s_log && ctx->pc == 0x0010E670u && ra >= 0x6C6D00u && ra < 0x6F0C00u)
+        static const bool s_camLog = std::getenv("PS2_UN5_CAMLOG") != nullptr;
+        if (s_camLog && ctx->pc == 0x0010E670u)
         {
-            static uint32_t s_lastRa = 0;
-            static float s_last[8] = {};
-            const float cur[8] = {ctx->f[12], ctx->f[13], ctx->f[14], ctx->f[15], ctx->f[16], ctx->f[17], ctx->f[18], ctx->f[19]};
-            if (ra != s_lastRa || std::memcmp(cur, s_last, sizeof(cur)) != 0)
-                if (FILE *lf = std::fopen("un5_wide_bg.txt", "a"))
-                {
-                    std::fprintf(lf, "v%llu CAM ra=%06x cam=%06x x=%g y=%g w=%g h=%g cx=%g cy=%g sx=%g sy=%g\n",
-                                 (unsigned long long)g_un5FpsVsyncTick, ra, getRegU32(ctx, 4) & 0x01FFFFFFu, cur[0], cur[1],
-                                 cur[2], cur[3], cur[4], cur[5], cur[6], cur[7]);
-                    std::fclose(lf);
-                }
-            s_lastRa = ra;
-            std::memcpy(s_last, cur, sizeof(cur));
+            const float v[8] = {ctx->f[12], ctx->f[13], ctx->f[14], ctx->f[15], ctx->f[16], ctx->f[17], ctx->f[18], ctx->f[19]};
+            camLogLine("CAM", ra, getRegU32(ctx, 4) & 0x01FFFFFFu, v, 8);
         }
-        if (ctx->pc == 0x0010E670u && un5WideOn() && ra >= 0x6C6D00u && ra < 0x6F0C00u && ctx->f[14] > 0.0f &&
-            ctx->f[14] < 500.0f && ctx->f[18] == 1.0f && rdram[0x6C6D04u] == 3u)
+        const bool cutIn = (ra == 0x889608u || ra == 0x889928u || ra == 0x889B24u) && rdram[0x6C6D04u] == 1u &&
+                           *reinterpret_cast<const uint32_t *>(rdram + 0x6C6D00u) == 0x336F574Du;
+        // Widescreen: cutin dos personagens do Shippuden (BTL 0x889460, todo quadro). As cameras do retrato e das faixas
+        // (0x889608, 0x889928, 0x889b24: retangulo 328.5 x 240 que entra deslizando ate a borda do lado do golpe) vem com
+        // escala 1.0 (esticadas no 16:9): recorte e conteudo vao x0,75 presos na borda do lado do cutin (como a HUD do
+        // mod). As de tela cheia (borrao preto 0x88a060 -> 0x88a4cc, moldura diagonal 0x889a7c) so desenham formas 2D e
+        // vao pela tela 2D (camLogScrHook), como a tela 2D destas.
+        if (cutIn && ctx->pc == 0x0010E670u && un5WideOn() && ctx->f[18] == 1.0f)
         {
             constexpr float k = 0.75f;
-            ctx->f[12] = 256.0f + (ctx->f[12] + ctx->f[14] * 0.5f - 256.0f) * k - ctx->f[14] * k * 0.5f;
-            ctx->f[14] *= k;
-            ctx->f[16] *= k;
+            const float x = ctx->f[12], w = ctx->f[14];
+            g_cutInSide = x + w * 0.5f > 256.0f ? 2 : 1;
+            const bool right = g_cutInSide == 2;
+            auto map = [&](float v) { return right ? 512.0f - (512.0f - v) * k : v * k; };
+            const float c = map(x + ctx->f[16]); // centro do conteudo na tela
+            const float l = map(x), r = map(x + w);
+            ctx->f[12] = l;
+            ctx->f[14] = r - l;
+            ctx->f[16] = c - l;
             ctx->f[18] = k;
         }
         g_wideInsetOrig(rdram, ctx, runtime);
@@ -1688,6 +1733,12 @@ namespace
             g_wideInsetOrig = runtime.lookupFunction(0x0010E670u);
             if (g_wideInsetOrig)
                 runtime.replaceFunction(0x0010E670u, &wideInsetCamHook);
+        }
+        if (!g_camLogScrOrig)
+        {
+            g_camLogScrOrig = runtime.lookupFunction(0x0010EEE0u);
+            if (g_camLogScrOrig)
+                runtime.replaceFunction(0x0010EEE0u, &camLogScrHook);
         }
         // [diag] com PS2_GS_TRACE=1: captura da GS 3 s depois de cada UJ terminar (gs_trace/captura_N), para comparar o
         // quadro depois do ultimo UJ bom com o do primeiro bugado. PS2_UN5_UJ_SHOT=0 desliga.
