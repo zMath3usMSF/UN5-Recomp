@@ -130,6 +130,18 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     SET_GPR_S32(ctx, 3, (int32_t)((5 << g_un5FpsShift) - 1));
 @replace BTL:0x89c76c
     SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
+# Menu de pratica (Practice Settings, BTL 0x89e1d0/0x89ecf0): setas sobem/descem por sin(pi * +0x4C) e pulsos +0x58/+0x50,
+# somados em 0x89e650 (+0.05, +0.04, +0.01 por quadro) -> / k; contador +0x56 (ate 3) em 0x89d280/0x89f130 a cada k quadros.
+@replace BTL:0x89e6a0
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace BTL:0x89e6d4
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace BTL:0x89e708
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace BTL:0x89d37c
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+@replace BTL:0x89f1f4
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
 @replace BTL:0x89e2a8
     SET_GPR_S32(ctx, 3, (int32_t)((5 << g_un5FpsShift) - 1));
 @replace BTL:0x89e46c
