@@ -64,8 +64,13 @@ void un5FpsObjTrack(uint32_t obj, uint32_t skill);                              
 int un5FpsObjRun(uint32_t obj, int site);                                 // 1 = roda (no maximo 1 vez a cada k quadros)
 int un5FpsObjRanNow(uint32_t obj, int site);
 int un5FpsObjTracked(uint32_t obj);
+int un5FpsObjOwned(uint32_t obj);
+void un5FpsObjTargetSync(uint8_t *rdram, uint32_t obj, int run);         // alvo do objeto: hit delay pendente como em 30 fps
+void un5FpsObjHold(uint32_t obj, int32_t n);                                          // furacao (criado por 0x8662e4)
 int un5FpsObjBegin(uint32_t obj);
 void un5FpsObjEnd();
+int un5FpsObjStep(uint8_t *rdram, uint32_t obj); // src/runner/un5_fps.cpp: 1 = logica do objeto roda neste quadro
+void un5FpsObjDiag(uint8_t *rdram, uint32_t fn, uint32_t obj, uint32_t ra); // src/runner/un5_fps.cpp: [diag]
 void un5FpsSkillSeekNote(uint8_t *rdram, uint32_t motion, uint32_t target, uint32_t flags, uint32_t ra);
 extern int g_un5FpsSkillRec;                                             // src/runner/un5_fps.cpp: grava os avancos de animacao do tick
 int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t a2, uint32_t ra);
@@ -702,19 +707,32 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     }
 # Update base do objeto lancado (0x7986d0: timer +0x930 ate a duracao +0x924, movimento e o hit 0x798ff0 a cada passo),
 # por quadro exibido: na grade do objeto, como o update proprio (o lancamento durava metade e dava um hit por vsync).
+# Vale para todos os objetos de jutsu (bola de fogo do Itachi, cobra do Orochimaru, ...): o objeto que chega aqui passa
+# a ser acompanhado como o furacao (mesmas travas de hit delay do dono e do contato abaixo).
 @before BTL:0x7986d0
-    if (!un5FpsObjRun(GPR_U32(ctx, 4), 2))
+    un5FpsObjDiag(rdram, 0x7986d0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31));
+    if (g_un5FpsShift && !un5FpsObjTracked(GPR_U32(ctx, 4)))
+        un5FpsObjTrack(GPR_U32(ctx, 4), 0u);
     {
-        ctx->pc = GPR_U32(ctx, 31);
-        return;
+        const int run = un5FpsObjRun(GPR_U32(ctx, 4), 2);
+        un5FpsObjTargetSync(rdram, GPR_U32(ctx, 4), run);
+        if (!run)
+        {
+            ctx->pc = GPR_U32(ctx, 31);
+            return;
+        }
     }
+# segurar do alvo depois do hit do passo (0x22bea0(alvo, n, 1)): marcado para o un5FpsObjTargetSync nao o desfazer
+@before BTL:0x798958
+    un5FpsObjHold(GPR_U32(ctx, 18), (int32_t)(int16_t)GPR_U32(ctx, 5));
 # No mesmo update, 0x22be70 confere o hit delay do dono (+0x230 > 0, inteiro do timer +0x224) antes do proximo hit. O setter
 # grava -N com a flag 4 em +0x226 e o update do personagem (0x255148) troca para +N e conta ate 0. Em 30 fps, durante o
 # furacao, essa troca nao acontece (o dono fica em -4 e o teste nao bloqueia: 7 hits); em 60/120 o update do dono num
 # quadro intermediario trocava para +4 e o furacao parava de bater (1-2 hits). Para os objetos na grade de 30 fps o teste
-# nao bloqueia.
+# nao bloqueia. So para o furacao: nos outros objetos (bola de fogo do Itachi, areia do Gaara, cobra do Orochimaru) o
+# teste bloqueia o passo seguinte ao hit como em 30 fps (sem ele batiam a cada passo e a bola nao andava).
 @before BTL:0x79877c
-    if (GPR_U32(ctx, 3) && g_un5FpsShift && un5FpsObjTracked(GPR_U32(ctx, 18)))
+    if (GPR_U32(ctx, 3) && g_un5FpsShift && un5FpsObjOwned(GPR_U32(ctx, 18)))
         SET_GPR_U32(ctx, 3, 0u);
 # 0x7952b0 limpa o contato do objeto (+0x1D0 &= ~0x184) a todo vsync depois do teste de hit; o objeto na grade de 30 fps
 # so confere o contato nos quadros dele (0x7986d0) e perdia os registrados no vsync intermediario (5 hits em vez de 7).
@@ -730,6 +748,201 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # trocar para +1 (0x255148): em 30 fps o hit seguinte ve -1 e a resolucao (0x2262b0) chama a reacao. Em 60/120 a troca
 # acontece no quadro intermediario e o +1 bloqueava a reacao em todos os hits depois do primeiro (o furacao da Temari
 # "batia" 12 vezes sem empurrar, e o 12o, de lancamento, nao derrubava). Volta para o -1 nao trocado.
+# Objetos de jutsu com update proprio (slot 21 da vtable em +0x50) sem o acumulador de 1AC da base 0x7992a0: o atraso
+# +0xAD8 desconta por chamada e, zerado, o update (slot 2) e os contadores (slot 4) rodavam a todo vsync em 60/120 (bola
+# de fogo do Itachi ITW001Gokakyu 4x rapida, escapava da vitima a queima-roupa). Antes do atraso, o mesmo acumulador da
+# base (+0xADC += 1AC do dono): fora do passo, a flag de pulo +0xAE4 e o fim da funcao.
+# 0x85d070 KBW001Anb/KKW001Dog*, 0x876210 SAI001Giga, 0x859ce0 TEW001Bomb, 0x8576d0 ITW001Gokakyu, 0x854a10 SIW001Trap,
+# 0x832590 TYV001.
+@before BTL:0x85d0cc
+    if (!un5FpsObjStep(rdram, GPR_U32(ctx, 16)))
+        goto label_85d130;
+@before BTL:0x87626c
+    if (!un5FpsObjStep(rdram, GPR_U32(ctx, 16)))
+        goto label_8762d0;
+@before BTL:0x859d24
+    if (!un5FpsObjStep(rdram, GPR_U32(ctx, 16)))
+        goto label_859d88;
+@before BTL:0x85772c
+    if (!un5FpsObjStep(rdram, GPR_U32(ctx, 16)))
+        goto label_857790;
+@before BTL:0x854a6c
+    if (!un5FpsObjStep(rdram, GPR_U32(ctx, 16)))
+        goto label_854ad0;
+@before BTL:0x8325ec
+    if (!un5FpsObjStep(rdram, GPR_U32(ctx, 16)))
+        goto label_832650;
+# [diag] PS2_UN5_SKILLLOG=1: chamadas das funcoes dos objetos de jutsu (slots 2/4/10/11/12/21/24/25/31 das vtables ccSkillObj*)
+@before BTL:0x792540
+    un5FpsObjDiag(rdram, 0x792540u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // .11 DDR001Bomb.11 GAW001QuickSand.11 KBW001Anb.11 KKW001Awake.11 KKW001Dog.11 KKW001DogA.1
+@before BTL:0x7971b0
+    un5FpsObjDiag(rdram, 0x7971b0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // .31 DDR001Bomb.31 GAW001QuickSand.31 KBW001Anb.31 KKW001Awake.31 KKW001Dog.31 KKW001DogA.3
+@before BTL:0x798350
+    un5FpsObjDiag(rdram, 0x798350u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // .10 GAW001QuickSand.10 KBW001Anb.10 KKW001Awake.10 KKW001Dog.10 KKW001DogA.10 KKW001DogB.1
+@before BTL:0x7986c0
+    un5FpsObjDiag(rdram, 0x7986c0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // .12 DDR001Bomb.12 GAW001QuickSand.12 ITW001Gokakyu.12 KBW001Anb.12 KKW001Awake.12 KKW001Do
+@before BTL:0x7992a0
+    un5FpsObjDiag(rdram, 0x7992a0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // .21 DDR001Bomb.21 GAW001QuickSand.21 KKW001Awake.21 KNW001Breath.21 ORW001Snake.21 SNW001I
+@before BTL:0x799480
+    un5FpsObjDiag(rdram, 0x799480u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // .25 DDR001Bomb.25 GAW001QuickSand.25 KBW001Anb.25 KKW001Awake.25 KKW001Dog.25 KKW001DogA.2
+@before BTL:0x799690
+    un5FpsObjDiag(rdram, 0x799690u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // .2
+@before BTL:0x7996a0
+    un5FpsObjDiag(rdram, 0x7996a0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // .24 KKW001Awake.24 SNW001Insect.24
+@before BTL:0x7996b0
+    un5FpsObjDiag(rdram, 0x7996b0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // .4 KBW001Anb.4 KKW001Dog.4 KKW001DogA.4 KKW001DogB.4 ORW001Snake.4 SIW001Trap.4
+@before BTL:0x82e6e0
+    un5FpsObjDiag(rdram, 0x82e6e0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // WaterDragon.2
+@before BTL:0x82e6f0
+    un5FpsObjDiag(rdram, 0x82e6f0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // WaterDragon.24
+@before BTL:0x82e760
+    un5FpsObjDiag(rdram, 0x82e760u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // WaterDragon.4
+@before BTL:0x82eb40
+    un5FpsObjDiag(rdram, 0x82eb40u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // WaterDragon.10
+@before BTL:0x82ecc0
+    un5FpsObjDiag(rdram, 0x82ecc0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // WaterDragon.25
+@before BTL:0x82ecd0
+    un5FpsObjDiag(rdram, 0x82ecd0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // WaterDragon.11
+@before BTL:0x82f560
+    un5FpsObjDiag(rdram, 0x82f560u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // WaterDragon.31
+@before BTL:0x830ca0
+    un5FpsObjDiag(rdram, 0x830ca0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // Sawarabi.2
+@before BTL:0x831020
+    un5FpsObjDiag(rdram, 0x831020u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // Sawarabi.24
+@before BTL:0x8310d0
+    un5FpsObjDiag(rdram, 0x8310d0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // Sawarabi.4
+@before BTL:0x831150
+    un5FpsObjDiag(rdram, 0x831150u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // Sawarabi.10
+@before BTL:0x832590
+    un5FpsObjDiag(rdram, 0x832590u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TYV001.21
+@before BTL:0x8326b0
+    un5FpsObjDiag(rdram, 0x8326b0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TYV001.2
+@before BTL:0x832d50
+    un5FpsObjDiag(rdram, 0x832d50u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TYV001.24
+@before BTL:0x832eb0
+    un5FpsObjDiag(rdram, 0x832eb0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TYV001.10
+@before BTL:0x851080
+    un5FpsObjDiag(rdram, 0x851080u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // DDR001Bomb.10
+@before BTL:0x851ae0
+    un5FpsObjDiag(rdram, 0x851ae0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // DDR001Bomb.2
+@before BTL:0x852200
+    un5FpsObjDiag(rdram, 0x852200u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // DDR001Bomb.24
+@before BTL:0x852320
+    un5FpsObjDiag(rdram, 0x852320u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // DDR001Bomb.4
+@before BTL:0x853240
+    un5FpsObjDiag(rdram, 0x853240u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // KKW001Awake.2
+@before BTL:0x853810
+    un5FpsObjDiag(rdram, 0x853810u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // KKW001Awake.4
+@before BTL:0x854a10
+    un5FpsObjDiag(rdram, 0x854a10u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // SIW001Trap.21
+@before BTL:0x854b30
+    un5FpsObjDiag(rdram, 0x854b30u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // SIW001Trap.2
+@before BTL:0x855450
+    un5FpsObjDiag(rdram, 0x855450u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // SIW001Trap.24
+@before BTL:0x856810
+    un5FpsObjDiag(rdram, 0x856810u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // ITW001Gokakyu.10
+@before BTL:0x856bc0
+    un5FpsObjDiag(rdram, 0x856bc0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // ITW001Gokakyu.31
+@before BTL:0x856cf0
+    un5FpsObjDiag(rdram, 0x856cf0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // ITW001Gokakyu.25
+@before BTL:0x856da0
+    un5FpsObjDiag(rdram, 0x856da0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // ITW001Gokakyu.11
+@before BTL:0x8576d0
+    un5FpsObjDiag(rdram, 0x8576d0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // ITW001Gokakyu.21
+@before BTL:0x8577f0
+    un5FpsObjDiag(rdram, 0x8577f0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // ITW001Gokakyu.2
+@before BTL:0x857fa0
+    un5FpsObjDiag(rdram, 0x857fa0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // ITW001Gokakyu.24
+@before BTL:0x857ff0
+    un5FpsObjDiag(rdram, 0x857ff0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // ITW001Gokakyu.4
+@before BTL:0x8590c0
+    un5FpsObjDiag(rdram, 0x8590c0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // GAW001QuickSand.2
+@before BTL:0x859650
+    un5FpsObjDiag(rdram, 0x859650u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // GAW001QuickSand.24
+@before BTL:0x859720
+    un5FpsObjDiag(rdram, 0x859720u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // GAW001QuickSand.4
+@before BTL:0x859a20
+    un5FpsObjDiag(rdram, 0x859a20u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TEW001Bomb.10
+@before BTL:0x859ce0
+    un5FpsObjDiag(rdram, 0x859ce0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TEW001Bomb.21
+@before BTL:0x859de0
+    un5FpsObjDiag(rdram, 0x859de0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TEW001Bomb.2
+@before BTL:0x85a120
+    un5FpsObjDiag(rdram, 0x85a120u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TEW001Bomb.24
+@before BTL:0x85a180
+    un5FpsObjDiag(rdram, 0x85a180u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TEW001Bomb.4
+@before BTL:0x85a610
+    un5FpsObjDiag(rdram, 0x85a610u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // KNW001Breath.10
+@before BTL:0x85ab70
+    un5FpsObjDiag(rdram, 0x85ab70u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // KNW001Breath.2
+@before BTL:0x85ae20
+    un5FpsObjDiag(rdram, 0x85ae20u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // KNW001Breath.24
+@before BTL:0x85ae30
+    un5FpsObjDiag(rdram, 0x85ae30u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // KNW001Breath.4
+@before BTL:0x85b420
+    un5FpsObjDiag(rdram, 0x85b420u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TMW001Tornade.10
+@before BTL:0x85b6c0
+    un5FpsObjDiag(rdram, 0x85b6c0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TMW001Tornade.31
+@before BTL:0x85b770
+    un5FpsObjDiag(rdram, 0x85b770u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TMW001Tornade.25
+@before BTL:0x85b7e0
+    un5FpsObjDiag(rdram, 0x85b7e0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TMW001Tornade.11
+@before BTL:0x85c590
+    un5FpsObjDiag(rdram, 0x85c590u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TMW001Tornade.24
+@before BTL:0x85d070
+    un5FpsObjDiag(rdram, 0x85d070u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // KBW001Anb.21 KKW001Dog.21 KKW001DogA.21 KKW001DogB.21
+@before BTL:0x85d190
+    un5FpsObjDiag(rdram, 0x85d190u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // KBW001Anb.2 KKW001Dog.2 KKW001DogA.2 KKW001DogB.2
+@before BTL:0x85dab0
+    un5FpsObjDiag(rdram, 0x85dab0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // KBW001Anb.24 KKW001Dog.24 KKW001DogA.24 KKW001DogB.24
+@before BTL:0x871e00
+    un5FpsObjDiag(rdram, 0x871e00u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // SNW001Insect.10
+@before BTL:0x871fb0
+    un5FpsObjDiag(rdram, 0x871fb0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // SNW001Insect.2
+@before BTL:0x872680
+    un5FpsObjDiag(rdram, 0x872680u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // SNW001Insect.4
+@before BTL:0x872920
+    un5FpsObjDiag(rdram, 0x872920u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TNW001Wave.10
+@before BTL:0x872a40
+    un5FpsObjDiag(rdram, 0x872a40u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TNW001Wave.2
+@before BTL:0x872db0
+    un5FpsObjDiag(rdram, 0x872db0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TNW001Wave.24
+@before BTL:0x872e10
+    un5FpsObjDiag(rdram, 0x872e10u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TNW001Wave.4
+@before BTL:0x873410
+    un5FpsObjDiag(rdram, 0x873410u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TYW001Wave.10
+@before BTL:0x873530
+    un5FpsObjDiag(rdram, 0x873530u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TYW001Wave.2
+@before BTL:0x8738a0
+    un5FpsObjDiag(rdram, 0x8738a0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TYW001Wave.24
+@before BTL:0x873900
+    un5FpsObjDiag(rdram, 0x873900u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TYW001Wave.4
+@before BTL:0x874160
+    un5FpsObjDiag(rdram, 0x874160u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // ORW001Snake.10
+@before BTL:0x874990
+    un5FpsObjDiag(rdram, 0x874990u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // ORW001Snake.2
+@before BTL:0x874de0
+    un5FpsObjDiag(rdram, 0x874de0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // ORW001Snake.24
+@before BTL:0x875040
+    un5FpsObjDiag(rdram, 0x875040u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // YMTW001Wood.10
+@before BTL:0x8750a0
+    un5FpsObjDiag(rdram, 0x8750a0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // YMTW001Wood.2
+@before BTL:0x875420
+    un5FpsObjDiag(rdram, 0x875420u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // YMTW001Wood.24
+@before BTL:0x875480
+    un5FpsObjDiag(rdram, 0x875480u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // YMTW001Wood.4
+@before BTL:0x875b10
+    un5FpsObjDiag(rdram, 0x875b10u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // SAI001Giga.10
+@before BTL:0x876210
+    un5FpsObjDiag(rdram, 0x876210u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // SAI001Giga.21
+@before BTL:0x876330
+    un5FpsObjDiag(rdram, 0x876330u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // SAI001Giga.2
+@before BTL:0x876d90
+    un5FpsObjDiag(rdram, 0x876d90u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // SAI001Giga.24
+@before BTL:0x876e10
+    un5FpsObjDiag(rdram, 0x876e10u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // SAI001Giga.4
+@before BTL:0x88fd60
+    un5FpsObjDiag(rdram, 0x88fd60u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // TYV001.4
 @before 0x23aee0
     if (GPR_U32(ctx, 6) == 0x8F1C50u)
         un5FpsSkillObjHitPre(rdram, GPR_U32(ctx, 4));

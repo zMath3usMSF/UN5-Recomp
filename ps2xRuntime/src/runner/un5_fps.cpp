@@ -333,19 +333,27 @@ namespace
     {
         uint32_t skill;
         uint64_t last[4] = {~0ull, ~0ull, ~0ull, ~0ull}; // ultimo quadro do jogo em que cada site rodou
+        int32_t pend = 0;   // hit delay pendente (-N, flag 4) visto no alvo (+0x9D4) fora do passo do objeto
+        int32_t hold = 0;   // -N gravado pelo proprio passo (0x22bea0 em 0x798958): esse o jogo troca antes do passo seguinte
     };
     std::unordered_map<uint32_t, ObjOwner> g_objBorn; // objeto -> dono e sites
     int g_objOpen = 0;
 }
 void un5FpsObjTrack(uint32_t obj, uint32_t skill)
 {
-    if (g_objBorn.size() > 64)
+    if (g_objBorn.size() > 256)
         g_objBorn.clear();
     g_objBorn[obj & 0x01FFFFFFu] = ObjOwner{skill & 0x01FFFFFFu};
 }
 int un5FpsObjTracked(uint32_t obj)
 {
     return g_objBorn.count(obj & 0x01FFFFFFu) ? 1 : 0;
+}
+// acompanhado pelo jutsu que o criou (furacao da Temari, 0x8662e4); os do 0x7986d0 entram com dono 0
+int un5FpsObjOwned(uint32_t obj)
+{
+    auto it = g_objBorn.find(obj & 0x01FFFFFFu);
+    return it != g_objBorn.end() && it->second.skill ? 1 : 0;
 }
 int un5FpsObjRun(uint32_t obj, int site)
 {
@@ -386,6 +394,72 @@ int un5FpsObjBegin(uint32_t obj)
     }
     return 1;
 }
+// Objetos de jutsu com o update proprio (slot 21) sem o acumulador da base 0x7992a0 (+0xADC += 1AC do dono +0x944,
+// a logica so roda ao passar de 1.0): o atraso +0xAD8 desconta por chamada e o update (slot 2) e os contadores
+// (slot 4, pela flag +0xAE4 bit 0) rodavam a todo vsync. 1 = roda a logica neste quadro; 0 = pula (flag de pulo ligada).
+int un5FpsObjStep(uint8_t *rdram, uint32_t obj)
+{
+    obj &= 0x01FFFFFFu;
+    if (!g_un5FpsShift || !rdram || !obj || obj >= 0x2000000u - 0xB00u)
+        return 1;
+    uint32_t owner;
+    std::memcpy(&owner, rdram + obj + 0x944u, 4);
+    owner &= 0x01FFFFFFu;
+    if (!owner || owner >= 0x2000000u - 0x200u)
+        return 1;
+    float acc, dt;
+    std::memcpy(&acc, rdram + obj + 0xADCu, 4);
+    std::memcpy(&dt, rdram + owner + 0x1ACu, 4);
+    if (!(acc >= 0.0f && acc < 4.0f))
+        acc = 0.0f;
+    acc += dt;
+    const int run = acc >= 0.999f;
+    if (run)
+        acc -= 1.0f;
+    if (acc < 0.0f)
+        acc = 0.0f;
+    std::memcpy(rdram + obj + 0xADCu, &acc, 4);
+    if (!run)
+        rdram[obj + 0xAE4u] |= 1u;
+    return run;
+}
+// [diag] PS2_UN5_SKILLLOG=1: chamada de uma funcao de objeto de jutsu (vtables ccSkillObj*) com quem chamou
+void un5FpsObjDiag(uint8_t *rdram, uint32_t fn, uint32_t obj, uint32_t ra)
+{
+    FILE *f = skillLog();
+    obj &= 0x01FFFFFFu;
+    if (!f || !rdram || !obj || obj >= 0x2000000u - 0xC60u)
+        return;
+    int32_t life, st, t930;
+    uint32_t vt;
+    float q[3];
+    std::memcpy(&vt, rdram + obj + 0x110u, 4);
+    std::memcpy(&life, rdram + obj + 0x60u, 4);
+    std::memcpy(&st, rdram + obj + 0x64u, 4);
+    std::memcpy(&t930, rdram + obj + 0x930u, 4);
+    std::memcpy(q, rdram + obj + 0x30u, 12);
+    int32_t ch[2][2] = {}; // dono (+0x944) e alvo (+0x9d4): +0x230 (inteiro do hit delay) e flags +0x226
+    for (int i = 0; i < 2; ++i)
+    {
+        uint32_t c;
+        std::memcpy(&c, rdram + obj + (i ? 0x9D4u : 0x944u), 4);
+        c &= 0x01FFFFFFu;
+        if (c && c < 0x2000000u - 0x300u)
+        {
+            std::memcpy(&ch[i][0], rdram + c + 0x230u, 4);
+            uint16_t fl;
+            std::memcpy(&fl, rdram + c + 0x226u, 2);
+            ch[i][1] = fl;
+        }
+    }
+    int32_t ad8;
+    std::memcpy(&ad8, rdram + obj + 0xAD8u, 4);
+    std::fprintf(f, "  objfn v%llu f%llu fn=%06x o=%06x vt=%06x ra=%06x vida %d est %d t930 %d pos %.1f %.1f %.1f | dono 230 %d fl %x alvo 230 %d fl %x ad8 %d ae4 %x a20 %x\n",
+                 static_cast<unsigned long long>(g_un5FpsVsyncTick),
+                 static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), fn, obj, vt & 0x01FFFFFFu,
+                 ra & 0x01FFFFFFu, life, st, t930, q[0], q[1], q[2], ch[0][0], ch[0][1], ch[1][0], ch[1][1], ad8,
+                 rdram[obj + 0xAE4u], rdram[obj + 0xA20u]);
+}
 void un5FpsObjEnd()
 {
     if (g_objOpen)
@@ -420,6 +494,53 @@ void un5FpsSkillObjHitPre(uint8_t *rdram, uint32_t victim)
     std::memcpy(rdram + victim + 0x238u, &f, 4);
     std::memcpy(rdram + victim + 0x234u, &f, 4);
     std::memcpy(rdram + victim + 0x240u, &z, 4);
+}
+// Alvo dos objetos de jutsu na grade de 30 fps (os do 0x7986d0, dono 0): em 30 fps o hit delay que a reacao deixa
+// pendente na vitima (-4 da cobra do Orochimaru, -99 da bola de fogo do Itachi) continua -N ate o passo seguinte do
+// objeto e o teste 0x22be70 (+0x230 > 0) nao bloqueia; so o segurar -1 do proprio passo (0x22bea0) vira +1 e bloqueia um
+// passo (hit a cada 2 passos). Em 60/120 o update da vitima no vsync intermediario trocava o pendente para +N e
+// bloqueava N quadros (16 hits em vez de 20 e sem o lancamento; bola de fogo parava de bater). Chamada a todo vsync na
+// entrada do 0x7986d0 (run = o passo roda agora): fora do passo guarda o pendente visto; no passo, se ele foi trocado,
+// volta ao -N pendente.
+void un5FpsObjTargetSync(uint8_t *rdram, uint32_t obj, int run)
+{
+    obj &= 0x01FFFFFFu;
+    if (!g_un5FpsShift || !rdram || obj >= 0x2000000u - 0xA00u)
+        return;
+    auto it = g_objBorn.find(obj);
+    if (it == g_objBorn.end() || it->second.skill)
+        return;
+    uint32_t c;
+    std::memcpy(&c, rdram + obj + 0x9D4u, 4);
+    c &= 0x01FFFFFFu;
+    if (!c || c >= 0x2000000u - 0x400u)
+        return;
+    int32_t t;
+    uint16_t fl;
+    std::memcpy(&t, rdram + c + 0x230u, 4);
+    std::memcpy(&fl, rdram + c + 0x226u, 2);
+    ObjOwner &o = it->second;
+    if (!run)
+    {
+        if ((fl & 4u) && t < 0 && t != o.hold)
+            o.pend = t;
+        if (o.hold && !((fl & 4u) && t == o.hold))
+            o.hold = 0; // o segurar ja foi trocado (ou sobrescrito): o proximo pendente e da reacao
+        return;
+    }
+    if (o.pend < 0 && !(fl & 4u) && t > 0 && t <= -o.pend && t >= -o.pend - (1 << g_un5FpsShift))
+    {
+        t = -o.pend;
+        std::memcpy(rdram + c + 0x230u, &t, 4);
+        un5FpsSkillObjHitPre(rdram, c); // grava -N pendente (flag 4)
+    }
+    o.pend = 0;
+}
+void un5FpsObjHold(uint32_t obj, int32_t n) // 0x798958: 0x22bea0(alvo, n, 1) do passo
+{
+    auto it = g_objBorn.find(obj & 0x01FFFFFFu);
+    if (it != g_objBorn.end())
+        it->second.hold = n > 0 ? -n : 0;
 }
 std::vector<uint32_t> g_skillNew; // criados e ainda sem update (primeiro update completo)
 void un5FpsSkillNew(uint32_t skill)
