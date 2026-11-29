@@ -1302,6 +1302,14 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     if (g_un5FpsShift)
         ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
 
+# Tela de resultados depois da luta (BTL, update 0x72c480 / desenho 0x72c770): as 5 nuvens do fundo andam x += velocidade
+# (+0x20 += +0x28, volta em 512) a cada quadro -> velocidade / k. O contador +0x14 (espera de 30 quadros, barras crescendo,
+# numeros e carimbo) sobe no fim do desenho (0x72ca18) a cada quadro -> a cada k quadros.
+@replace BTL:0x72c4ec
+    ctx->f[1] = ctx->f[0] + ctx->f[1] * (g_un5FpsShift ? 1.0f / static_cast<float>(1 << g_un5FpsShift) : 1.0f);
+@replace BTL:0x72ca18
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+
 # Entrada da luta (gerenciador 0x256dd0, chamado por 0x258de0): fase +0x18 e contador +0x1C; a fase 1 (os dois recuam com o
 # comando 0x41af60, velocidade 20 caindo 10% por quadro) dura 25 quadros e no fim desliga as flags de recuo (+0x98C) e
 # libera os personagens (+0xB12 = -1). O contador subia 1 por quadro do jogo: a 120 o recuo era cortado em 1/4 do tempo
