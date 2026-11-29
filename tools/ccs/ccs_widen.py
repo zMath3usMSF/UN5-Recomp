@@ -111,7 +111,7 @@ HEAD_SHIFT = {}
 # per-file rules (model -> factor), win over FORCE/SCOPE (names like MDL_back_ef01 also exist in ENDDEMO)
 FILE_FORCE = {}
 # MODENAME/MODE2CMN (nome do modo de despertar: 'Fourth Awakened Mode'): fundo vermelho e faixas do nome x4/3; camadas
-# da arte do personagem (+-261, ja passam do 4:3) so x1.25 para chegar na borda do 16:9 sem deformar muito o desenho.
+# de fumaca MDL_back_* (+-261, texturas pequenas; o desenho do personagem e o MODE2xxV no MDL_mode2char) x1.5.
 # Cortina preta da abertura (OBJ_black_efb01 / efb03 espelhado, saem para os lados com o pincel na borda de dentro):
 # so a borda de fora vai EDGE_SHIFT
 FILE_FORCE['MODENAME/MODE2CMN'] = {
@@ -119,7 +119,7 @@ FILE_FORCE['MODENAME/MODE2CMN'] = {
     'MDL_mode2obi1a': 4 / 3, 'MDL_mode2obi2a': 4 / 3, 'MDL_mode2obi1b': 4 / 3, 'MDL_mode2obi2b': 4 / 3,
     # faixa do nome (fita + texto na mesma textura, pontas em ~+-878 de 960 px): so o bastante para as pontas sairem
     'MDL_mode2char': 1.12,
-    'MDL_back_a01': 1.25, 'MDL_back_b01': 1.25, 'MDL_back_c01': 1.25, 'MDL_back_ef01': 1.25, 'MDL_back_ef02': 1.25,
+    'MDL_back_a01': 1.5, 'MDL_back_b01': 1.5, 'MDL_back_c01': 1.5, 'MDL_back_ef01': 1.5, 'MDL_back_ef02': 1.5,
 }
 HEAD_SHIFT['MDL_black_efb01'] = -1
 SCOPE['MDL_black_efb01'] = 'MODENAME/MODE2CMN'
