@@ -163,6 +163,28 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # com N*k a margem e o pulo ficavam k vezes maiores. Margem = N original.
 @replace 0x390cac
     ctx->f[20] = ctx->f[21] / (float)(1 << g_un5FpsShift);
+# Retrato do navi (Shizune do Shop etc., 0x39e6e0 -> 0x39f050 por parte: olhos/boca): quadro +0x20, espera +0x24 que cai
+# 1 por quadro e e recarregada com +0x40; no 0 troca o quadro (sorteio/proximo). A 60/120 as expressoes trocavam k
+# vezes mais rapido: recarga (+0x40 + 1) * k - 1 (mesmo periodo dos 30).
+# Piscada do navi (0x39edf0): espera +0x1C = 60 + sorteio(90) quadros descendo 1 por quadro; zerada, o quadro do olho +0x18
+# anda 1 por quadro ate reabrir. A 60/120 piscava k vezes mais: espera (v + 1) * k - 1 e quadro do olho a cada k quadros.
+@replace 0x39efc8
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+@replace 0x39eff0
+    SET_GPR_S32(ctx, 3, (int32_t)(((GPR_U32(ctx, 2) + 61u) << g_un5FpsShift) - 1u));
+@replace 0x39f010
+    SET_GPR_S32(ctx, 2, (int32_t)(((GPR_U32(ctx, 2) + 61u) << g_un5FpsShift) - 1u));
+# Troca de expressao do navi (0x39e6e0): alfa +0xD4 sobe +0x410 e desce +0x414 por quadro (0..255) -> passo / k (min 1).
+@replace 0x39e750
+    { const int32_t v = (int32_t)READ32(ADD32(GPR_U32(ctx, 17), 1040)); SET_GPR_S32(ctx, 3, v > 0 ? std::max<int32_t>(1, v >> g_un5FpsShift) : v); }
+@replace 0x39e7b0
+    { const int32_t v = (int32_t)READ32(ADD32(GPR_U32(ctx, 17), 1044)); SET_GPR_S32(ctx, 4, v > 0 ? std::max<int32_t>(1, v >> g_un5FpsShift) : v); }
+@replace 0x39e808
+    { const int32_t v = (int32_t)READ32(ADD32(GPR_U32(ctx, 17), 1044)); SET_GPR_S32(ctx, 4, v > 0 ? std::max<int32_t>(1, v >> g_un5FpsShift) : v); }
+@replace 0x39f280
+    SET_GPR_S32(ctx, 2, (int32_t)(((READ32(ADD32(GPR_U32(ctx, 19), 64)) + 1u) << g_un5FpsShift) - 1u));
+@replace 0x39f2a0
+    SET_GPR_S32(ctx, 3, (int32_t)(((READ32(ADD32(GPR_U32(ctx, 19), 64)) + 1u) << g_un5FpsShift) - 1u));
 @replace 0x3908b4
     SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 4294967295u : 0u));
 
@@ -206,6 +228,20 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     SET_GPR_S32(ctx, 2, (int32_t)(((GPR_U32(ctx, 3) + GPR_U32(ctx, 2) + 1u) << un5FpsEtcShift()) - 1u));
 @replace ETC:0x6e3c10
     SET_GPR_S32(ctx, 3, (int32_t)(((GPR_U32(ctx, 3) + GPR_U32(ctx, 2) + 1u) << un5FpsEtcShift()) - 1u));
+# - 0x6e3710 (bonecos do bonus game do Shop): velocidade +0x38 vai 10% por quadro ate o alvo +0x30 -> 1 - 0.9^(1/k);
+#   posicao +0x20 anda a velocidade inteira por quadro -> / k; 1 chance em 20 por quadro de virar -> 1 em 20k.
+@replace ETC:0x6e386c
+    { const int s = un5FpsEtcShift(); ctx->f[1] = s >= 2 ? 0.0259955f : (s == 1 ? 0.0513167f : 0.1f); }
+@replace ETC:0x6e38ac
+    ctx->f[0] = FPU_SUB_S(ctx->f[0], ctx->f[1] / (float)(1 << un5FpsEtcShift()));
+@replace ETC:0x6e3990
+    ctx->f[0] = FPU_ADD_S(ctx->f[0], ctx->f[1] / (float)(1 << un5FpsEtcShift()));
+@replace ETC:0x6e3ba8
+    SET_GPR_S32(ctx, 4, (int32_t)(20 << un5FpsEtcShift()));
+# - shuriken do bonus game (0x6e2c00): posicao +0x10 += direcao +0x20 * 20 por quadro -> xyz / k (o mesmo vetor *0.8
+#   recua a posicao ao bater, sem mudar).
+@replace ETC:0x6e2c6c
+    { const float s = 1.0f / (float)(1 << un5FpsEtcShift()); __m128 res = PS2_VADD(ctx->vu0_vf[4], _mm_mul_ps(ctx->vu0_vf[5], _mm_set_ps(1.0f, s, s, s))); ctx->vu0_vf[6] = res; }
 # - passos fixos por quadro (campo += c; grava no mesmo campo; achados por varredura, saltos de 1.0 de cursor fora):
 #   fades/rolagens 0.2, 0.4, 0.5, 0.05 -> c / k.
 @replace ETC:0x6c830c
