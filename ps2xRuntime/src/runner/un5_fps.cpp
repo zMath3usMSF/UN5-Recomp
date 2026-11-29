@@ -335,6 +335,8 @@ namespace
         uint64_t last[4] = {~0ull, ~0ull, ~0ull, ~0ull}; // ultimo quadro do jogo em que cada site rodou
         int32_t pend = 0;   // hit delay pendente (-N, flag 4) visto no alvo (+0x9D4) fora do passo do objeto
         int32_t hold = 0;   // -N gravado pelo proprio passo (0x22bea0 em 0x798958): esse o jogo troca antes do passo seguinte
+        int32_t holdN = 0;  // N do ultimo segurar e passos desde ele
+        int32_t runs = 0;
     };
     std::unordered_map<uint32_t, ObjOwner> g_objBorn; // objeto -> dono e sites
     int g_objOpen = 0;
@@ -528,11 +530,27 @@ void un5FpsObjTargetSync(uint8_t *rdram, uint32_t obj, int run)
             o.hold = 0; // o segurar ja foi trocado (ou sobrescrito): o proximo pendente e da reacao
         return;
     }
+    ++o.runs;
     if (o.pend < 0 && !(fl & 4u) && t > 0 && t <= -o.pend && t >= -o.pend - (1 << g_un5FpsShift))
     {
         t = -o.pend;
         std::memcpy(rdram + c + 0x230u, &t, 4);
         un5FpsSkillObjHitPre(rdram, c); // grava -N pendente (flag 4)
+    }
+    else if (o.pend == 0 && o.holdN > 0 && o.runs >= o.holdN + 2 && !(fl & 4u) && t > 0 && t <= o.holdN)
+    {
+        // so o segurar do passo: em 30 fps ele (-N, trocado para +N e contado 1.0 por quadro) chega a 0 no passo N + 2
+        // (areia do Gaara: hit a cada 3 quadros); em 60/120 a troca e a contagem 1/k acabavam um quadro depois (4)
+        const int32_t z = 0;
+        const float zf = 0.0f;
+        std::memcpy(rdram + c + 0x230u, &z, 4);
+        std::memcpy(rdram + c + 0x22Cu, &z, 4);
+        std::memcpy(rdram + c + 0x228u, &z, 4);
+        std::memcpy(rdram + c + 0x234u, &zf, 4);
+        std::memcpy(rdram + c + 0x238u, &zf, 4);
+        std::memcpy(rdram + c + 0x23Cu, &zf, 4);
+        std::memcpy(rdram + c + 0x240u, &zf, 4);
+        o.holdN = 0;
     }
     o.pend = 0;
 }
@@ -540,7 +558,26 @@ void un5FpsObjHold(uint32_t obj, int32_t n) // 0x798958: 0x22bea0(alvo, n, 1) do
 {
     auto it = g_objBorn.find(obj & 0x01FFFFFFu);
     if (it != g_objBorn.end())
+    {
         it->second.hold = n > 0 ? -n : 0;
+        it->second.holdN = n > 0 ? n : 0;
+        it->second.runs = 0;
+    }
+}
+// Animacao dos objetos de jutsu (update slot 5/slot 2 chamado no passo de 30 fps pelo acumulador de 1AC): no passo os
+// avancos 0x1bf9a0 andam o quadro inteiro (sem isso, meio passo a 30 Hz: tsunami de areia do Gaara e cobras do
+// Orochimaru na metade da velocidade). Fechado por un5FpsObjEnd.
+void un5FpsObjAnimOpen(uint8_t *rdram, uint32_t obj, int base)
+{
+    un5FpsObjEnd();
+    obj &= 0x01FFFFFFu;
+    if (!g_un5FpsShift || !rdram || obj >= 0x2000000u - 0xB00u)
+        return;
+    // base com +0x948 != 0: sem o acumulador, roda a todo vsync (meio passo e o certo)
+    if (base && (rdram[obj + 0x948u] | rdram[obj + 0x949u] | rdram[obj + 0x94Au] | rdram[obj + 0x94Bu]))
+        return;
+    g_objOpen = 1;
+    ++g_un5FpsAnimFull;
 }
 std::vector<uint32_t> g_skillNew; // criados e ainda sem update (primeiro update completo)
 void un5FpsSkillNew(uint32_t skill)

@@ -64,9 +64,10 @@ void un5FpsObjTrack(uint32_t obj, uint32_t skill);                              
 int un5FpsObjRun(uint32_t obj, int site);                                 // 1 = roda (no maximo 1 vez a cada k quadros)
 int un5FpsObjRanNow(uint32_t obj, int site);
 int un5FpsObjTracked(uint32_t obj);
-int un5FpsObjOwned(uint32_t obj);
-void un5FpsObjTargetSync(uint8_t *rdram, uint32_t obj, int run);         // alvo do objeto: hit delay pendente como em 30 fps
-void un5FpsObjHold(uint32_t obj, int32_t n);                                          // furacao (criado por 0x8662e4)
+int un5FpsObjOwned(uint32_t obj);                                         // furacao (criado por 0x8662e4)
+void un5FpsObjTargetSync(uint8_t *rdram, uint32_t obj, int run);         // alvo do objeto: hit delay como em 30 fps
+void un5FpsObjHold(uint32_t obj, int32_t n);
+void un5FpsObjAnimOpen(uint8_t *rdram, uint32_t obj, int base);          // animacao do objeto anda o quadro inteiro
 int un5FpsObjBegin(uint32_t obj);
 void un5FpsObjEnd();
 int un5FpsObjStep(uint8_t *rdram, uint32_t obj); // src/runner/un5_fps.cpp: 1 = logica do objeto roda neste quadro
@@ -772,6 +773,37 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @before BTL:0x8325ec
     if (!un5FpsObjStep(rdram, GPR_U32(ctx, 16)))
         goto label_832650;
+# Animacao dos objetos de jutsu: as chamadas slot 5 (+0x1C) e slot 2 (+0x10) do update rodam no passo de 30 fps e os
+# avancos de animacao nelas andam o quadro inteiro (un5FpsObjAnimOpen ... un5FpsObjEnd); base 0x7992a0 e os 6 updates
+# proprios.
+@before BTL:0x799408
+    un5FpsObjAnimOpen(rdram, GPR_U32(ctx, 16), 1);
+@before BTL:0x799430
+    un5FpsObjEnd();
+@before BTL:0x85d108
+    un5FpsObjAnimOpen(rdram, GPR_U32(ctx, 16), 0);
+@before BTL:0x85d130
+    un5FpsObjEnd();
+@before BTL:0x8762a8
+    un5FpsObjAnimOpen(rdram, GPR_U32(ctx, 16), 0);
+@before BTL:0x8762d0
+    un5FpsObjEnd();
+@before BTL:0x859d60
+    un5FpsObjAnimOpen(rdram, GPR_U32(ctx, 16), 0);
+@before BTL:0x859d88
+    un5FpsObjEnd();
+@before BTL:0x857768
+    un5FpsObjAnimOpen(rdram, GPR_U32(ctx, 16), 0);
+@before BTL:0x857790
+    un5FpsObjEnd();
+@before BTL:0x854aa8
+    un5FpsObjAnimOpen(rdram, GPR_U32(ctx, 16), 0);
+@before BTL:0x854ad0
+    un5FpsObjEnd();
+@before BTL:0x832628
+    un5FpsObjAnimOpen(rdram, GPR_U32(ctx, 16), 0);
+@before BTL:0x832650
+    un5FpsObjEnd();
 # [diag] PS2_UN5_SKILLLOG=1: chamadas das funcoes dos objetos de jutsu (slots 2/4/10/11/12/21/24/25/31 das vtables ccSkillObj*)
 @before BTL:0x792540
     un5FpsObjDiag(rdram, 0x792540u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // .11 DDR001Bomb.11 GAW001QuickSand.11 KBW001Anb.11 KKW001Awake.11 KKW001Dog.11 KKW001DogA.1
