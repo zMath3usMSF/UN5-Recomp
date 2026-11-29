@@ -485,11 +485,28 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @after 0x5e4f58
     SET_GPR_S32(ctx, 3, (int32_t)(GPR_U32(ctx, 3) >> g_un5FpsShift));
 
-# Kawarimi: em 60/120 sempre confere a janela de quadros, e a janela (5 em 30) vira 6 << shift (12 em 60, como o usuario).
-@cond 0x231af8
-    GPR_U64(ctx, 3) != GPR_U64(ctx, 0) && g_un5FpsShift == 0
+# Kawarimi (0x231630, fase em +0x966, contador +0x968): fase 1 some com o fade 0x22e390 (4/3 quadros), fase 2 espera
+# o fade acabar (+0x308 / +0x318 do 0x22db90) ou 6 quadros, fase 3 escolhe 4/5/6 e reaparece com o fade 0x22e5b0
+# (8/4/12 quadros), fases 4 e 5 esperam o fade ou 10/6 quadros, fase 7 devolve o controle. O fade (0x22db90, chamado
+# a cada quadro por 0x256630) anda 1/N por quadro e o +0x318 -1 por quadro: as duracoes e as janelas viram x k. O
+# codigo do usuario so tratava a fase 2 (sem a saida pelo fade e janela 12); as fases 4/5 acabavam k vezes antes e o
+# jogador voltava a bater mais cedo.
+@after 0x2318a8
+    if (g_un5FpsShift) {
+        SET_GPR_S32(ctx, 7, (int32_t)(GPR_U32(ctx, 7) << g_un5FpsShift));
+        SET_GPR_S32(ctx, 8, (int32_t)(GPR_U32(ctx, 8) << g_un5FpsShift));
+    }
+@after 0x231e24
+    if (g_un5FpsShift) {
+        SET_GPR_S32(ctx, 7, (int32_t)(GPR_U32(ctx, 7) << g_un5FpsShift));
+        SET_GPR_S32(ctx, 8, (int32_t)(GPR_U32(ctx, 8) << g_un5FpsShift));
+    }
 @replace 0x231b0c
-    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 6) < (int64_t)(g_un5FpsShift ? (6 << g_un5FpsShift) : 5)) ? 1 : 0);
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 6) < (int64_t)((6 << g_un5FpsShift) - 1)) ? 1 : 0);
+@replace 0x231e80
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 4) < (int64_t)((10 << g_un5FpsShift) - 1)) ? 1 : 0);
+@replace 0x232010
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 4) < (int64_t)((6 << g_un5FpsShift) - 1)) ? 1 : 0);
 
 # 0x311680 devolve uma escala de tempo (1.0): dividida pelo fator.
 @before 0x3117c4
