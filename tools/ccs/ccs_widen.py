@@ -27,7 +27,8 @@ import sys
 
 import ccslib
 
-FILES = ['OPTION', 'OUGI', 'BATTLEGAUGE', 'CMN/GAUGE', 'CHARSEL1', 'ADV/ADVGAUGE', 'VS', 'MODESEL1', 'TITLE', 'SHOP', 'HOME', '3EYE/ENDDEMO', 'XNINKA']
+FILES = ['OPTION', 'OUGI', 'BATTLEGAUGE', 'CMN/GAUGE', 'CHARSEL1', 'ADV/ADVGAUGE', 'VS', 'MODESEL1', 'TITLE', 'SHOP', 'HOME', '3EYE/ENDDEMO', 'XNINKA',
+         'MODENAME/MODE1CMN', 'MODENAME/MODE2CMN']
 # telas de loading (animacao do canto inferior direito, ANM_xloada): o grupo inteiro vai para a borda do 16:9
 LOADING_FILES = [f'LOADING/LOADING{i:02d}' for i in range(14)]
 FILES += LOADING_FILES
@@ -105,6 +106,21 @@ SCOPE.update({n: 'HOME' for n in TAIL_SHIFT})
 # (OBJ_black..black07) na borda esquerda; esticado x1.5 a borda reta passava das manchas (retangulos em vez do pincel).
 # As manchas ja cobrem a margem esquerda do 16:9: so a borda direita vai EDGE_SHIFT para fora.
 TAIL_SHIFT['MDL_black_panel'] = 1
+# vertices with x <= value go EDGE_SHIFT to the left (wipe panels whose brush edge is on the right)
+HEAD_SHIFT = {}
+# per-file rules (model -> factor), win over FORCE/SCOPE (names like MDL_back_ef01 also exist in ENDDEMO)
+FILE_FORCE = {}
+# MODENAME/MODE2CMN (nome do modo de despertar: 'Fourth Awakened Mode'): fundo vermelho e faixas do nome x4/3; camadas
+# da arte do personagem (+-261, ja passam do 4:3) so x1.25 para chegar na borda do 16:9 sem deformar muito o desenho.
+# Cortina preta da abertura (OBJ_black_efb01 / efb03 espelhado, saem para os lados com o pincel na borda de dentro):
+# so a borda de fora vai EDGE_SHIFT
+FILE_FORCE['MODENAME/MODE2CMN'] = {
+    'MDL_mode2back03': 4 / 3,
+    'MDL_mode2obi1a': 4 / 3, 'MDL_mode2obi2a': 4 / 3, 'MDL_mode2obi1b': 4 / 3, 'MDL_mode2obi2b': 4 / 3,
+    'MDL_back_a01': 1.25, 'MDL_back_b01': 1.25, 'MDL_back_c01': 1.25, 'MDL_back_ef01': 1.25, 'MDL_back_ef02': 1.25,
+}
+HEAD_SHIFT['MDL_black_efb01'] = -1
+SCOPE['MDL_black_efb01'] = 'MODENAME/MODE2CMN'
 
 
 def in_scope(name, base):
@@ -115,6 +131,10 @@ ANIM_FACTOR = 4 / 3
 EDGE_SHIFT = 256 * 4 / 3 - 256
 # object -> extra shift: the 4:3 layout left a small gap (the monument picture stopped 6 units short of the edge)
 ANIM_EDGE = {'OBJ_op_face': 10.0, 'OBJ_thunder': 0.0, 'OBJ_wind': 0.0}
+# MODENAME/MODE1CMN: os dois paineis (+-156, encostados nas bordas do 4:3) vao para as bordas do 16:9; um pouco menos
+# que EDGE_SHIFT porque no pulso de escala 1.2 o painel passaria da borda
+ANIM_EDGE['OBJ_mn_panel'] = -7.0
+SCOPE['OBJ_mn_panel'] = 'MODENAME/MODE1CMN'
 # ENDDEMO: estatuas do fundo (verde a esquerda, laranja a direita) vao para as bordas do 16:9
 SCOPE.update({'OBJ_thunder': '3EYE/ENDDEMO', 'OBJ_wind': '3EYE/ENDDEMO'})
 
@@ -190,17 +210,21 @@ def widen(data, factor, log, base=''):
         if c.name in EDGE:
             changed += widen_edge(ccs, c, m, log)
             continue
-        if c.name in TAIL_SHIFT and in_scope(c.name, base):
-            d = round(EDGE_SHIFT * 4096 / m['scale'])
-            for i, me in enumerate(m['meshes']):
-                v = ccslib.verts(ccs, me)
-                n = 0
-                for k, (x, y, z) in enumerate(v):
-                    if x >= TAIL_SHIFT[c.name]:
-                        struct.pack_into('<h', data, me.pos_off + k * 6, x + d)
-                        n += 1
-                log(f'    {c.name} mesh{i} {n}/{len(v)}v x >= {TAIL_SHIFT[c.name]} + {d}')
-            changed += 1
+        for shifts, sign in ((TAIL_SHIFT, 1), (HEAD_SHIFT, -1)):
+            if c.name in shifts and in_scope(c.name, base):
+                d = round(EDGE_SHIFT * 4096 / m['scale'])
+                lim = shifts[c.name]
+                for i, me in enumerate(m['meshes']):
+                    v = ccslib.verts(ccs, me)
+                    n = 0
+                    for k, (x, y, z) in enumerate(v):
+                        if x * sign >= lim * sign:
+                            struct.pack_into('<h', data, me.pos_off + k * 6, x + d * sign)
+                            n += 1
+                    log(f'    {c.name} mesh{i} {n}/{len(v)}v x {">=" if sign > 0 else "<="} {lim} {"+" if sign > 0 else "-"} {d}')
+                changed += 1
+                break
+        if (c.name in TAIL_SHIFT or c.name in HEAD_SHIFT) and in_scope(c.name, base):
             continue
         for i, me in enumerate(m['meshes']):
             v = ccslib.verts(ccs, me)
@@ -221,7 +245,9 @@ def widen(data, factor, log, base=''):
                 log(f'    {c.name} mesh{i} {len(v)}v x,y * {factor}')
                 changed += 1
                 continue
-            if c.name in FORCE and in_scope(c.name, base):
+            if c.name in FILE_FORCE.get(base, {}):
+                f = FILE_FORCE[base][c.name]
+            elif c.name in FORCE and in_scope(c.name, base):
                 f = FORCE[c.name] or factor
             elif is_background(m, v):
                 f = factor
