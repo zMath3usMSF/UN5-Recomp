@@ -1255,6 +1255,45 @@ namespace
         g_wideFxOrig(rdram, ctx, runtime);
     }
 
+    // Animacao de material (CCS 0x202: UV/cor dos olhos, boca, texturas trocadas) a 60/120: a trilha com chaves (0x1aa130
+    // modo 2, registro {base, decorrido, chave}) acumula o dt e troca de chave quando passa da duracao. A 30 o dt e sempre
+    // um quadro inteiro (256); a 60/120 chega em fracoes e trilhas que a 30 trocam no mesmo quadro trocavam em quadros de
+    // 120 diferentes. O Naruto do menu (MODESEL1) tem duas camadas de olho com materiais proprios: por 1 quadro uma
+    // mostrava o olho aberto e a outra o fechado (UV "bugada" no meio da piscada). Nas trilhas de material do 0x1bca50 o
+    // dt so passa em quadros inteiros (a fracao fica guardada por registro, zerada quando a trilha reinicia).
+    PS2Runtime::RecompiledFunction g_matTrackOrig = nullptr;
+    void matTrackHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1aa130(saida, cursor, dt, modo)
+    {
+        const uint32_t ra = getRegU32(ctx, 31);
+        const bool mat = ctx->pc == 0x001AA130u && g_un5FpsShift && getRegU32(ctx, 7) == 2u &&
+                         (ra == 0x1BD0A4u || ra == 0x1BD0C4u || ra == 0x1BD0E4u || ra == 0x1BD104u || ra == 0x1BD124u ||
+                          ra == 0x1BD148u);
+        // registro -> {fracao guardada, decorrido deixado na ultima chamada}; decorrido diferente = trilha reiniciada
+        static std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> s_frac;
+        uint32_t rec = 0;
+        if (mat)
+        {
+            std::memcpy(&rec, rdram + (getRegU32(ctx, 5) & 0x01FFFFFCu), 4);
+            rec &= 0x01FFFFFFu;
+            if (rec && rec <= 0x01FFFFF0u)
+            {
+                uint32_t elapsed = 0;
+                std::memcpy(&elapsed, rdram + rec + 4u, 4);
+                auto &st = s_frac[rec];
+                if (elapsed != st.second)
+                    st.first = 0;
+                const uint32_t total = st.first + getRegU32(ctx, 6);
+                st.first = total & 0xFFu;
+                SET_GPR_U32(ctx, 6, total & ~0xFFu);
+            }
+            else
+                rec = 0;
+        }
+        g_matTrackOrig(rdram, ctx, runtime);
+        if (rec)
+            std::memcpy(&s_frac[rec].second, rdram + rec + 4u, 4);
+    }
+
     // Widescreen: cenas 3D dentro de molduras do Collection (Music, Characters > Figure/Ultimate Jutsu/Voice): o ETC monta
     // a camera com 0x10e670(cam, x, y, largura, altura, centro x/y, escala x/y) num retangulo menor que a tela, em
     // coordenadas 4:3 (512x384), enquanto a moldura (HUD) e escalada 0,75 em torno do centro: o modelo vazava da
@@ -1625,6 +1664,12 @@ namespace
             g_wideFxOrig = runtime.lookupFunction(0x00184E60u);
             if (g_wideFxOrig)
                 runtime.replaceFunction(0x00184E60u, &wideScreenFxHook);
+        }
+        if (!g_matTrackOrig)
+        {
+            g_matTrackOrig = runtime.lookupFunction(0x001AA130u);
+            if (g_matTrackOrig)
+                runtime.replaceFunction(0x001AA130u, &matTrackHook);
         }
         if (!g_wideInsetOrig)
         {
