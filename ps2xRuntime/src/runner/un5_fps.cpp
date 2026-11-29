@@ -3095,10 +3095,58 @@ namespace
         const float v0 = actRf(rdram, c + 0x994u);
         g_movCmdOrig(rdram, ctx, runtime);
         const float v1 = actRf(rdram, c + 0x994u);
+        // [diag] PS2_UN5_MOVEWATCH=1: no primeiro empurrao de entrada da luta (0 -> 20) a 60/120, watchpoint na posicao
+        // (+0x30) desse personagem: cada pc novo que escreve vai para o stderr
+        static const bool s_moveWatch = std::getenv("PS2_UN5_MOVEWATCH") != nullptr;
+        static bool s_watchArmed = false;
+        // [diag] PS2_UN5_MOVEDUMP=1: a partir do empurrao de entrada (0 -> 20), grava a estrutura do personagem (4 KB) nas
+        // chamadas 20..36 deste comando em un5_char_<shift>_<n>.bin, para comparar antes/depois da virada
+        static const bool s_moveDump = std::getenv("PS2_UN5_MOVEDUMP") != nullptr;
+        static uint32_t s_dumpChar = 0, s_dumpCall = 0;
+        if (s_moveDump)
+        {
+            if (v0 == 0.0f && v1 == 20.0f && s_dumpChar == 0)
+            {
+                s_dumpChar = c;
+                s_dumpCall = 0;
+            }
+            if (c == s_dumpChar)
+            {
+                ++s_dumpCall;
+                if (s_dumpCall >= 20 && s_dumpCall <= 36)
+                {
+                    char name[64];
+                    std::snprintf(name, sizeof(name), "un5_char_%d_%02u.bin", g_un5FpsShift, s_dumpCall);
+                    if (FILE *df = std::fopen(name, "wb"))
+                    {
+                        std::fwrite(rdram + c, 1, 0x1000, df);
+                        std::fclose(df);
+                    }
+                }
+                if (s_dumpCall > 36)
+                    s_dumpChar = 0xFFFFFFFFu; // uma vez por luta; a proxima luta reinicia abaixo
+            }
+            if (v0 == 0.0f && v1 == 20.0f && s_dumpChar == 0xFFFFFFFFu)
+            {
+                s_dumpChar = c;
+                s_dumpCall = 1;
+            }
+        }
+        if (s_moveWatch && !s_watchArmed && g_un5FpsShift && v0 == 0.0f && v1 == 20.0f)
+        {
+            s_watchArmed = true;
+            // PS2_UN5_MOVEWATCH=<offset hex> escolhe o campo (1 = +0x30, a posicao)
+            uint32_t off = static_cast<uint32_t>(std::strtoul(std::getenv("PS2_UN5_MOVEWATCH"), nullptr, 16));
+            if (off <= 1u)
+                off = 0x30u;
+            ps2WatchArm(rdram, c + off);
+            std::fprintf(stderr, "[UN5 mov] watchpoint em 0x%x (personagem 0x%x + 0x%x)\n", c + off, c, off);
+        }
         if (g_movF && v1 != v0 && g_movLines < 60000u)
         {
             ++g_movLines;
-            std::fprintf(g_movF, "vs %llu c 0x%x 0x222140: v %.2f -> %.2f\n", static_cast<unsigned long long>(g_movTick), c, v0, v1);
+            std::fprintf(g_movF, "vs %llu c 0x%x 0x222140: v %.2f -> %.2f pos %.2f %.2f %.2f\n", static_cast<unsigned long long>(g_movTick),
+                         c, v0, v1, actRf(rdram, c + 0x30u), actRf(rdram, c + 0x34u), actRf(rdram, c + 0x38u));
         }
     }
     // hits: os setters dos timers de hit delay (0x22bbe0: +0x200 com hit+0x30; 0x22bf50: +0x224 com hit+0x32), com o quadro
@@ -3185,6 +3233,30 @@ namespace
             std::fflush(g_movF);
     }
 
+    // [diag] PS2_UN5_MOVELOG: colisao do passo do personagem com o cenario (0x2185b0(de, para, ...)) vinda do update
+    // 0x252e90 (ra 0x254670): segmento antes/depois e o resultado
+    PS2Runtime::RecompiledFunction g_movColOrig = nullptr;
+    void movColHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t ra = getRegU32(ctx, 31), a = getRegU32(ctx, 4), b = getRegU32(ctx, 5);
+        const bool log = g_movF && ra == 0x254670u && g_movLines < 60000u;
+        auto rf = [&](uint32_t addr) { const uint32_t v = ujLoad32(rdram, ctx, runtime, addr); float f; std::memcpy(&f, &v, 4); return f; };
+        float bx = 0, bz = 0;
+        const uint32_t s1 = a - 0x40u; // rascunho do update (scratchpad): +0 base, +0x20 deslocamento, +0x40 de, +0x50 para
+        if (log)
+        {
+            bx = rf(b);
+            bz = rf(b + 8u);
+        }
+        g_movColOrig(rdram, ctx, runtime);
+        if (!log)
+            return;
+        ++g_movLines;
+        std::fprintf(g_movF, "vs %llu col base %.2f %.2f desl %.2f %.2f de %.2f %.2f para %.2f %.2f -> %.2f %.2f ret %.3f\n",
+                     static_cast<unsigned long long>(g_movTick), rf(s1), rf(s1 + 8u), rf(s1 + 0x20u), rf(s1 + 0x28u), rf(a), rf(a + 8u),
+                     bx, bz, rf(b), rf(b + 8u), ctx->f[0]);
+    }
+
     void applyUn5MoveLog(PS2Runtime &runtime)
     {
         if (!std::getenv("PS2_UN5_MOVELOG"))
@@ -3196,6 +3268,9 @@ namespace
         {
             runtime.replaceFunction(0x00221B30u, &movFrameHook);
             runtime.replaceFunction(0x00222140u, &movCmdHook);
+            g_movColOrig = runtime.lookupFunction(0x002185B0u);
+            if (g_movColOrig)
+                runtime.replaceFunction(0x002185B0u, &movColHook);
             g_hitVitOrig = runtime.lookupFunction(0x0022BBE0u);
             g_hitAtkOrig = runtime.lookupFunction(0x0022BF50u);
             if (g_hitVitOrig)

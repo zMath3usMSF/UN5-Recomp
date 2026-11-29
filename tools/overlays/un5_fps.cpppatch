@@ -1302,6 +1302,13 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     if (g_un5FpsShift)
         ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
 
+# Entrada da luta (gerenciador 0x256dd0, chamado por 0x258de0): fase +0x18 e contador +0x1C; a fase 1 (os dois recuam com o
+# comando 0x41af60, velocidade 20 caindo 10% por quadro) dura 25 quadros e no fim desliga as flags de recuo (+0x98C) e
+# libera os personagens (+0xB12 = -1). O contador subia 1 por quadro do jogo: a 120 o recuo era cortado em 1/4 do tempo
+# (recuavam menos e eram liberados antes). Agora sobe 1 a cada k quadros. Achado com PS2_UN5_MOVELOG/MOVEDUMP/MOVEWATCH.
+@replace 0x257170
+    SET_GPR_S32(ctx, 4, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+
 # Empurrao dos golpes (0x221b30: "a animacao chegou no quadro N do comando?", chamado a cada quadro por 0x222140 com a
 # entrada da acao; com 1 o 0x222140 aplica o avanco/lateral +4/+8 em +0x994/+0x998). Se a animacao acaba antes de N, o
 # modo reserva ($s0 = 1) troca N pelo quadro inteiro atual quando tempo do motion + velocidade +0x94 passa do ultimo
