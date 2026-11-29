@@ -117,6 +117,8 @@ FILE_FORCE = {}
 FILE_FORCE['MODENAME/MODE2CMN'] = {
     'MDL_mode2back03': 4 / 3,
     'MDL_mode2obi1a': 4 / 3, 'MDL_mode2obi2a': 4 / 3, 'MDL_mode2obi1b': 4 / 3, 'MDL_mode2obi2b': 4 / 3,
+    # faixa do nome (fita + texto na mesma textura, pontas em ~+-878 de 960 px): so o bastante para as pontas sairem
+    'MDL_mode2char': 1.12,
     'MDL_back_a01': 1.25, 'MDL_back_b01': 1.25, 'MDL_back_c01': 1.25, 'MDL_back_ef01': 1.25, 'MDL_back_ef02': 1.25,
 }
 HEAD_SHIFT['MDL_black_efb01'] = -1
