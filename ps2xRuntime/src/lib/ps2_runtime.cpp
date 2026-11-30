@@ -788,8 +788,43 @@ extern std::atomic<uint32_t> g_ps2VBlankPeriodUs; // EeScheduler.cpp
 std::atomic<bool> g_ps2Paused{false};
 std::atomic<uint32_t> g_ps2PauseSteps{0};
 
+// [diag] PS2_CALL_HIST=1: conta as chamadas (JAL/JALR) por destino. F6 grava call_hist_N.txt com as contagens desde o
+// F6 anterior (e os flips do jogo no intervalo) e zera; serve para achar o codigo de uma tela comparando duas janelas.
+std::atomic<uint32_t> *g_ps2CallHist = nullptr;
+static void PollCallHistKey()
+{
+    static const bool on = []
+    {
+        const char *e = std::getenv("PS2_CALL_HIST");
+        if (e && *e && *e != '0')
+            g_ps2CallHist = new std::atomic<uint32_t>[0x2000000u >> 2]();
+        return g_ps2CallHist != nullptr;
+    }();
+    if (!on || !IsKeyPressed(KEY_F6))
+        return;
+    static int n = 0;
+    static uint64_t lastFrames = 0;
+    const uint64_t frames = g_ps2GameFrames.load(std::memory_order_relaxed);
+    char name[64];
+    std::snprintf(name, sizeof(name), "call_hist_%d.txt", n++);
+    if (FILE *f = std::fopen(name, "w"))
+    {
+        std::fprintf(f, "# flips %llu\n", (unsigned long long)(frames - lastFrames));
+        for (uint32_t i = 0; i < (0x2000000u >> 2); ++i)
+        {
+            const uint32_t c = g_ps2CallHist[i].exchange(0, std::memory_order_relaxed);
+            if (c)
+                std::fprintf(f, "%08x\t%u\n", i << 2, c);
+        }
+        std::fclose(f);
+    }
+    lastFrames = frames;
+    std::fprintf(stderr, "[callhist] %s gravado\n", name);
+}
+
 static void PollPauseKeys()
 {
+    PollCallHistKey();
     if (IsKeyPressed(KEY_P) || IsKeyPressed(KEY_PAUSE))
     {
         const bool paused = !g_ps2Paused.load(std::memory_order_relaxed);
@@ -2209,6 +2244,8 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
 
     // Every inter-function transfer is also a deterministic EE safe point.
     // Backward edges inside generated functions use eeCheckpointDue(), while
+    if (g_ps2CallHist && isCall)
+        g_ps2CallHist[(targetPc & 0x1FFFFFFu) >> 2].fetch_add(1, std::memory_order_relaxed);
     // this charge bounds straight-line call chains that have no local loop.
     if (m_eeScheduler && m_eeScheduler->checkpointDue(EeScheduler::kGuestDispatchCycles))
     {

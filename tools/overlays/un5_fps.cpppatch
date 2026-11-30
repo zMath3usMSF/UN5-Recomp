@@ -3267,3 +3267,57 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     SET_GPR_U32(ctx, 2, un5DrawDistBits(3000.0f));
 @replace ADV:0x79ad98
     SET_GPR_U32(ctx, 2, un5DrawDistBits(3000.0f));
+
+# Menu principal do RPG (roda de opcoes; gerenciador 0x7b7bd0 roda todo quadro, estado +0x10; achado com PS2_CALL_HIST):
+# - roda 0x7b7980: mover o cursor (0x7b72c0) poe a espera +0x10C = 4 (o segurado so entra com ela em 0, desce 1 por
+#   quadro): anda 1 a cada 5 quadros -> 5k-1. A roda +0xF8 gira 0.2 por quadro ate o indice (0x7bd800) -> 0.2/k.
+# - abrir/fechar +0xF4 +-0.1, submenu +0xFC +0.05/-0.1, brilho +0x104 +0.1/-0.4 e +0x100 +0.02 por quadro: / k.
+# - espera +0x128 = 30 quadros (0x7b9430) depois de fechar, HUD do mapa (0x7b7520) aparece com +0x12A ate 60 e
+#   +0x12C +-0.1 por quadro: 30k, 60k e / k.
+@replace ADV:0x7b7310
+    SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
+@replace ADV:0x7b7a90
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[14] = v / (float)(1 << g_un5FpsShift); }
+@replace ADV:0x7b7e44
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace ADV:0x7b7ed4
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace ADV:0x7b7f2c
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace ADV:0x7b8038
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace ADV:0x7b811c
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace ADV:0x7b8160
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace ADV:0x7b82f8
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace ADV:0x7b9430
+    SET_GPR_S32(ctx, 3, (int32_t)(30 << g_un5FpsShift));
+@replace ADV:0x7b75bc
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 3) < (int64_t)(60 << g_un5FpsShift)) ? 1 : 0);
+@replace ADV:0x7b75d4
+    SET_GPR_U64(ctx, 3, ((int64_t)GPR_S64(ctx, 3) < (int64_t)(60 << g_un5FpsShift)) ? 1 : 0);
+@replace ADV:0x7b75ec
+    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace ADV:0x7b762c
+    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+# Loja do RPG (0x77f780 e a outra tela 0x780b50, achadas com PS2_CALL_HIST): fases +0x18/+0x1C/+0x20 andam 0.05 por quadro
+# e voltam a 0 depois de 1 (pisca do cursor; a 1a volta tambem segura o controle) -> 0.05/k.
+@replace ADV:0x77f7ac
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace ADV:0x77f7e0
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace ADV:0x780b7c
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+# Camera do mapa do RPG (0x723c20, todo quadro): segurando os botoes de zoom a distancia +0x40 anda 30 por quadro -> 30/k.
+@replace ADV:0x723c9c
+    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace ADV:0x723d28
+    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+# Menu de itens do RPG (0x7a7ab0, aberto pelo menu principal; mesma estrutura da loja): fases +0x14/+0x18 0.05 por
+# quadro -> 0.05/k.
+@replace ADV:0x7a7ad8
+    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace ADV:0x7a7b0c
+    { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
