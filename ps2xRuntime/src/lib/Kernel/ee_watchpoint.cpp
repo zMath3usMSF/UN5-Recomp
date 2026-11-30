@@ -37,9 +37,10 @@ namespace
     Hit g_ring[16] = {};
     uint32_t g_ringPos = 0;
     bool g_handlerAdded = false;
-    uint32_t g_pcs[32] = {}; // pcs distintos que escreveram (ps2WatchArm)
+    uint32_t g_pcs[64] = {}; // pcs distintos que escreveram (ps2WatchArm)
     uint32_t g_pcCount = 0;
     bool g_logPcs = false;
+    bool g_watchRead = false; // ps2WatchArmRW: leituras tambem (RW0=11)
 
     LONG CALLBACK watchHandler(EXCEPTION_POINTERS *info)
     {
@@ -49,7 +50,7 @@ namespace
         {
             c->Dr0 = reinterpret_cast<DWORD64>(g_watchHost);
             // L0=1, RW0=01 (escrita), LEN0=11 (4 bytes)
-            c->Dr7 = (c->Dr7 & ~0xF0003ull) | 0x1ull | (0x1ull << 16) | (0x3ull << 18);
+            c->Dr7 = (c->Dr7 & ~0xF0003ull) | 0x1ull | ((g_watchRead ? 0x3ull : 0x1ull) << 16) | (0x3ull << 18);
             c->ContextFlags |= CONTEXT_DEBUG_REGISTERS; // sem isso o NtContinue ignora os DR
             return EXCEPTION_CONTINUE_EXECUTION;
         }
@@ -128,6 +129,7 @@ void ps2WatchInstall(uint8_t *rdram)
 void ps2WatchArm(uint8_t *rdram, uint32_t guestAddr)
 {
 #ifdef _WIN32
+    g_watchRead = false;
     if (!rdram)
         return;
     g_watchGuest = guestAddr & PS2_RAM_MASK & ~3u;
@@ -144,5 +146,15 @@ void ps2WatchArm(uint8_t *rdram, uint32_t guestAddr)
 #else
     (void)rdram;
     (void)guestAddr;
+#endif
+}
+
+// Como ps2WatchArm, mas pega leituras tambem: imprime cada pc novo que le ou escreve a palavra.
+void ps2WatchArmRW(uint8_t *rdram, uint32_t guestAddr)
+{
+    ps2WatchArm(rdram, guestAddr);
+#ifdef _WIN32
+    g_watchRead = true;
+    RaiseException(kInstallCode, 0, 0, nullptr);
 #endif
 }

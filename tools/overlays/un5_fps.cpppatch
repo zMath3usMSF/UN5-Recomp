@@ -508,10 +508,13 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @replace 0x232010
     SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 4) < (int64_t)((6 << g_un5FpsShift) - 1)) ? 1 : 0);
 
-# 0x311680 devolve uma escala de tempo (1.0): dividida pelo fator.
+# 0x311680 devolve a escala de tempo do personagem: 1.0 mais os bonus de velocidade da lista +0x8C4/+0x8C8 (soma de
+# +0x14 - 1, ate 1.25: portoes do Lee TS desperto etc.; 1.0 fixo nos estados 5/6/8 e com 0x24c620/0x24c5d0). Dividida
+# pelo fator (antes virava 1/k e perdia o bonus: a 60/120 o Lee desperto andava a 1.0, os socos do Bola Bola Bola davam
+# as voltas mais devagar e o golpe ia a 44 hits em vez de 37).
 @before 0x3117c4
     if (g_un5FpsShift)
-        ctx->f[0] = 1.0f / static_cast<float>(1 << g_un5FpsShift);
+        ctx->f[0] = ctx->f[0] / static_cast<float>(1 << g_un5FpsShift);
 
 # Timers do personagem (blocos de estado avancados em 0x254c70 por 0x218ff0): +0x200 e +0x224 andam um passo fixo por
 # quadro (1.0), em tempo real; +0x248/+0x26C/+0x290 andam 1AC (ja 1/k). Os setters gravam -N quadros: hit delay de quem
@@ -706,6 +709,12 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # k quadros (aperto ainda lido todo quadro).
 @replace BTL:0x7af28c
     SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+# Golpes de apertar o botao rapido (Bola Bola Bola do Lee TS desperto, id 0x43 0x2c8070 etc.): 0x255500 conta os apertos
+# do botao 1 nos ultimos +0xB52 quadros do historico de entrada do controle (0x7044d0 -> 0x7043a0, um registro por quadro
+# do jogo, anel de 250/vsyncs) e, passando de +0xB50, liga o bit 0x8000 em controle+0xAC (personagem +0x338); sem ele o
+# golpe acaba (0x2c80fc -> 0x735110). Em 60/120 a janela durava 1/k e precisava apertar k vezes mais rapido: janela x k.
+@before 0x25553c
+    SET_GPR_S32(ctx, 7, (int32_t)(GPR_U32(ctx, 7) << g_un5FpsShift));
 # Furacao do baixo-baixo-bola da Temari TS (ccSkillObjTMW001Tornade, vtable 0x5f57e0, criado em 0x866220 no comeco do
 # jutsu): o update 0x85bc40 e o contador 0x85c5f0 (+0x60 += 1) rodam por quadro exibido. O +0x60 dispara sons e eventos
 # em valores exatos e, passando de 25 sem o efeito +0xAF4, o objeto e resetado (slot +0x80 -> 0x797320); em 30 fps chega
@@ -1051,6 +1060,10 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @replace 0x2c8184
     SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 3) - un5FpsFrameStep());
 @replace 0x2cecd4
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+# id 0x45 (Guy, 0x2cf960 chamado pelo slot 0x2ce4a0): no golpe de apertar o botao, o mesmo intervalo +1 do 0x43 (byte +0 do
+# bloco, desconta por quadro ate trocar de estado).
+@replace 0x2cfed4
     SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
 @replace 0x2d5720
     SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 3) - un5FpsFrameStep());

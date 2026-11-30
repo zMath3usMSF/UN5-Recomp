@@ -2277,6 +2277,37 @@ namespace
         std::memcpy(&next, rdram + b + 0x18u, 4);
         const float step = next - cur;
         const int k = 1 << g_un5FpsShift;
+        // vsync em que a janela deste hitbox (personagem, slot) comecou: janela que comecou depois do ultimo hit na vitima e
+        // um golpe novo (2o hit dos chutes duplos do Lee TS desperto, slot 1 so no fim da animacao) e nao fica na grade
+        uint64_t winStart = 0;
+        {
+            struct Win { uint32_t c, slot; uint64_t start; bool on; };
+            static Win s_win[16] = {};
+            const uint32_t slot = getRegU32(ctx, 6);
+            const bool on = ini >= 0 && fim >= ini && fim < 0x7FFF && next >= static_cast<float>(ini) && prev <= static_cast<float>(fim) + 1.0f;
+            Win *w = nullptr, *freeW = nullptr;
+            for (Win &x : s_win)
+            {
+                if (x.c == c && x.slot == slot)
+                    w = &x;
+                else if (!freeW && (!x.c || g_un5FpsVsyncTick - x.start > 600u))
+                    freeW = &x;
+            }
+            if (!w && freeW)
+            {
+                *freeW = Win{c, slot, 0, false};
+                w = freeW;
+            }
+            if (w)
+            {
+                if (on && !w->on)
+                    w->start = g_un5FpsVsyncTick;
+                w->on = on;
+                if (!on)
+                    w->start = g_un5FpsVsyncTick; // mantem a entrada viva
+                winStart = on ? w->start : 0;
+            }
+        }
         // logo depois de um hit na vitima, o hit seguinte so na grade de 30 fps (distancia multipla de k). O contato visto
         // num vsync so vira hit no seguinte, entao o hitbox so fica ligado quando a distancia e k - 1 (mod k); nos outros
         // vsyncs fica desligado (sem contato; o 0x2262b0 resolve os contatos sem passar pelas travas do 0x225c70)
@@ -2288,7 +2319,7 @@ namespace
                 if (g_lastHitChar[i] == v)
                 {
                     const uint64_t d = g_un5FpsVsyncTick - g_lastHitTick[i];
-                    if (d < 90u && (d & static_cast<uint64_t>(k - 1)) != static_cast<uint64_t>(k - 1))
+                    if (d < 90u && (d & static_cast<uint64_t>(k - 1)) != static_cast<uint64_t>(k - 1) && !(winStart > g_lastHitTick[i]))
                     {
                         const int32_t off = -1000;
                         std::memcpy(rdram + b + 8u, &off, 4);
@@ -2455,8 +2486,22 @@ namespace
     }
 }
 
+void ps2WatchArmRW(uint8_t *rdram, uint32_t guestAddr); // lib/Kernel/ee_watchpoint.cpp
 int un5FpsFrameStep()
 {
+    // [diag] PS2_UN5_PADWATCH=1: na luta, watchpoint de leitura no gatilho do P1 (*(gp-0x3F4) + 0x84): imprime cada pc
+    // novo que le os botoes apertados
+    static const bool s_padWatch = std::getenv("PS2_UN5_PADWATCH") != nullptr;
+    static bool s_padArmed = false;
+    if (s_padWatch && !s_padArmed && g_rdram && g_battleStatus == 15u)
+    {
+        uint32_t sys = 0;
+        if (rd32(g_rdram, 0x617EF0u - 0x3F4u, sys) && sys)
+        {
+            s_padArmed = true;
+            ps2WatchArmRW(g_rdram, (sys & 0x01FFFFFFu) + 0x84u);
+        }
+    }
     // no UJ o que roda "um de cada k quadros" (gerenciador de efeitos 0x355730 etc.) roda 25 vezes por segundo, como no
     // PAL: anda nos quadros do jogo em que quadros * 25/fps passa de um inteiro
     if (const int fps = ujActiveFps(); fps > 25)
@@ -3312,13 +3357,15 @@ namespace
             std::fprintf(g_movF, "vs %llu motion nf %d t 0x%x vel %u\n", static_cast<unsigned long long>(g_movTick),
                          mh ? static_cast<int32_t>(actRd(rdram, mh + 0xCu)) : -1,
                          (actRd(rdram, mo + 0x98u) << 8) + (actRd(rdram, mo + 0x94u) >> 16), actRd(rdram, mo + 0x94u) & 0xFFFFu);
-        std::fprintf(g_movF, "vs %llu shift %d c 0x%x cmd 0x%x fl %04x N %d modo %u | bloco %s fl %x int %d/%d t %.2f/%.2f/%.2f ac %.2f | ret %u | v %.2f %.2f 1AC %.3f st %d/%x a %d\n",
+        std::fprintf(g_movF, "vs %llu shift %d c 0x%x cmd 0x%x fl %04x N %d modo %u | bloco %s fl %x int %d/%d t %.2f/%.2f/%.2f ac %.2f | ret %u | v %.2f %.2f 1AC %.3f st %d/%x a %d | t224 %d/%.2f f %x E54 %x E5C %d E58 %x C74 %x E3C %x\n",
                      static_cast<unsigned long long>(g_movTick), g_un5FpsShift, c, cmd, w0 & 0xFFFFu, n, mode, (w0 & 2u) ? "1DC" : "1B8",
                      (actRd(rdram, b) >> 16) & 0xFFFFu, static_cast<int32_t>(actRd(rdram, b + 8u)), static_cast<int32_t>(actRd(rdram, b + 0xCu)),
                      actRf(rdram, b + 0x10u), actRf(rdram, b + 0x14u), actRf(rdram, b + 0x18u), actRf(rdram, b + 0x1Cu), getRegU32(ctx, 2) & 0xFFu,
                      actRf(rdram, c + 0x994u), actRf(rdram, c + 0x998u), actRf(rdram, c + 0x1ACu),
                      static_cast<int>(static_cast<int16_t>(actRd(rdram, c + 0x18Cu) >> 16)), (actRd(rdram, c + 0x190u) & 0xFFFFu),
-                     static_cast<int>(static_cast<int16_t>(actRd(rdram, c + 0x190u) >> 16)));
+                     static_cast<int>(static_cast<int16_t>(actRd(rdram, c + 0x190u) >> 16)), static_cast<int32_t>(actRd(rdram, c + 0x230u)),
+                     actRf(rdram, c + 0x238u), actRd(rdram, c + 0x224u) >> 16, actRd(rdram, c + 0xE54u), static_cast<int>(static_cast<int16_t>(actRd(rdram, c + 0xE5Cu))),
+                     actRd(rdram, c + 0xE58u), actRd(rdram, c + 0xC74u), actRd(rdram, c + 0xE3Cu));
     }
     void movCmdHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x222140(personagem, comando, ...)
     {
