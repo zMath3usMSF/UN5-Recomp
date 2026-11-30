@@ -3353,3 +3353,40 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
 @replace ADV:0x779fdc
     { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+# Letreiro de ajuda do ADV (texto que passa embaixo: pratica da luta advprac.ccs etc.; update 0x7c21f0, desenho 0x7c22a0,
+# faixas de fundo 0x7c23f0): o texto anda +0x28 por quadro -> / k. Widescreen: as faixas vao de x 0 a 512 -> -85.33 a
+# 597.33; o texto (uma copia) recomeca em 512 -> 597.33 e some ao passar de -largura -> -(largura + 85.33).
+@replace ADV:0x7c21f8
+    ctx->f[0] = FPU_SUB_S(ctx->f[0], ctx->f[1] / (float)(1 << g_un5FpsShift));
+@replace ADV:0x7c225c
+    ctx->f[0] = FPU_SUB_S(ctx->f[0], ctx->f[1] / (float)(1 << g_un5FpsShift));
+@replace ADV:0x7c2208
+    ctx->f[0] = -(ctx->f[2] + (un5WideOn() ? 85.333333f : 0.0f));
+@replace ADV:0x7c226c
+    ctx->f[0] = -(ctx->f[2] + (un5WideOn() ? 85.333333f : 0.0f));
+@replace ADV:0x7c2240
+    SET_GPR_U32(ctx, 3, un5WideOn() ? 0x44155555u : 0x44000000u);
+@replace ADV:0x7c246c
+    WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC2AAAAABu : 0u);
+@replace ADV:0x7c24c0
+    WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC2AAAAABu : 0u);
+@replace ADV:0x7c2580
+    WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC2AAAAABu : 0u);
+@replace ADV:0x7c25dc
+    WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC2AAAAABu : 0u);
+@replace ADV:0x7c269c
+    WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC2AAAAABu : 0u);
+@replace ADV:0x7c26f8
+    WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC2AAAAABu : 0u);
+@replace ADV:0x7c2494
+    SET_GPR_U32(ctx, 2, un5WideOn() ? 0x44155555u : 0x44000000u);
+@replace ADV:0x7c24e8
+    SET_GPR_U32(ctx, 2, un5WideOn() ? 0x44155555u : 0x44000000u);
+@replace ADV:0x7c25ac
+    SET_GPR_U32(ctx, 2, un5WideOn() ? 0x44155555u : 0x44000000u);
+@replace ADV:0x7c2604
+    SET_GPR_U32(ctx, 2, un5WideOn() ? 0x44155555u : 0x44000000u);
+@replace ADV:0x7c26c8
+    SET_GPR_U32(ctx, 2, un5WideOn() ? 0x44155555u : 0x44000000u);
+@replace ADV:0x7c2724
+    SET_GPR_U32(ctx, 2, un5WideOn() ? 0x44155555u : 0x44000000u);
