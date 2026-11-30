@@ -3347,3 +3347,9 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     SET_GPR_U32(ctx, 2, un5WideOn() ? 0x44155555u : 0x44000000u);
 @replace ADV:0x75c1d0
     SET_GPR_U32(ctx, 2, un5WideOn() ? 0x44151555u : (GPR_U32(ctx, 2) | 0x8000u));
+# Edit Team do RPG (advmember.ccs; update 0x779f60, desenho 0x773500/0x7751e0..): fases +0x94 (setas, 0.03) e +0x98
+# (engrenagem, 0.01) por quadro -> / k. O cursor anda pela repeticao do controle (-0x4B54, ja corrigida em 0x113cf4).
+@replace ADV:0x779fa8
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace ADV:0x779fdc
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
