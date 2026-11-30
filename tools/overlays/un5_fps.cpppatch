@@ -3321,3 +3321,29 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
 @replace ADV:0x7a7b0c
     { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+# Log de mensagens do RPG ("You got 143 ryo", item pego etc.; desenho/posicao 0x75bf00, mensagem 0x75be90):
+# - cada mensagem conta +0x0 (inteiro) 1 por quadro e depois apaga +0x4 0.1 por quadro: conta a cada k quadros, 0.1/k.
+# - a caixa desliza (0x181b30, fator 0.3 por quadro) para y/x alvo: fator 1 - 0.7^(1/k).
+# - widescreen: a caixa e ancorada em x 512 (borda direita do 4:3; 511 = fora da tela): 597.33 / 596.33 (borda do 16:9).
+@replace ADV:0x75bea8
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+@replace ADV:0x75bed8
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace ADV:0x75c12c
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[13] = un5FpsLerpK(v); }
+@replace ADV:0x75c144
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[13] = un5FpsLerpK(v); }
+@replace ADV:0x75c174
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[13] = un5FpsLerpK(v); }
+@replace ADV:0x75c194
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[13] = un5FpsLerpK(v); }
+@replace ADV:0x75bfe0
+    SET_GPR_U32(ctx, 2, un5WideOn() ? 0x44155555u : 0x44000000u);
+@replace ADV:0x75c0c0
+    SET_GPR_U32(ctx, 2, un5WideOn() ? 0x44155555u : 0x44000000u);
+@replace ADV:0x75c184
+    SET_GPR_U32(ctx, 2, un5WideOn() ? 0x44155555u : 0x44000000u);
+@replace ADV:0x75c328
+    SET_GPR_U32(ctx, 2, un5WideOn() ? 0x44155555u : 0x44000000u);
+@replace ADV:0x75c1d0
+    SET_GPR_U32(ctx, 2, un5WideOn() ? 0x44151555u : (GPR_U32(ctx, 2) | 0x8000u));
