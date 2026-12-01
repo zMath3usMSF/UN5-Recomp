@@ -97,6 +97,11 @@ SCOPE.update({n: '3EYE/ENDDEMO' for n in ('MDL_haikei', 'MDL_black_panel', 'MDL_
 ENDDEMO_LEAVES = {f'OBJ_leaf{i:02d}' for i in range(1, 7)}
 ANIM_ROOTS |= ENDDEMO_LEAVES
 SCOPE.update({n: '3EYE/ENDDEMO' for n in ENDDEMO_LEAVES})
+# ADVGAUGE, resultado da luta do RPG: as folhas que cruzam a tela (OBJ_xleaf01..16, de ~-300..-460 a ~260..445)
+# paravam logo depois da borda do 4:3 (256), visiveis no 16:9 (341): posicoes x4/3
+ADV_RESULT_LEAVES = {f'OBJ_xleaf{i:02d}' for i in range(1, 17)}
+ANIM_ROOTS |= ADV_RESULT_LEAVES
+SCOPE.update({n: 'ADV/ADVGAUGE' for n in ADV_RESULT_LEAVES})
 # HOME (Collection): pincel da troca de tela (ANM_home_flash_a/b), 4 faixas (retangulo -2088..2088 + rabo ate ~2585)
 # que andam de x=783 a -30 e no fim cobriam so ate ~+293 (faixa sem pincel na borda direita do 16:9). So a ponta de
 # tras (x >= 2088) vai EDGE_SHIFT para a direita: escalar a faixa inteira mostrava a ponta reta da frente no 16:9.
@@ -139,6 +144,10 @@ ANIM_EDGE['OBJ_mn_panel'] = -7.0
 SCOPE['OBJ_mn_panel'] = 'MODENAME/MODE1CMN'
 # ENDDEMO: estatuas do fundo (verde a esquerda, laranja a direita) vao para as bordas do 16:9
 SCOPE.update({'OBJ_thunder': '3EYE/ENDDEMO', 'OBJ_wind': '3EYE/ENDDEMO'})
+# ADVGAUGE, resultado da luta do RPG (ANM_adv_resulta, TEX_adv_result): nuvens de canto (kaze01 em cima a direita,
+# kaze02 embaixo a esquerda) com a borda reta na borda do 4:3 vao para as bordas do 16:9
+ANIM_EDGE.update({'OBJ_kaze01': 0.0, 'OBJ_kaze02': 0.0})
+SCOPE.update({'OBJ_kaze01': 'ADV/ADVGAUGE', 'OBJ_kaze02': 'ADV/ADVGAUGE'})
 
 
 
