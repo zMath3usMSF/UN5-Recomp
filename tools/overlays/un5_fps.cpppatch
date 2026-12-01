@@ -3390,3 +3390,15 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     SET_GPR_U32(ctx, 2, un5WideOn() ? 0x44155555u : 0x44000000u);
 @replace ADV:0x7c2724
     SET_GPR_U32(ctx, 2, un5WideOn() ? 0x44155555u : 0x44000000u);
+# Caixa de aviso do RPG ("You can now use X in Free Battle", desenho 0x3a2700, controle 0x3a25e0; so chamadas do ADV):
+# - o X pisca pelo contador +0x4 de 0 a 20 (visivel de 11 a 20), 1 por quadro -> anda a cada k quadros; a espera +0x114
+#   (ate 5) idem.
+# - widescreen: o retangulo vem da tabela 0x5b9420 (x 0 e 512, a largura do 4:3) -> -85.33 e 597.33.
+@replace 0x3a265c
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) + un5FpsFrameStep());
+@replace 0x3a2688
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) + un5FpsFrameStep());
+@replace 0x3a275c
+    { float v = ctx->f[3]; if (un5WideOn() && v == 0.0f) v = -85.333333f; uint32_t b; std::memcpy(&b, &v, 4); WRITE32(ADD32(GPR_U32(ctx, 29), 0x50), b); }
+@replace 0x3a278c
+    { float v = ctx->f[3]; if (un5WideOn() && v == 512.0f) v = 597.333333f; uint32_t b; std::memcpy(&b, &v, 4); WRITE32(ADD32(GPR_U32(ctx, 29), 0x40), b); }
