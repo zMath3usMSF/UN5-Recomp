@@ -154,6 +154,42 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @replace BTL:0x89e46c
     SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
 
+# Menu de pausa da luta (BTL, update 0x898c60 / animacao 0x898fa0; opcoes extras no modo historia): cursor segurado
+# recarrega +0x14 com 4 (anda a cada 5 quadros) -> 5k-1; a animacao de confirmar soma +0x70 (velocidade) em +0x64 e
+# +0x70 += 10 e +0x6C += 0.4 por quadro -> / k; a volta ao lugar de +0x64/+0x68/+0x80/+0x84 (fator 0.2 e 0.4) e lerp.
+@replace BTL:0x898d1c
+    SET_GPR_S32(ctx, 3, (int32_t)((5 << g_un5FpsShift) - 1));
+@replace BTL:0x898f5c
+    SET_GPR_S32(ctx, 3, (int32_t)((5 << g_un5FpsShift) - 1));
+@replace BTL:0x899078
+    ctx->f[0] = ctx->f[0] + ctx->f[1] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x899090
+    ctx->f[0] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x8990ac
+    ctx->f[1] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x8992a4
+    ctx->f[0] = ctx->f[1] - un5FpsLerpK(ctx->f[2]) * ctx->f[0];
+@replace BTL:0x8992b8
+    ctx->f[0] = ctx->f[1] - un5FpsLerpK(ctx->f[2]) * ctx->f[0];
+@replace BTL:0x8992dc
+    ctx->f[0] = ctx->f[1] - un5FpsLerpK(ctx->f[2]) * ctx->f[0];
+@replace BTL:0x8992f0
+    ctx->f[0] = ctx->f[1] - un5FpsLerpK(ctx->f[2]) * ctx->f[0];
+
+# Comandos do 1P/2P (BTL, update 0x896b60 / desenho 0x896eb0): a lista rola +0x3E +-20 por quadro ate +-100 (5 quadros por
+# linha, segurando repete) -> 20/k; setas balancam +0x14 +-0.8 por quadro e trocam de lado quando +0x18 chega a 11 -> 0.8/k e
+# +0x18 a cada k quadros.
+@replace BTL:0x896bec
+    ctx->f[0] = ctx->f[1] - ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x896dd8
+    ctx->f[0] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x8972b8
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+@replace BTL:0x897300
+    ctx->f[0] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x897324
+    ctx->f[0] = ctx->f[1] - ctx->f[0] / (float)(1 << g_un5FpsShift);
+
 # Menu principal (update 0x396b90; +0x30 gatilho, +0x34 repeticao, +0x38 segurado, P1|P2): roda de modos. Segurar
 # cima/baixo (0x396340, segurado) so anda com a roda (+0x28) a menos de 0.1 do lugar; cada passo poe +-1.0 e o passo
 # linear 0x398bb0 (alvo f12, passo f13 por quadro: 0.1 na roda, 0.3 em 0x39ae40) a traz de volta. Passo / k.
