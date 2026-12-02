@@ -195,6 +195,7 @@ float un5FpsWidgetScale()
 // escolha (B16 = 0) e ganhava sempre.
 int g_un5FpsJkp = 1;
 uint64_t g_un5FpsVsyncTick = 0;               // vsync atual (onVsync)
+uint64_t g_un5PanelTick = 0;                   // [diag] ultimo vsync com o painel do Clear Conditions (0x390834)
 extern std::atomic<uint64_t> g_ps2GameFrames; // ps2_runtime.cpp: quadros do jogo (flip)
 extern bool g_ps2GuestUnwinding;              // ps2_runtime.cpp: a chamada recompilada voltou por preempcao
 int g_un5FpsAnimFull = 0; // 0x1bf9dc/0x1bfd88 sem o fator (funcao que roda numa de cada k chamadas)
@@ -1249,7 +1250,7 @@ namespace
 
     // [diag] PS2_WIDE_HUDLOG: cada ponto de chamada de sprite (0x1d1480, direto ou pelos desenhistas 0x38ab40/0x38ad00)
     // e de retangulo (0x184e60) vindo de um overlay (>= 0x6c6d00), uma linha por ponto, com o retangulo -> un5_hud.txt
-    PS2Runtime::RecompiledFunction g_hudDrawAOrig = nullptr, g_hudDrawBOrig = nullptr;
+    PS2Runtime::RecompiledFunction g_hudDrawAOrig = nullptr, g_hudDrawBOrig = nullptr, g_hudDrawCOrig = nullptr, g_hudDrawDOrig = nullptr;
     uint32_t g_hudCaller = 0;
     bool hudLogOn()
     {
@@ -1264,6 +1265,14 @@ namespace
     }
     void hudLog(const char *kind, uint32_t site, uint32_t via, float x, float y, float w, float h)
     {
+        // [diag] PS2_UN5_LOADLOG=1: sem filtro, FX (fade 0x184e60) e a dica de botao entram na linha do tempo de un5_load.txt
+        static const bool s_evt = std::getenv("PS2_UN5_LOADLOG") != nullptr;
+        if (s_evt && (kind[0] == 'F' || kind[0] == 'B' || site == 0x390834u))
+            if (FILE *ef = std::fopen("un5_load.txt", "a"))
+            {
+                std::fprintf(ef, "v%llu EVT %s site=%06x x=%g y=%g w=%g h=%g%c", (unsigned long long)g_un5FpsVsyncTick, kind, site, x, y, w, h, 10);
+                std::fclose(ef);
+            }
         static std::unordered_map<uint64_t, int> seen;
         int &n = seen[(static_cast<uint64_t>(site) << 32) | via | (static_cast<uint64_t>(g_un5FpsVsyncTick / 300u) << 56)];
         if (n++ >= 2)
@@ -1292,12 +1301,63 @@ namespace
         g_hudCaller = prev;
     }
 
+    void hudDrawCHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x38bb10 (dica de botao: icone + texto)
+    {
+        const uint32_t prev = g_hudCaller;
+        if (ctx->pc == 0x0038BB10u && getRegU32(ctx, 31) != 0x00386104u)
+            g_hudCaller = getRegU32(ctx, 31);
+        g_hudDrawCOrig(rdram, ctx, runtime);
+        g_hudCaller = prev;
+    }
+
+    // 0x3860e0(tipo, ?, ?, ?, f12 = x, f13 = y): envoltorio da dica de botao. A dica "Next" das caixas de texto (tipo 2,
+    // chamada em 0x1ff6e4, x = 410 do global gp-0x...) fica no canto de baixo a direita do 4:3: no widescreen vai
+    // 85.33 para a direita, junto com a borda do 16:9.
+    void hudDrawDHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t prev = g_hudCaller;
+        if (ctx->pc == 0x003860E0u)
+        {
+            const uint32_t ra = getRegU32(ctx, 31);
+            if (ra == 0x001FF6ECu && getRegU32(ctx, 4) == 2u && un5WideOn())
+                ctx->f[12] += 85.333333f;
+            g_hudCaller = ra;
+            // [diag] PS2_UN5_LOADLOG: primeira dica "Next" depois de uma pausa >300 vsyncs: palavras do quadro do guest que parecem
+            // enderecos de codigo (a cadeia de chamadas que abriu a caixa)
+            static uint64_t s_lastBtn = 0;
+            static const bool s_stk = std::getenv("PS2_UN5_LOADLOG") != nullptr;
+            if (s_stk && ra == 0x001FF6ECu && g_un5FpsVsyncTick > s_lastBtn + 300u)
+                if (FILE *ef = std::fopen("un5_load.txt", "a"))
+                {
+                    std::fprintf(ef, "v%llu STACK", (unsigned long long)g_un5FpsVsyncTick);
+                    const uint32_t sp = getRegU32(ctx, 29) & PS2_RAM_MASK;
+                    for (uint32_t o = 0; o < 0x1800u; o += 4u)
+                    {
+                        uint32_t w;
+                        std::memcpy(&w, rdram + sp + o, 4);
+                        if ((w & 3u) == 0 && ((w >= 0x100000u && w < 0x5C0000u) || (w >= 0x6C6D00u && w < 0x8F3D00u)))
+                            std::fprintf(ef, " %x", w);
+                    }
+                    std::fputc(10, ef);
+                    std::fclose(ef);
+                }
+            if (s_stk && ra == 0x001FF6ECu)
+                s_lastBtn = g_un5FpsVsyncTick;
+            if (hudLogOn())
+                hudLog("BTN", g_hudCaller, 0u, ctx->f[12], ctx->f[13], static_cast<float>(getRegU32(ctx, 4)), static_cast<float>(getRegU32(ctx, 5)));
+        }
+        g_hudDrawDOrig(rdram, ctx, runtime);
+        g_hudCaller = prev;
+    }
+
     void wideBgSpriteHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1d1480(sprite, a1)
     {
         if (hudLogOn() && ctx->pc == 0x001D1480u)
         {
             const uint32_t o = getRegU32(ctx, 4) & 0x01FFFFFFu, r = getRegU32(ctx, 31);
-            const uint32_t site = (r >= 0x38AB40u && r < 0x38AF00u) ? g_hudCaller : r;
+            const uint32_t site = ((r >= 0x38AB40u && r < 0x38AF00u) || (r >= 0x38BB10u && r < 0x38C090u)) ? g_hudCaller : r;
+            if (r == 0x390834u || site == 0x390834u)
+                g_un5PanelTick = g_un5FpsVsyncTick;
             if (o && site >= hudSiteMin() && site < 0x900000u)
             {
                 float g[4];
@@ -1413,6 +1473,67 @@ namespace
             std::memcpy(rdram + obj + 0x58u, &w.orig[1], 4);
         }
         g_wideSpr.erase(obj);
+    }
+
+    // [diag] PS2_UN5_LOADLOG: inicio dos outros fades globais (0x184d20, 0x184dc0, 0x184ef0 = continua) na linha do tempo
+    PS2Runtime::RecompiledFunction g_fadeLogOrig[3] = {nullptr, nullptr, nullptr};
+    template <int I>
+    void fadeLogHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static const uint32_t entry[3] = {0x00184D20u, 0x00184DC0u, 0x00184EF0u};
+        if (ctx->pc == entry[I])
+            if (FILE *ef = std::fopen("un5_load.txt", "a"))
+            {
+                std::fprintf(ef, "v%llu EVT FADE %06x ra=%06x a1=%d%c", (unsigned long long)g_un5FpsVsyncTick, entry[I],
+                             getRegU32(ctx, 31), (int)getRegU32(ctx, 5), 10);
+                std::fclose(ef);
+            }
+        g_fadeLogOrig[I](rdram, ctx, runtime);
+    }
+
+    // [diag] PS2_UN5_LOADLOG: maquina de inicio de cena do ADV (0x3a0ac0: estado +0x1237A, contador +0x12368, +0x12378/9)
+    PS2Runtime::RecompiledFunction g_sceneSmOrig = nullptr;
+    void sceneSmHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (ctx->pc == 0x003A0AC0u)
+        {
+            const uint32_t o = getRegU32(ctx, 4) & PS2_RAM_MASK;
+            const uint8_t st = rdram[o + 0x1237Au], cnt = rdram[o + 0x12368u], b8 = rdram[o + 0x12378u], b9 = rdram[o + 0x12379u];
+            static uint32_t s_key = ~0u;
+            const uint32_t key = st | (uint32_t(b8) << 8) | (uint32_t(b9) << 16) | (uint32_t(cnt) << 24);
+            if (key != s_key)
+            {
+                s_key = key;
+                if (FILE *ef = std::fopen("un5_load.txt", "a"))
+                {
+                    std::fprintf(ef, "v%llu EVT SCENE st=%u cnt=%u b78=%u b79=%u%c", (unsigned long long)g_un5FpsVsyncTick, st, cnt, b8, b9, 10);
+                    std::fclose(ef);
+                }
+            }
+        }
+        g_sceneSmOrig(rdram, ctx, runtime);
+    }
+
+    // Caixa "Clear Conditions" do RPG (0x2057a0, chamada pelo 0x205c70: devolve 0 enquanto nao abriu): a 60/120 fps ela abria
+    // ~20 vsyncs antes de a tela de loading terminar de sair (o carregamento da cena e o fade do loading andam em ritmos
+    // diferentes), mostrando as duas telas juntas. A 30 fps a caixa sempre abre depois do loading: com o loading ainda
+    // ativo (estado de gp-0x138 != 0) a abertura espera.
+    PS2Runtime::RecompiledFunction g_dialogOpenOrig = nullptr;
+    void dialogOpenHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x2057a0
+    {
+        if (ctx->pc == 0x002057A0u && g_un5FpsShift)
+        {
+            uint32_t lo = 0, st = 0;
+            rd32(rdram, 0x617EF0u - 0x138u, lo);
+            lo &= 0x01FFFFFFu;
+            if (lo && rd32(rdram, lo, st) && st != 0u)
+            {
+                SET_GPR_U32(ctx, 2, 0u);
+                ctx->pc = getRegU32(ctx, 31);
+                return;
+            }
+        }
+        g_dialogOpenOrig(rdram, ctx, runtime);
     }
 
     // Widescreen: efeitos de tela cheia (fade/flash, 0x184e60, retangulo x/y/largura/altura em f12..f15) que chegam com
@@ -1942,6 +2063,43 @@ namespace
         }
         g_rdram = rdram;
         g_un5FpsVsyncTick = tick;
+        // [diag] PS2_UN5_LOADLOG=1: estado da tela de loading (obj gp-0x138: +0 estado, +4 contador, +0x14/+0x15) e do fade
+        // global (gp-0x38C) a cada vsync em que algo muda, mais o painel do Clear Conditions (0x390834) -> un5_load.txt
+        static const bool s_loadLog = std::getenv("PS2_UN5_LOADLOG") != nullptr;
+        if (s_loadLog)
+        {
+            uint32_t lo = 0, fade = 0;
+            rd32(rdram, 0x617EF0u - 0x138u, lo);
+            rd32(rdram, 0x617EF0u - 0x38Cu, fade);
+            uint32_t st0 = 0, c4 = 0, f14 = 0, fa = 0, fb = 0;
+            lo &= 0x01FFFFFFu;
+            fade &= 0x01FFFFFFu;
+            if (lo)
+            {
+                rd32(rdram, lo, st0);
+                rd32(rdram, lo + 4u, c4);
+                rd32(rdram, lo + 0x14u, f14);
+            }
+            if (fade)
+            {
+                rd32(rdram, fade + 4u, fa);
+                rd32(rdram, fade + 8u, fb);
+            }
+            const bool panel = g_un5PanelTick + 3u >= g_un5FpsVsyncTick;
+            static uint64_t s_key = ~0ull;
+            const uint64_t key = (uint64_t(st0 & 0xFF) << 56) ^ (uint64_t(f14 & 0xFFFF) << 40) ^ (uint64_t(panel) << 39) ^
+                                 (uint64_t(lo != 0) << 38) ^ (uint64_t(fa) << 16) ^ uint64_t(fb);
+            if (key != s_key)
+            {
+                s_key = key;
+                if (FILE *lf = std::fopen("un5_load.txt", "a"))
+                {
+                    std::fprintf(lf, "v%llu load=%x state=%u cnt=%u f14=%08x | fade=%x w4=%08x w8=%08x | panel=%d\n",
+                                 (unsigned long long)tick, lo, st0, c4, f14, fade, fa, fb, panel ? 1 : 0);
+                    std::fclose(lf);
+                }
+            }
+        }
         const uint32_t st = battleStatus(rdram);
         if (st != g_battleStatus)
         {
@@ -2450,7 +2608,29 @@ namespace
                 runtime.replaceFunction(0x0038AB40u, &hudDrawAHook);
             if (g_hudDrawBOrig)
                 runtime.replaceFunction(0x0038AD00u, &hudDrawBHook);
+            g_hudDrawCOrig = runtime.lookupFunction(0x0038BB10u);
+            if (g_hudDrawCOrig)
+                runtime.replaceFunction(0x0038BB10u, &hudDrawCHook);
         }
+        if (std::getenv("PS2_UN5_LOADLOG"))
+        {
+            g_sceneSmOrig = runtime.lookupFunction(0x003A0AC0u);
+            if (g_sceneSmOrig)
+                runtime.replaceFunction(0x003A0AC0u, &sceneSmHook);
+            const uint32_t fa[3] = {0x00184D20u, 0x00184DC0u, 0x00184EF0u};
+            for (int i = 0; i < 3; ++i)
+            {
+                g_fadeLogOrig[i] = runtime.lookupFunction(fa[i]);
+                if (g_fadeLogOrig[i])
+                    runtime.replaceFunction(fa[i], i == 0 ? &fadeLogHook<0> : i == 1 ? &fadeLogHook<1> : &fadeLogHook<2>);
+            }
+        }
+        g_dialogOpenOrig = runtime.lookupFunction(0x002057A0u);
+        if (g_dialogOpenOrig)
+            runtime.replaceFunction(0x002057A0u, &dialogOpenHook);
+        g_hudDrawDOrig = runtime.lookupFunction(0x003860E0u);
+        if (g_hudDrawDOrig)
+            runtime.replaceFunction(0x003860E0u, &hudDrawDHook);
         g_wideLangOrig = runtime.lookupFunction(0x001F1A00u);
         if (g_wideLangOrig)
             runtime.replaceFunction(0x001F1A00u, &wideLangDrawHook);

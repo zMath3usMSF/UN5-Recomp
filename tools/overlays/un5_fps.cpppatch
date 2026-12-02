@@ -3426,3 +3426,11 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     ctx->f[0] = un5WideOn() ? 20.0f - 85.333333f : 20.0f;
 @replace ADV:0x6c84dc
     ctx->f[0] = un5WideOn() ? 20.0f - 85.333333f : 20.0f;
+
+# Maquina de inicio de cena do ADV (0x3a0ac0, byte de estado em obj+0x1237A, contador de quadros em +0x12368; a caixa
+# "Clear Conditions" do RPG e o estado 1): depois do loading o estado 4 espera 6 quadros e o 5 espera 11 antes de abrir a
+# caixa. A 60/120 fps a caixa aparecia k vezes antes, ainda com a tela de loading saindo; esperas x k.
+@replace 0x3a0b98
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 2) < (int64_t)(6 << g_un5FpsShift)) ? 1 : 0);
+@replace 0x3a0c70
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 2) < (int64_t)(11 << g_un5FpsShift)) ? 1 : 0);
