@@ -28,7 +28,7 @@ import sys
 import ccslib
 
 FILES = ['OPTION', 'OUGI', 'BATTLEGAUGE', 'CMN/GAUGE', 'CHARSEL1', 'ADV/ADVGAUGE', 'VS', 'MODESEL1', 'TITLE', 'SHOP', 'HOME', '3EYE/ENDDEMO', 'XNINKA',
-         'MODENAME/MODE1CMN', 'MODENAME/MODE2CMN']
+         'MODENAME/MODE1CMN', 'MODENAME/MODE2CMN', 'CONTINUE']
 # telas de loading (animacao do canto inferior direito, ANM_xloada): o grupo inteiro vai para a borda do 16:9
 LOADING_FILES = [f'LOADING/LOADING{i:02d}' for i in range(14)]
 FILES += LOADING_FILES
@@ -126,6 +126,9 @@ FILE_FORCE['MODENAME/MODE2CMN'] = {
     'MDL_mode2char': 1.12,
     'MDL_back_a01': 1.5, 'MDL_back_b01': 1.5, 'MDL_back_c01': 1.5, 'MDL_back_ef01': 1.5, 'MDL_back_ef02': 1.5,
 }
+# CONTINUE ('Retry?' depois de perder a luta): fundo (MDL_back, 4 vertices +-2682, o sol laranja e da textura: so o bastante
+# para cobrir o 16:9) e faixas pretas (MDL_obi01, +-2280, 4/3 cobre o 16:9)
+FILE_FORCE['CONTINUE'] = {'MDL_back': 1.1, 'MDL_obi01': 4 / 3}
 HEAD_SHIFT['MDL_black_efb01'] = -1
 SCOPE['MDL_black_efb01'] = 'MODENAME/MODE2CMN'
 

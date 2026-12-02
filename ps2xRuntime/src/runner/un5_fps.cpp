@@ -1256,10 +1256,16 @@ namespace
         static const bool on = std::getenv("PS2_WIDE_HUDLOG") != nullptr;
         return on;
     }
+    // PS2_WIDE_HUDLOG=all tambem registra os pontos de chamada do executavel principal (telas fora dos overlays)
+    uint32_t hudSiteMin()
+    {
+        static const char *v = std::getenv("PS2_WIDE_HUDLOG");
+        return (v && std::strcmp(v, "all") == 0) ? 0x200000u : 0x6C6D00u;
+    }
     void hudLog(const char *kind, uint32_t site, uint32_t via, float x, float y, float w, float h)
     {
         static std::unordered_map<uint64_t, int> seen;
-        int &n = seen[(static_cast<uint64_t>(site) << 32) | via];
+        int &n = seen[(static_cast<uint64_t>(site) << 32) | via | (static_cast<uint64_t>(g_un5FpsVsyncTick / 300u) << 56)];
         if (n++ >= 2)
             return;
         if (FILE *lf = std::fopen("un5_hud.txt", "a"))
@@ -1292,7 +1298,7 @@ namespace
         {
             const uint32_t o = getRegU32(ctx, 4) & 0x01FFFFFFu, r = getRegU32(ctx, 31);
             const uint32_t site = (r >= 0x38AB40u && r < 0x38AF00u) ? g_hudCaller : r;
-            if (o && site >= 0x6C6D00u && site < 0x900000u)
+            if (o && site >= hudSiteMin() && site < 0x900000u)
             {
                 float g[4];
                 std::memcpy(g, rdram + o + 0x50u, sizeof(g));
@@ -1415,7 +1421,7 @@ namespace
     PS2Runtime::RecompiledFunction g_wideFxOrig = nullptr;
     void wideScreenFxHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x184e60
     {
-        if (hudLogOn() && ctx->pc == 0x00184E60u && getRegU32(ctx, 31) >= 0x6C6D00u && getRegU32(ctx, 31) < 0x900000u)
+        if (hudLogOn() && ctx->pc == 0x00184E60u && getRegU32(ctx, 31) >= hudSiteMin() && getRegU32(ctx, 31) < 0x900000u)
             hudLog("FX", getRegU32(ctx, 31), 0, ctx->f[12], ctx->f[13], ctx->f[14], ctx->f[15]);
         // [diag] PS2_WIDE_LOG: retangulos largos (largura >= 300)
         static const bool s_log = std::getenv("PS2_WIDE_LOG") != nullptr;
