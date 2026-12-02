@@ -3402,3 +3402,27 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     { float v = ctx->f[3]; if (un5WideOn() && v == 0.0f) v = -85.333333f; uint32_t b; std::memcpy(&b, &v, 4); WRITE32(ADD32(GPR_U32(ctx, 29), 0x50), b); }
 @replace 0x3a278c
     { float v = ctx->f[3]; if (un5WideOn() && v == 512.0f) v = 597.333333f; uint32_t b; std::memcpy(&b, &v, 4); WRITE32(ADD32(GPR_U32(ctx, 29), 0x40), b); }
+# Resultado da luta do RPG (ADVGAUGE, TEX_adv_result; linhas desenhadas por 0x6c7810): a barra e um pedaco de 24 de
+# largura esticado x19 de x -10 a 446 (o enfeite fica em 446); a tela nao usa a escala 0.75 do HUD, entao no 16:9 a barra
+# comecava longe da borda. Widescreen: comeca 85.33 mais a esquerda e a ponta direita fica onde esta (como a tela de
+# resultados da luta 2D, wideBgSpriteHook).
+@before ADV:0x6c78b8
+    if (un5WideOn())
+    {
+        const float x = -10.0f - 85.333333f, sx = (24.0f * 19.0f + 85.333333f) / 24.0f;
+        uint32_t b;
+        std::memcpy(&b, &x, 4); WRITE32(ADD32(GPR_U32(ctx, 29), 0x5C), b);
+        std::memcpy(&b, &sx, 4); WRITE32(ADD32(GPR_U32(ctx, 29), 0x64), b);
+    }
+# Nomes das linhas (0x6c7d60/0x6c7ea0/0x6c7fe0/0x6c82f0/0x6c8420: x = 20 + metade da largura): no widescreen 85.33 mais
+# a esquerda, a 20 da borda do 16:9 como no 4:3.
+@replace ADV:0x6c7e24
+    ctx->f[0] = un5WideOn() ? 20.0f - 85.333333f : 20.0f;
+@replace ADV:0x6c7f64
+    ctx->f[0] = un5WideOn() ? 20.0f - 85.333333f : 20.0f;
+@replace ADV:0x6c80ac
+    ctx->f[0] = un5WideOn() ? 20.0f - 85.333333f : 20.0f;
+@replace ADV:0x6c83ac
+    ctx->f[0] = un5WideOn() ? 20.0f - 85.333333f : 20.0f;
+@replace ADV:0x6c84dc
+    ctx->f[0] = un5WideOn() ? 20.0f - 85.333333f : 20.0f;
