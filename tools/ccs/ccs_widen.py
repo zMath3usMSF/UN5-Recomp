@@ -153,6 +153,11 @@ ANIM_EDGE.update({'OBJ_kaze01': 0.0, 'OBJ_kaze02': 0.0})
 SCOPE.update({'OBJ_kaze01': 'ADV/ADVGAUGE', 'OBJ_kaze02': 'ADV/ADVGAUGE'})
 
 
+# CMN/GAUGE ANM_xback01 (fundo das telas Clear Conditions / Retry? do RPG: creme + sol + pedra dos Hokage): a pedra
+# (OBJ_xb_face, embaixo a direita) termina reta na borda do 4:3; vai para a borda do 16:9
+ANIM_EDGE['OBJ_xb_face'] = 0.0
+SCOPE['OBJ_xb_face'] = 'CMN/GAUGE'
+
 
 def loading_shift_offsets(ccs):
     """X offsets of the loading animation roots: the first object of each clump (the hierarchy is in the clumps; the
