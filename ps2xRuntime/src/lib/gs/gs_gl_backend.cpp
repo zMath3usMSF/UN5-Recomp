@@ -4170,9 +4170,13 @@ struct GSGLBackend::Impl
             // O HUD do UN5 usa y=17.5 e v=78.9375 com o v invertido; truncando tudo para inteiro a barra de vida subia
             // meia linha e a textura escorregava uma linha (sumia o contorno escuro de cima). A copia fb0 -> fb112
             // (uv 0.5..448.5) sai igual nos dois jeitos.
+            // Na resolucao interna S a cobertura usa a grade de 1/S (subpixel j amostra em j/S), como o PCSX2 com upscale:
+            // presa ao pixel nativo, uma borda com fracao que anda devagar (barra de HP do awakening da Sakura, +0.06 px
+            // por quadro) pulava de pixel em pixel. Em 1x e nas reducoes do bloom (conteudo nativo) fica o pixel inteiro.
+            const float G = s.dstNative ? 1.0f : static_cast<float>(S);
             const float x0 = v0.x - ox, y0 = v0.y - oy, x1 = v1.x - ox, y1 = v1.y - oy;
-            const int px0 = static_cast<int>(std::ceil(std::min(x0, x1))), px1 = static_cast<int>(std::ceil(std::max(x0, x1))) - 1;
-            const int py0 = static_cast<int>(std::ceil(std::min(y0, y1))), py1 = static_cast<int>(std::ceil(std::max(y0, y1))) - 1;
+            const int px0 = static_cast<int>(std::ceil(std::min(x0, x1) * G)), px1 = static_cast<int>(std::ceil(std::max(x0, x1) * G)) - 1;
+            const int py0 = static_cast<int>(std::ceil(std::min(y0, y1) * G)), py1 = static_cast<int>(std::ceil(std::max(y0, y1) * G)) - 1;
             if (px1 < px0 || py1 < py0)
                 return; // nao cobre nenhum pixel
             float u0 = 0, w0 = 0, u1 = 0, w1 = 0;
@@ -4201,8 +4205,8 @@ struct GSGLBackend::Impl
             const float z = zOf(v1.z);
             const float fog = v1.fog;
             const float hp = 0.5f / static_cast<float>(S);
-            const float qx0 = static_cast<float>(px0) - hp, qx1 = static_cast<float>(px1) + 1.0f - hp;
-            const float qy0 = static_cast<float>(py0) - hp, qy1 = static_cast<float>(py1) + 1.0f - hp;
+            const float qx0 = static_cast<float>(px0) / G - hp, qx1 = static_cast<float>(px1 + 1) / G - hp;
+            const float qy0 = static_cast<float>(py0) / G - hp, qy1 = static_cast<float>(py1 + 1) / G - hp;
             auto at = [](float a, float b, float p0, float p1, float p) { return a + (p - p0) * (b - a) / (p1 - p0); };
             const float cu0 = at(u0, u1, x0, x1, qx0), cu1 = at(u0, u1, x0, x1, qx1);
             const float cv0 = at(w0, w1, y0, y1, qy0), cv1 = at(w0, w1, y0, y1, qy1);
@@ -4212,7 +4216,7 @@ struct GSGLBackend::Impl
             emit(qx1, qy0, z, v1, cu1, cv0, 1.0f, fog);
             emit(qx1, qy1, z, v1, cu1, cv1, 1.0f, fog);
             emit(qx0, qy1, z, v1, cu0, cv1, 1.0f, fog);
-            maxY = static_cast<float>(py1 + 1);
+            maxY = std::ceil(static_cast<float>(py1 + 1) / G);
         }
         else if (type == GS_PRIM_POINT)
         {
