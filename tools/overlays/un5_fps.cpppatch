@@ -1771,6 +1771,16 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # da funcao (antes do prologo) para valer nos dois chamadores.
 @before 0x355730
     if (!un5FpsFxStep(GPR_U32(ctx, 31))) {
+# Awakening: HP/chakra por quadro. O tick da lista de buffs do personagem (0x3102E0, uma chamada por quadro exibido) soma o
+# HPDrain (param +0x4C, 0x311850) e o ChakraDrain (param +0x54, 0x311970) dos buffs ativos e aplica o total inteiro a cada
+# chamada (0x3109E0 = HP, 0x310B80 = chakra, $f12 = quantidade). Em 60/120 fps drenava/recuperava k vezes mais rapido; vira 1/k.
+@before 0x310350
+    if (g_un5FpsShift)
+        ctx->f[12] /= static_cast<float>(1 << g_un5FpsShift);
+@before 0x310388
+    if (g_un5FpsShift)
+        ctx->f[12] /= static_cast<float>(1 << g_un5FpsShift);
+
         ctx->pc = GPR_U32(ctx, 31);
         return;
     }
