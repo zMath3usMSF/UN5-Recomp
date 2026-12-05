@@ -3505,3 +3505,17 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
         if (sx > 0.0f && sx != 1.0f)
             ctx->f[0] += (z - 0.341796875f) * (1.0f - sx) * (c - 256.0f) / sx;
     }
+
+# Icone do awakening no HUD (desenho BTL 0x6cc0d0, uma chamada por quadro exibido): o contador +0x34 sobe 1 por chamada e,
+# ao chegar no limite da tabela ($gp-0x62B4, escolhido pelo tempo restante do awakening), zera e inverte +0x36 (pisca:
+# brilho da tabela $gp-0x62A8). Em 60/120 fps piscava k vezes mais rapido; o limite vira k vezes maior.
+@replace BTL:0x6cc208
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 2) < ((int64_t)GPR_S64(ctx, 3) << g_un5FpsShift)) ? 1 : 0);
+# Pulso do icone (update BTL 0x6cbdf0, por quadro exibido): angulo +0x28 += 0.2, escala do anel +0x2C += (2.2 - +0x24)/30
+# (volta a 1.2 depois de 2.2) e alfa +0x30 -= 0.025 (volta a 0.75 abaixo de 0). Passos 1/k em 60/120 fps.
+@before BTL:0x6cbe9c
+    ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+@before BTL:0x6cbf34
+    ctx->f[1] /= static_cast<float>(1 << g_un5FpsShift);
+@before BTL:0x6cbf50
+    ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
