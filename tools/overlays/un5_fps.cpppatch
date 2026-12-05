@@ -154,6 +154,69 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @replace BTL:0x89e46c
     SET_GPR_S32(ctx, 2, (int32_t)((5 << g_un5FpsShift) - 1));
 
+# Menus do modo Hot-Blooded Versus (BTL): cursor de 0x6f2d20 (Hot-Blooded Versus / Ultimate Battle Series, +0x14 recarregado
+# com 2 = anda a cada 3 quadros) -> 3k-1; leitor de controle 0x6fc490 (Customized Battle, contador +0x20 recarregado com 2,
+# so aceita o repeat quando chega a 0) -> 2k.
+@replace BTL:0x6f2e70
+    SET_GPR_S32(ctx, 3, (int32_t)((3 << g_un5FpsShift) - 1));
+@replace BTL:0x6fc5bc
+    SET_GPR_S32(ctx, 5, (int32_t)(2 << g_un5FpsShift));
+# Irmas de 0x6f2d20 (mesmo molde, recarga 2): 0x6f33d0, 0x6f45a0, 0x6f4e10 (Ultimate Battle Series e afins), 0x6fcbd0, 0x6ff660.
+@replace BTL:0x6f3510
+    SET_GPR_S32(ctx, 2, (int32_t)((3 << g_un5FpsShift) - 1));
+@replace BTL:0x6f46cc
+    SET_GPR_S32(ctx, 2, (int32_t)((3 << g_un5FpsShift) - 1));
+@replace BTL:0x6f4f50
+    SET_GPR_S32(ctx, 2, (int32_t)((3 << g_un5FpsShift) - 1));
+@replace BTL:0x6fccfc
+    SET_GPR_S32(ctx, 2, (int32_t)((3 << g_un5FpsShift) - 1));
+@replace BTL:0x6ff75c
+    SET_GPR_S32(ctx, 3, (int32_t)((3 << g_un5FpsShift) - 1));
+
+# Animacoes dos menus do Hot-Blooded Versus (BTL). Pulso do botao selecionado (0x6f3600, +0x18 vai e volta 0..12, escala
+# do botao em 0x6f3760) e contador de 6 quadros +0x24 em 0x6f4880: andam a cada k quadros.
+@replace BTL:0x6f3610
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? (1u) : 0u));
+@replace BTL:0x6f3634
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? (0xFFFFFFFFu) : 0u));
+@replace BTL:0x6f4980
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? (1u) : 0u));
+# Customized Battle: fade de abrir/fechar dos paineis (+0x24/+0x44/+0x14C, 0.2 por quadro) e seta que pula
+# (+0x12C/+0x24/+0x2C/+0x150: soma ate 7 ou 5, desce ate 0) em 0x6f6460, 0x6f77e0, 0x6f85e0, 0x6f9c50 -> passo / k.
+@replace BTL:0x6f66ec
+    ctx->f[1] = ctx->f[1] - ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6f6740
+    ctx->f[1] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6f6788
+    ctx->f[1] = ctx->f[1] - ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6f6c20
+    ctx->f[1] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6f798c
+    ctx->f[1] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6f79d4
+    ctx->f[1] = ctx->f[1] - ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6f88e0
+    ctx->f[1] = ctx->f[1] - ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6f8934
+    ctx->f[1] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6f897c
+    ctx->f[1] = ctx->f[1] - ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6f8cc8
+    ctx->f[1] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6fa780
+    ctx->f[0] = ctx->f[0] + ctx->f[2] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6fa7f0
+    ctx->f[0] = ctx->f[0] + ctx->f[2] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6fa82c
+    ctx->f[1] = ctx->f[0] - ctx->f[2] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6fa86c
+    ctx->f[0] = ctx->f[0] + ctx->f[2] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6fa89c
+    ctx->f[1] = ctx->f[0] - ctx->f[2] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6fa8f0
+    ctx->f[1] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6fa938
+    ctx->f[1] = ctx->f[1] - ctx->f[0] / (float)(1 << g_un5FpsShift);
 # Menu de pausa da luta (BTL, update 0x898c60 / animacao 0x898fa0; opcoes extras no modo historia): cursor segurado
 # recarrega +0x14 com 4 (anda a cada 5 quadros) -> 5k-1; a animacao de confirmar soma +0x70 (velocidade) em +0x64 e
 # +0x70 += 10 e +0x6C += 0.4 por quadro -> / k; a volta ao lugar de +0x64/+0x68/+0x80/+0x84 (fator 0.2 e 0.4) e lerp.
