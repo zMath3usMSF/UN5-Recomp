@@ -19,6 +19,9 @@
 #include <atomic>
 #include <intrin.h>
 #include <mutex>
+
+extern "C" __declspec(dllimport) short __stdcall GetAsyncKeyState(int vKey);
+static short ps2Vu1KeyState(int k) { return GetAsyncKeyState(k); }
 #include <unordered_map>
 
 namespace
@@ -1800,6 +1803,19 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
             un5DataBefore.assign(vuData, vuData + dataSize);
         }
     }
+    // [diag] PS2X_VU1RING=<pc hex>: anel com as ultimas 48 execucoes que comecam nesse PC (dados antes/depois);
+    // F10 grava un5_vu1ring_<n>.bin (8 x uint32 de cabecalho, depois [antes, depois] x ate 48 execucoes, mais antiga primeiro).
+    static const uint32_t s_ringPc = [] { const char *e = std::getenv("PS2X_VU1RING"); return e && e[0] ? (e[0] == '*' ? 0xFFFFFFFEu : static_cast<uint32_t>(std::strtoul(e, nullptr, 16))) : ~0u; }();
+    static thread_local std::vector<uint8_t> s_ringBefore[48];
+    static thread_local std::vector<uint8_t> s_ringAfter[48];
+    static thread_local uint32_t s_ringN = 0u;
+    static thread_local std::vector<uint8_t> s_ringTmp;
+    bool ringRun = false;
+    if (s_ringPc != ~0u && m_unit == Unit::VU1 && vuData && (s_ringPc == 0xFFFFFFFEu || un5StartPc == s_ringPc))
+    {
+        ringRun = true;
+        s_ringTmp.assign(vuData, vuData + dataSize);
+    }
     bool programEnded = false;
     // Microprograma recompilado (ps2_vu1_jit.cpp): 0 = terminou, 1 = limite de ciclos,
     // 2 = o interpretador continua de m_state.pc, -1 = nao ha programa compilado.
@@ -2029,6 +2045,49 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
     m_state.cycles = m_cycle;
     if (useVuRounding && previousRoundingMode != -1)
         std::fesetround(previousRoundingMode);
+    if (ringRun)
+    {
+        // so entram execucoes cuja saida tem 8+ quads RGBA ciano (0,251..255,255,a): os fios do Kankuro TS
+        bool hasLine = false;
+        uint32_t cyan = 0u;
+        for (uint32_t q = 0; q + 16u <= dataSize; q += 16u)
+        {
+            uint32_t w[4];
+            std::memcpy(w, vuData + q, 16);
+            if (w[0] < 256u && w[1] >= 250u && w[1] <= 255u && w[2] == 255u && w[3] < 256u)
+                ++cyan;
+        }
+        hasLine = cyan >= 8u;
+        if (hasLine)
+        {
+            s_ringBefore[s_ringN % 48u] = s_ringTmp;
+            s_ringAfter[s_ringN % 48u].assign(vuData, vuData + dataSize);
+            ++s_ringN;
+        }
+        static thread_local bool s_f10Down = false;
+        const bool down = (ps2Vu1KeyState(0x79) & 0x8000) != 0;
+        if (down && !s_f10Down)
+        {
+            static int s_ringFile = 0;
+            char name[64];
+            std::snprintf(name, sizeof(name), "un5_vu1ring_%d.bin", s_ringFile++);
+            if (std::FILE *f = std::fopen(name, "wb"))
+            {
+                const uint32_t cnt = s_ringN < 48u ? s_ringN : 48u;
+                const uint32_t hdr[8] = {0x474E5256u, s_ringPc, cnt, dataSize, 0, 0, 0, 0};
+                std::fwrite(hdr, 1, sizeof(hdr), f);
+                for (uint32_t i = 0; i < cnt; ++i)
+                {
+                    const uint32_t idx = (s_ringN - cnt + i) % 48u;
+                    std::fwrite(s_ringBefore[idx].data(), 1, s_ringBefore[idx].size(), f);
+                    std::fwrite(s_ringAfter[idx].data(), 1, s_ringAfter[idx].size(), f);
+                }
+                std::fclose(f);
+                std::fprintf(stderr, "[VU1 ring] F10: %u execucoes de pc 0x%x em %s\n", cnt, s_ringPc, name);
+            }
+        }
+        s_f10Down = down;
+    }
     if (un5Dump)
     {
         char name[80];

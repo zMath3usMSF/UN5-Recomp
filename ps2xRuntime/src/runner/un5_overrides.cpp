@@ -47,6 +47,22 @@ uint32_t un5DrawDistBits(float base)
     std::memcpy(&bits, &v, sizeof(bits));
     return bits;
 }
+// c.lt.s do EE (usado pelos patches de tools/overlays/un5_fixes.cpppatch): comparacao numerica sem NaN. No EE o expoente 255 e
+// um numero grande (+-2^128..2^129) e o expoente 0 vale zero; o "<" do host da falso com esses operandos.
+int un5Ps2FLt(float a, float b)
+{
+    auto key = [](float f) -> int64_t
+    {
+        uint32_t u;
+        std::memcpy(&u, &f, 4);
+        if ((u & 0x7F800000u) == 0u)
+            u &= 0x80000000u; // desnormal = zero
+        const int64_t mag = static_cast<int64_t>(u & 0x7FFFFFFFu);
+        return (u & 0x80000000u) ? -mag : mag;
+    };
+    return key(a) < key(b) ? 1 : 0;
+}
+
 // barra de vida do bandido (0x73f7c0, un5_fps.cpppatch): 1 = longe demais para mostrar. Mesma conta do desenho do
 // bandido (0x73e860): distancia de bandido+0x10 ate o ponto em 0x85F790, limite original 5000 (sem o draw distance).
 int un5BanditBarFar(const uint8_t *rdram, uint32_t bandit)
@@ -2839,6 +2855,100 @@ namespace
             g_un5AngSites.push_back({static_cast<uint32_t>(N), ra, 1u, {a[0], a[1], a[2]}, a[0], a[0], ret});
     }
 
+    // [diag] PS2_UN5_RTP=1: sceVu0RotTransPers (0x1538A8, projecao dos fios do Kankuro TS e outros): chama a original e registra
+    // entrada, matriz e saida quando o ponto cai longe da tela (|x|,|y| > 900 px do centro ou w <= 0).
+    PS2Runtime::RecompiledFunction g_origRtp = nullptr;
+    void un5RtpTraced(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t out = getRegU32(ctx, 4), mtx = getRegU32(ctx, 5), in = getRegU32(ctx, 6);
+        auto rd = [&](uint32_t a, void *dst, size_t n)
+        {
+            if ((a & 0xF0000000u) == 0x70000000u)
+                std::memcpy(dst, runtime->memory().getScratchpad() + (a & 0x3FF0u), n);
+            else
+                std::memcpy(dst, rdram + (a & PS2_RAM_MASK), n);
+        };
+        const uint32_t mode = getRegU32(ctx, 7), ra = getRegU32(ctx, 31);
+        float v[4], m[16];
+        rd(in, v, sizeof(v));
+        rd(mtx, m, sizeof(m));
+        g_origRtp(rdram, ctx, runtime);
+        int32_t o[4];
+        rd(out, o, sizeof(o));
+        const float w = v[0] * m[3] + v[1] * m[7] + v[2] * m[11] + v[3] * m[15];
+        static std::atomic<uint32_t> s_n{0};
+        const float xpx = static_cast<float>(o[0]) / 16.0f - 2304.0f, ypx = static_cast<float>(o[1]) / 16.0f - 2272.0f;
+        if (mode != 0u || (ra & 0xFFFFF000u) != 0x00216000u || (std::fabs(xpx) < 700.0f && std::fabs(ypx) < 700.0f && w > 0.0f))
+            return;
+        if (std::fabs(v[0]) < 1e6f && std::fabs(v[1]) < 1e6f && std::fabs(v[2]) < 1e6f)
+            return;
+        if (s_n.load() == 0u || (s_n.load() % 20u) == 0u)
+        {
+            const uint32_t obj = getRegU32(ctx, 20);
+            uint32_t tbl = 0;
+            rd(obj, &tbl, 4);
+            float tf[40] = {}, of[24] = {};
+            if (tbl >= 0x100000u && tbl < 0x02000000u)
+                rd(tbl + 0x60u, tf, 8u * 4u + 16u);
+            rd(obj + 0x28u, of, 24u * 4u);
+            uint32_t ow[48] = {}, tw[48] = {};
+            rd(obj, ow, sizeof(ow));
+            if (tbl >= 0x100000u && tbl < 0x02000000u)
+                rd(tbl, tw, sizeof(tw));
+            std::fprintf(stderr, "[RTP-OBJ] obj=%08x tbl=%08x\n", obj, tbl);
+            for (int k = 0; k < 48; k += 4)
+                std::fprintf(stderr, "  obj+%02x: %08x %08x %08x %08x   tbl+%02x: %08x %08x %08x %08x\n", k * 4, ow[k], ow[k + 1], ow[k + 2], ow[k + 3], k * 4, tw[k], tw[k + 1], tw[k + 2], tw[k + 3]);
+        }
+        if (s_n.fetch_add(1) >= 60u)
+            return;
+        std::fprintf(stderr, "[RTP] s3=%08x s1=%08x s4=%08x s5=%08x ra=%08x in(%g %g %g %g) w=%g out(%d %d %d %d) px(%.1f %.1f)\n"
+                             "      M0(%g %g %g %g) M1(%g %g %g %g) M2(%g %g %g %g) M3(%g %g %g %g)\n",
+                     getRegU32(ctx, 19), getRegU32(ctx, 17), getRegU32(ctx, 20), getRegU32(ctx, 21), ra, v[0], v[1], v[2], v[3], w, o[0], o[1], o[2], o[3], xpx, ypx, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11],
+                     m[12], m[13], m[14], m[15]);
+    }
+
+    // [diag] PS2_UN5_RTP=1: ccRandRange (0x1810D0) = f12 * (int32 genrand / 2^31) em double por software; o resultado nunca passa de |f12|.
+    PS2Runtime::RecompiledFunction g_origRandRange = nullptr;
+    void un5RandRangeTraced(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const float in = ctx->f[12];
+        const uint32_t ra = getRegU32(ctx, 31);
+        g_origRandRange(rdram, ctx, runtime);
+        const float out = ctx->f[0];
+        static std::atomic<uint32_t> s_bad{0}, s_all{0};
+        ++s_all;
+        if (!(std::fabs(out) <= std::fabs(in) * 1.001f) && s_bad.fetch_add(1) < 40u)
+        {
+            uint32_t ib, ob;
+            std::memcpy(&ib, &in, 4);
+            std::memcpy(&ob, &out, 4);
+            std::fprintf(stderr, "[RAND] ERRO ra=%08x in=%g (%08x) out=%g (%08x) chamadas=%u\n", ra, in, ib, out, ob, s_all.load());
+        }
+    }
+
+    // [diag] PS2_UN5_RTP=1: 0x217A20 (grava amplitude/decaimento do fio) e 0x2AC820 (chamador do Kankuro): registra argumentos absurdos.
+    PS2Runtime::RecompiledFunction g_origStrAmp = nullptr, g_origStrAmp2 = nullptr;
+    void un5StrAmpLog(const char *tag, R5900Context *ctx)
+    {
+        const float a = ctx->f[12], b = ctx->f[13];
+        uint32_t ab, bb;
+        std::memcpy(&ab, &a, 4);
+        std::memcpy(&bb, &b, 4);
+        static std::atomic<uint32_t> s_n{0};
+        if ((std::fabs(a) > 1e6f || std::fabs(b) > 1e6f || (ab & 0x7F800000u) == 0x7F800000u || (bb & 0x7F800000u) == 0x7F800000u) && s_n.fetch_add(1) < 40u)
+            std::fprintf(stderr, "[STRAMP] %s ra=%08x a0=%08x a1=%08x a2=%08x f12=%g (%08x) f13=%g (%08x)\n", tag, getRegU32(ctx, 31), getRegU32(ctx, 4), getRegU32(ctx, 5), getRegU32(ctx, 6), a, ab, b, bb);
+    }
+    void un5StrAmpTraced(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        un5StrAmpLog("217A20", ctx);
+        g_origStrAmp(rdram, ctx, runtime);
+    }
+    void un5StrAmp2Traced(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        un5StrAmpLog("2AC820", ctx);
+        g_origStrAmp2(rdram, ctx, runtime);
+    }
+
     template <size_t... I>
     void un5InstallAng(PS2Runtime &runtime, std::index_sequence<I...>)
     {
@@ -3225,6 +3335,22 @@ namespace
         runtime.replaceFunction(0x00142F78u, &loggedDvCiExecHndl);
         g_origSrdExecServer = runtime.lookupFunction(0x001415E0u);
         runtime.replaceFunction(0x001415E0u, &countedSrdExecServer);
+
+        if (const char *e = std::getenv("PS2_UN5_RTP"); e && e[0] == '1')
+        {
+            g_origRtp = runtime.lookupFunction(0x001538A8u);
+            if (g_origRtp)
+                runtime.replaceFunction(0x001538A8u, &un5RtpTraced);
+            g_origRandRange = runtime.lookupFunction(0x001810D0u);
+            if (g_origRandRange)
+                runtime.replaceFunction(0x001810D0u, &un5RandRangeTraced);
+            g_origStrAmp = runtime.lookupFunction(0x00217A20u);
+            if (g_origStrAmp)
+                runtime.replaceFunction(0x00217A20u, &un5StrAmpTraced);
+            g_origStrAmp2 = runtime.lookupFunction(0x002AC820u);
+            if (g_origStrAmp2)
+                runtime.replaceFunction(0x002AC820u, &un5StrAmp2Traced);
+        }
 
         // Diagnosticos antigos (sprites, desenho 3D, camera, angulos, trilhas de animacao, tempos): envolvem funcoes
         // quentes (sinf/cosf/dmul, matrizes, animacao) e gravam un5_axis.txt sem parar. Na luta a 60 fps custavam

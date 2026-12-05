@@ -179,7 +179,7 @@ def install_functions(stage, dest, header, ns, prelude, patches, prefix=""):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("pnach")
+    ap.add_argument("pnach", help='arquivo .pnach, ou "-" para so o --cpp-patches')
     ap.add_argument("--name", required=True, help="nome do modulo (pasta PNACH_<NOME>)")
     ap.add_argument("--when", choices=sorted(WHEN), default="always")
     ap.add_argument("--elf", default=os.path.join(bo.DEFAULT_GAME_DIR, "SLES_556.05"))
@@ -191,8 +191,15 @@ def main():
 
     name = args.name.upper()
     ns = "ps2pnach_" + name
-    pnach_name = os.path.basename(args.pnach)
-    patches, skipped = parse_pnach(args.pnach)
+    # "-" = sem .pnach (so as trocas do --cpp-patches, ex. tools/overlays/un5_cheats.cpppatch)
+    if args.pnach == "-":
+        if not args.cpp_patches:
+            sys.exit("sem .pnach e sem --cpp-patches: nada a fazer")
+        pnach_name = os.path.basename(args.cpp_patches)
+        patches, skipped = [], 0
+    else:
+        pnach_name = os.path.basename(args.pnach)
+        patches, skipped = parse_pnach(args.pnach)
     print("%s: %d escritas (%d de tipo nao suportado ignoradas)" % (pnach_name, len(patches), skipped))
     if args.skip:
         ranges = []
@@ -368,12 +375,15 @@ def main():
         t.append('#include "%s"\n' % header)
     for oh in sorted({e[3] for e in ovl_entries}):
         t.append('#include "%s"\n' % oh)
-    t.append("\nuint32_t ps2ForcedVideoMode(); // EeScheduler.cpp: 2 = NTSC, 3 = PAL, 0 = o que o jogo pedir\nbool ps2HostFsLayout();       // ps2_runtime.cpp: DATA\\ROFS existe (arquivos soltos)\n\nnamespace\n{\n")
+    t.append("\nuint32_t ps2ForcedVideoMode(); // EeScheduler.cpp: 2 = NTSC, 3 = PAL, 0 = o que o jogo pedir\nbool ps2HostFsLayout();       // ps2_runtime.cpp: DATA\\ROFS existe (arquivos soltos)\n\nnamespace %s_tbl\n{\n" % ns)
     t.append("    // endereco, valor, bytes, so na partida, base do overlay (0 = sempre)\n")
-    t.append("    const ps2_game_overrides::PnachWrite kWrites[] = {\n")
-    for a, v, size, once, ob in writes:
-        t.append("        {0x%08Xu, 0x%08Xu, %d, %s, 0x%08Xu},\n" % (a, v, size, "true" if once else "false", ob))
-    t.append("    };\n")
+    if writes:
+        t.append("    const ps2_game_overrides::PnachWrite kWrites[] = {\n")
+        for a, v, size, once, ob in writes:
+            t.append("        {0x%08Xu, 0x%08Xu, %d, %s, 0x%08Xu},\n" % (a, v, size, "true" if once else "false", ob))
+        t.append("    };\n    const size_t kWriteCount = sizeof(kWrites) / sizeof(kWrites[0]);\n")
+    else:
+        t.append("    const ps2_game_overrides::PnachWrite *const kWrites = nullptr;\n    const size_t kWriteCount = 0;\n")
     if entries:
         t.append("    struct Fn\n    {\n        uint32_t addr;\n        PS2Runtime::RecompiledFunction fn;\n    };\n")
         t.append("    // funcoes recompiladas com as instrucoes do patch (inicio e pontos de retomada)\n")
@@ -394,11 +404,11 @@ def main():
     if ovl_entries:
         t.append("        for (const OvlFn &f : kOvlFns)\n            if (!ps2_game_overrides::replaceOverlayFunction(f.overlay, f.addr, f.fn))\n"
                  '                std::fprintf(stderr, "[pnach] overlay %s sem 0x%x\\n", f.overlay, f.addr);\n')
-    t.append('        ps2_game_overrides::addPnachWrites(runtime, kWrites, sizeof(kWrites) / sizeof(kWrites[0]), "%s");\n' % pnach_name)
+    t.append('        ps2_game_overrides::addPnachWrites(runtime, kWrites, kWriteCount, "%s");\n' % pnach_name)
     t.append('        std::fprintf(stderr, "[pnach] %s ativo: %%zu escritas, %d funcoes recompiladas com o patch\\n",\n'
-             '                     sizeof(kWrites) / sizeof(kWrites[0]));\n' % (pnach_name, len(affected)))
+             '                     kWriteCount);\n' % (pnach_name, len(affected)))
     t.append("    }\n}\n\n")
-    t.append('PS2_REGISTER_GAME_OVERRIDE("pnach %s", "%s", %s, 0u, applyPnach);\n' % (pnach_name, args.elf_name, args.entry))
+    t.append('PS2_REGISTER_GAME_OVERRIDE("pnach %s", "%s", %s, 0u, %s_tbl::applyPnach);\n' % (pnach_name, args.elf_name, args.entry, ns))
     with open(os.path.join(dest, ns + "_table.cpp"), "w") as f:
         f.write("".join(t))
     print("instalado em %s: %d funcoes, %d entradas (+%d de overlays), %d escritas" % (dest, len(affected), len(entries), len(ovl_entries), len(writes)))

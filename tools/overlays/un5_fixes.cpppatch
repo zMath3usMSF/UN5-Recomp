@@ -1,0 +1,16 @@
+# Correcoes do UN5 que valem sempre (nao dependem de fps nem de cheat). Gerar com:
+#   python tools/overlays/build_pnach.py - --name FIXES --when always --cpp-patches tools/overlays/un5_fixes.cpppatch --elf <SLES_556.05>
+# Formato: ver tools/overlays/un5_fps.cpppatch.
+
+%prelude
+int un5Ps2FLt(float a, float b);   // src/runner/un5_overrides.cpp: c.lt.s do EE (expoente 255 e numero, nao NaN)
+%end
+
+# Fios do Kankuro TS (e outros: sistema de fios 0x2162B0). Quem monta o fio (0x2AC3D8) passa f13 = 0.75 * 1/(x/y) com x = 0:
+# a divisao por zero do EE da +-FLT_MAX (0x7FFFFFFF) e o f13 vira 0x7FBFFFFF (~1.5 * 2^128), que no EE e um numero valido.
+# 0x181B30 faz amp += (0 - amp) * f13, o que satura em -MAX (0xFFFFFFFF), e o c.lt.s abaixo (amp < 1.0) zera a amplitude.
+# O "<" do host da falso com expoente 255 (NaN), a amplitude nunca zera e os pontos do fio vao a 1e37 (linhas pela tela toda).
+@replace 0x21670c
+    ctx->fcr31 = un5Ps2FLt(ctx->f[0], ctx->f[20]) ? (ctx->fcr31 | 0x800000) : (ctx->fcr31 & ~0x800000);
+@replace 0x216888
+    ctx->fcr31 = un5Ps2FLt(ctx->f[0], ctx->f[20]) ? (ctx->fcr31 | 0x800000) : (ctx->fcr31 & ~0x800000);
