@@ -139,6 +139,8 @@ ANIM_FACTOR = 4 / 3
 # pieces anchored to a side of the screen (same size): X position moved by the difference between the 16:9 and
 # 4:3 half widths (256 -> 341.3 units), away from the center. OPTION: Hokage monument picture (bottom right).
 EDGE_SHIFT = 256 * 4 / 3 - 256
+# telas de loading: centro do grupo do canto (x ~160) levado a x 4/3
+LOADING_SHIFT = 160 * (4 / 3 - 1)
 # object -> extra shift: the 4:3 layout left a small gap (the monument picture stopped 6 units short of the edge)
 ANIM_EDGE = {'OBJ_op_face': 10.0, 'OBJ_thunder': 0.0, 'OBJ_wind': 0.0}
 # MODENAME/MODE1CMN: os dois paineis (+-156, encostados nas bordas do 4:3) vao para as bordas do 16:9; um pouco menos
@@ -297,13 +299,14 @@ def widen(data, factor, log, base=''):
         log(f'    {len(es)} X positions moved to the 16:9 edge (+-{EDGE_SHIFT:.1f})')
         changed += 1
     if base in LOADING_FILES:
-        # todos os objetos raiz (pose do clump e chaves) andam o mesmo: a composicao fica, a margem ate a borda direita
-        # e a do 4:3
+        # todos os objetos raiz (pose do clump e chaves) andam o mesmo: a composicao fica e o grupo (centro em x ~160)
+        # vai para a mesma fracao da largura do 4:3 (x 4/3). A margem fisica do 4:3 (+85.3) deixava tudo colado na
+        # borda (o sino do LOADING01 balancando, pecas que ja nascem na borda)
         ls = loading_shift_offsets(ccs)
         for o in ls:
-            struct.pack_into('<f', data, o, struct.unpack_from('<f', data, o)[0] + EDGE_SHIFT)
+            struct.pack_into('<f', data, o, struct.unpack_from('<f', data, o)[0] + LOADING_SHIFT)
         if ls:
-            log(f'    {len(ls)} X positions of the loading animation + {EDGE_SHIFT:.1f}')
+            log(f'    {len(ls)} X positions of the loading animation + {LOADING_SHIFT:.1f}')
             changed += 1
     xs = ccslib.object_position_x_offsets(ccs, {n for n in ANIM_ROOTS if in_scope(n, base)})
     for o in xs:

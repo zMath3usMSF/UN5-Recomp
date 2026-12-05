@@ -1012,6 +1012,16 @@ namespace
         }
         g_blurOrig(rdram, ctx, runtime);
     }
+    // [diag] PS2_UN5_LOADING=N: a tela de loading sempre com o desenho N da tabela 0x5C8920 (0 = loading00, 1 = loading01,
+    // 2 = 02, 3 = 04, 4 = 05, 5 = 08, 6 = 09, 7 = 03, 8 = 06, 9 = 10, 10 = 11, 11 = 12, 12 = 13), para conferir um loading
+    PS2Runtime::RecompiledFunction g_loadPickOrig = nullptr;
+    int g_loadPickForce = -1;
+    void loadPickHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x206980(indice ou -1, a1)
+    {
+        if (ctx->pc == 0x00206980u)
+            ctx->r[4] = _mm_set_epi64x(0, g_loadPickForce);
+        g_loadPickOrig(rdram, ctx, runtime);
+    }
     void motDrawHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) { motCall(g_motDrawOrig, "draw", 0x001BFF50u, rdram, ctx, runtime); }
     void motAdvHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) { motCall(g_motAdvOrig, "adv ", 0x001BF9A0u, rdram, ctx, runtime); }
     void motSeekHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) { motCall(g_motSeekOrig, "seek", 0x001BFD70u, rdram, ctx, runtime); }
@@ -2116,6 +2126,13 @@ namespace
             g_blurOrig = runtime.lookupFunction(0x0010D430u);
             if (g_blurOrig)
                 runtime.replaceFunction(0x0010D430u, &blurLogHook);
+        }
+        if (!g_loadPickOrig && std::getenv("PS2_UN5_LOADING"))
+        {
+            g_loadPickOrig = runtime.lookupFunction(0x00206980u);
+            g_loadPickForce = std::clamp(std::atoi(std::getenv("PS2_UN5_LOADING")), 0, 12);
+            if (g_loadPickOrig)
+                runtime.replaceFunction(0x00206980u, &loadPickHook);
         }
         if (!g_motDrawOrig && std::getenv("PS2_UN5_MOTLOG"))
         {
