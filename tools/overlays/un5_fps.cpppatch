@@ -3480,3 +3480,28 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 2) < (int64_t)(6 << g_un5FpsShift)) ? 1 : 0);
 @replace 0x3a0c70
     SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 2) < (int64_t)(11 << g_un5FpsShift)) ? 1 : 0);
+
+# Widescreen: blur de tela com zoom (0x10a6b0, caminho de 0x10b400; Temari TS frente+bola, Lee/Guy...). O quad (textura =
+# tela inteira) vai de -c a -c+512 em volta do centro c (efeito +0x20 = posicao do personagem em coordenadas 4:3), com zoom
+# s (+0x10) e deslocamento t (+0x28), e passa pela matriz 2D da camera, que no 16:9 comprime X por sx = 0.75 em volta de 256:
+# x_tela = 256 + sx*(c + t + s'*(x - c) - 256). O mod so somava 0.3418 ao zoom na criacao (0x10bd6c), o que acerta a escala
+# com c = 256 mas, com o centro no personagem, deslocava o quad (+55 px com a Temari na esquerda) e o blur realimentado
+# virava copias andando para a direita. Para dar o mesmo que o 4:3 em volta do personagem na tela do 16:9:
+# s' = s/sx e t += s*(1 - sx)*(c - 256)/sx (s = zoom sem o 0.3418 do mod).
+@after 0x10b6a8
+    if (un5WideOn())
+    {
+        float sx; { uint32_t b = READ32(ADD32(GPR_U32(ctx, 20), 0x274)); std::memcpy(&sx, &b, 4); }
+        if (sx > 0.0f && sx != 1.0f)
+            ctx->f[0] = (ctx->f[0] - 0.341796875f) / sx;
+    }
+@after 0x10b6d8
+    if (un5WideOn())
+    {
+        float sx, z, c;
+        { uint32_t b = READ32(ADD32(GPR_U32(ctx, 20), 0x274)); std::memcpy(&sx, &b, 4); }
+        { uint32_t b = READ32(ADD32(GPR_U32(ctx, 3), 0x10)); std::memcpy(&z, &b, 4); }
+        { uint32_t b = READ32(ADD32(GPR_U32(ctx, 3), 0x20)); std::memcpy(&c, &b, 4); }
+        if (sx > 0.0f && sx != 1.0f)
+            ctx->f[0] += (z - 0.341796875f) * (1.0f - sx) * (c - 256.0f) / sx;
+    }
