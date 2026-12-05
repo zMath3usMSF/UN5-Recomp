@@ -1171,6 +1171,8 @@ namespace
         else
             std::memcpy(rdram + (a & 0x01FFFFFFu), &v, 4);
     }
+    bool hudLogOn();
+    void hudLog(const char *kind, uint32_t site, uint32_t via, float x, float y, float w, float h);
     void ujShapeVertexHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x1831c0
     {
         const uint32_t ra = getRegU32(ctx, 31);
@@ -1191,6 +1193,27 @@ namespace
             st.lo = std::min(st.lo, x);
             st.hi = std::max(st.hi, x);
         }
+        // [diag] PS2_WIDE_HUDLOG: vertice 2D em x 0 ou 512 (retangulo de tela cheia), com os enderecos de codigo da pilha
+        if (hudLogOn())
+            if (const uint32_t vv = ujLoad32(rdram, ctx, runtime, getRegU32(ctx, 28) - 0x394u))
+            {
+                const uint32_t xb = ujLoad32(rdram, ctx, runtime, vv + 0xE0u);
+                float x;
+                std::memcpy(&x, &xb, 4);
+                if (x == 0.0f || x == 512.0f)
+                {
+                    uint32_t site = 0;
+                    const uint32_t sp = getRegU32(ctx, 29) & 0x01FFFFFFu;
+                    for (uint32_t o = 0; o < 0x100u && !site; o += 8u)
+                    {
+                        uint32_t w;
+                        std::memcpy(&w, rdram + sp + o, 4);
+                        if (w >= 0x100000u && w < 0x900000u && (w & 3u) == 0 && w != ra)
+                            site = w;
+                    }
+                    hudLog("V2D", ra, site, x, 0.0f, 0.0f, 0.0f);
+                }
+            }
         uint32_t rawBits = 0;
         bool widen = false;
         if ((shape || advArc) && un5WideOn() && v)
@@ -1571,6 +1594,35 @@ namespace
             ctx->f[14] = 768.0f;
         }
         g_wideFxOrig(rdram, ctx, runtime);
+    }
+
+    // Widescreen: retangulo 2D de tela cheia (0x35f410: cor em a0, x/y/largura/altura em f12..f15), o mesmo caso do
+    // 0x184e60: x 0 e largura 512 -> -128 e 768. Ex.: escurecimento do fundo dos menus do Hot-Blooded Versus (BTL 0x6f2520,
+    // popup de regras do Customized Battle), que ficava so na faixa 4:3.
+    PS2Runtime::RecompiledFunction g_wideRectOrig = nullptr;
+    void wideScreenRectHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x35f410
+    {
+        if (hudLogOn() && ctx->pc == 0x0035F410u && getRegU32(ctx, 31) >= hudSiteMin() && getRegU32(ctx, 31) < 0x900000u)
+            hudLog("RECT", getRegU32(ctx, 31), getRegU32(ctx, 4), ctx->f[12], ctx->f[13], ctx->f[14], ctx->f[15]);
+        if (ctx->pc == 0x0035F410u && un5WideOn() && ctx->f[12] == 0.0f && ctx->f[14] == 512.0f)
+        {
+            ctx->f[12] = -128.0f;
+            ctx->f[14] = 768.0f;
+        }
+        g_wideRectOrig(rdram, ctx, runtime);
+    }
+
+    // 0x35fb00: a mesma coisa com inteiros (x/y/largura/altura em a0..a3, cor em t0). Ex.: escurecimento do fundo do
+    // popup de regras do Customized Battle (BTL 0x6fb334: 0, 0, 512, 448).
+    PS2Runtime::RecompiledFunction g_wideRectIOrig = nullptr;
+    void wideScreenRectIHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x35fb00
+    {
+        if (ctx->pc == 0x0035FB00u && un5WideOn() && getRegU32(ctx, 4) == 0u && getRegU32(ctx, 6) == 512u)
+        {
+            ctx->r[4] = _mm_set_epi64x(0, -128);
+            ctx->r[6] = _mm_set_epi64x(0, 768);
+        }
+        g_wideRectIOrig(rdram, ctx, runtime);
     }
 
     // Animacao de material (CCS 0x202: UV/cor dos olhos, boca, texturas trocadas) a 60/120: a trilha com chaves (0x1aa130
@@ -2026,6 +2078,18 @@ namespace
             g_wideFxOrig = runtime.lookupFunction(0x00184E60u);
             if (g_wideFxOrig)
                 runtime.replaceFunction(0x00184E60u, &wideScreenFxHook);
+        }
+        if (!g_wideRectOrig)
+        {
+            g_wideRectOrig = runtime.lookupFunction(0x0035F410u);
+            if (g_wideRectOrig)
+                runtime.replaceFunction(0x0035F410u, &wideScreenRectHook);
+        }
+        if (!g_wideRectIOrig)
+        {
+            g_wideRectIOrig = runtime.lookupFunction(0x0035FB00u);
+            if (g_wideRectIOrig)
+                runtime.replaceFunction(0x0035FB00u, &wideScreenRectIHook);
         }
         if (!g_matTrackOrig)
         {
