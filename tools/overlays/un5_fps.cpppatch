@@ -3519,3 +3519,15 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     ctx->f[1] /= static_cast<float>(1 << g_un5FpsShift);
 @before BTL:0x6cbf50
     ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+# BTL 0x6ca8c0: update do contador de hits (maquina de estados em +0x310: 1 entra, 2 espera, 3 sai). A espera +0x30C (sobe ate
+# o limite +0x30E, ou desce na entrada) conta quadros do jogo e as barras +0x308 andam 20 por chamada; em 60/120 a janela
+# acabava k vezes mais cedo e o contador sumia (zerando a contagem) entre os hits de um combo. Os contadores andam num de
+# cada k quadros do jogo e a barra 20/k por chamada.
+@replace BTL:0x6ca95c
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) + un5FpsFrameStep());
+@replace BTL:0x6ca988
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - (20 >> g_un5FpsShift));
+@replace BTL:0x6ca9cc
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x6ca9e0
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) + (20 >> g_un5FpsShift));
