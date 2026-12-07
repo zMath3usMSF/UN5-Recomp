@@ -387,6 +387,7 @@ add_library(ps2_runtime STATIC
     src/lib/gs/gs_threaded_backend.cpp
     src/lib/gs/gs_trace.cpp
     src/lib/gs/gs_gl_backend.cpp
+    src/lib/gs/gs_texreplace.cpp
     src/lib/ps2_iop_host.cpp
     src/lib/ps2_memory.cpp
     src/lib/ps2_pad.cpp

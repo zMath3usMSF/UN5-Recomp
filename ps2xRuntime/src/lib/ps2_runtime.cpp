@@ -18,6 +18,7 @@
 #include "gs/gs_parallel_backend.h"
 #endif
 #include "ps2_video_settings.h"
+#include "runtime/gs/gs_texreplace.h"
 #include "ps2_pad_config.h"
 #include <mutex>
 
@@ -1574,6 +1575,10 @@ namespace
                 g_ps2Widescreen = value != "0";
             else if (key == "fullscreen")
                 g_ps2Fullscreen = value != "0";
+            else if (key == "texture_replace")
+                ps2TexReplaceSettings().replace = value != "0";
+            else if (key == "texture_dump")
+                ps2TexReplaceSettings().dump = value != "0";
             else if (ps2PadConfigLoadKey(key, value))
             {
             }
@@ -1629,6 +1634,8 @@ static std::string buildSettingsIni()
     out << "show_fps=" << (g_ps2ShowFps.load() ? 1 : 0) << "\n";
     out << "widescreen=" << (g_ps2Widescreen.load() ? 1 : 0) << "\n";
     out << "fullscreen=" << (g_ps2Fullscreen.load() ? 1 : 0) << "\n";
+    out << "texture_replace=" << (ps2TexReplaceSettings().replace.load() ? 1 : 0) << "\n";
+    out << "texture_dump=" << (ps2TexReplaceSettings().dump.load() ? 1 : 0) << "\n";
     out << "[game]\n";
     out << "draw_distance=" << g_ps2DrawDist.load() << "\n";
     ps2PadConfigWrite(out);

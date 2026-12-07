@@ -5,6 +5,7 @@
 #include "ps2_runtime_macros.h"
 #include "ps2_log.h"
 #include "runtime/ee_scheduler.h"
+#include "runtime/gs/gs_texreplace.h"
 
 #include <unordered_set>
 #include "Kernel/Syscalls/Helpers/State.h"
@@ -2588,6 +2589,40 @@ void PS2DebugPanel::drawSettings()
                     ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "so vale no modo NTSC (patches do un5_fps.cpppatch)");
                 else
                     ImGui::TextDisabled("muda na hora; distancias maiores pedem mais da GS");
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Texturas HD"))
+            {
+                // pacotes do PCSX2 (gs_texreplace.cpp): mesmos nomes de arquivo, mesma pasta textures/<serial>/
+                Ps2TexReplaceSettings &tr = ps2TexReplaceSettings();
+                ImGui::SeparatorText("Texturas HD (pacotes do PCSX2)");
+                bool replace = tr.replace.load();
+                if (ImGui::Checkbox("Usar texturas HD", &replace))
+                {
+                    tr.replace = replace;
+                    ++tr.gen;
+                }
+                bool dump = tr.dump.load();
+                if (ImGui::Checkbox("Gravar texturas originais (dump)", &dump))
+                {
+                    tr.dump = dump;
+                    ++tr.gen;
+                }
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Grava cada textura nova em dumps/ com o nome que o PCSX2 usaria: e so editar e\n"
+                                      "colocar em replacements/. Deixa o jogo mais lento enquanto estiver ligado.");
+                const std::string dir = ps2texrep::packDir();
+                ImGui::TextWrapped("Pasta: %s", dir.c_str());
+                ImGui::Text("Serial: %s   |   %zu texturas no pacote", ps2texrep::serial().c_str(), ps2texrep::indexedCount());
+                ImGui::Text("Substituidas: %llu   |   dumps gravados: %llu", static_cast<unsigned long long>(ps2texrep::replacedCount()),
+                            static_cast<unsigned long long>(ps2texrep::dumpedCount()));
+                if (ImGui::Button("Reler pasta"))
+                    ps2texrep::rescan();
+                ImGui::SameLine();
+                if (ImGui::Button("Abrir pasta"))
+                    OpenURL(dir.c_str());
+                ImGui::TextDisabled("Copie o conteudo do pacote (a pasta replacements do PCSX2) para dentro da pasta acima.\n"
+                                    "PNG e DDS (sem compressao ou BC1-BC3); subpastas valem.");
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("Controles"))

@@ -1,6 +1,7 @@
 #include "runtime/gs/gs_gl_backend.h"
 #include "runtime/gs/gs_cpu_backend.h"
 #include "runtime/gs/gs_trace.h"
+#include "runtime/gs/gs_texreplace.h"
 #include "../ps2_video_settings.h"
 
 #include <algorithm>
@@ -1162,7 +1163,9 @@ struct GSGLBackend::Impl
         bool valid = false;
         uint64_t epoch = 0, readGen = 0, clutGen = 0;
         uint32_t tbp0 = 0, tbw = 0, psm = 0, w = 0, h = 0, texa = 0, clut = 0;
+        uint64_t clamp = 0;
         GLuint tex = 0;
+        int scale = 1;
     } lastTex;
     PageSpan transferPages{};
     bool transferActive = false;
@@ -1172,7 +1175,10 @@ struct GSGLBackend::Impl
         GLuint tex = 0;
         uint64_t lastUse = 0;
         size_t bytes = 0;
+        uint64_t replJob = 0; // textura HD (gs_texreplace.cpp) carregando numa thread; 0 = nada pendente
+        int scale = 1;        // texels por texel da GS (textura HD)
     };
+    uint32_t texReplGen = 0; // ps2TexReplaceSettings().gen: ligar/desligar/reler o pacote refaz o cache
     std::unordered_map<uint64_t, TexEntry> texByContent;
     size_t texBytes = 0; // soma das texturas decodificadas: o limite de 2048 entradas sozinho deixava passar GBs
     static size_t texBudget()
@@ -1704,7 +1710,10 @@ struct GSGLBackend::Impl
         fbos.clear();
         glDirty = true;
         for (auto &kv : texByContent)
+        {
             glDeleteTextures(1, &kv.second.tex);
+            ps2texrep::cancel(kv.second.replJob);
+        }
         texByContent.clear();
         texBytes = 0;
         texFast.clear();
@@ -3091,19 +3100,84 @@ struct GSGLBackend::Impl
                      w, h);
     }
 
-    GLuint decodedTexture(const GSDrawState &st, uint32_t w, uint32_t h)
+    // Textura HD da entrada pronta na thread (gs_texreplace.cpp): sobe e fica no lugar da original.
+    void pollReplacement(TexEntry &e)
+    {
+        ps2texrep::Ready r;
+        const int state = ps2texrep::poll(e.replJob, r);
+        if (state == 0)
+            return;
+        e.replJob = 0;
+        if (state < 0 || r.px.empty())
+            return;
+        flushBatch(); // o lote pendente pode estar com a textura original
+        GLuint t = 0;
+        glGenTextures(1, &t);
+        glBindTexture(GL_TEXTURE_2D, t);
+        gc.tex = ~0u;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(r.w), static_cast<GLsizei>(r.h), 0, GL_RGBA, GL_UNSIGNED_BYTE, r.px.data());
+        glDeleteTextures(1, &e.tex);
+        texBytes -= e.bytes;
+        e.bytes = r.px.size() * 4u;
+        texBytes += e.bytes;
+        e.tex = t;
+        e.scale = r.scale;
+        lastTex.valid = false;
+    }
+
+    // Pacote de texturas HD ligado/desligado/relido: tudo decodificado de novo.
+    void dropDecodedTextures()
+    {
+        flushBatch();
+        for (auto &kv : texByContent)
+        {
+            glDeleteTextures(1, &kv.second.tex);
+            ps2texrep::cancel(kv.second.replJob);
+        }
+        texByContent.clear();
+        texBytes = 0;
+        texFast.clear();
+        lastTex.valid = false;
+    }
+
+    GLuint decodedTexture(const GSDrawState &st, uint32_t w, uint32_t h, int &scale)
     {
         const GSTex0Reg &tx = st.context.tex0;
         static const bool s_texLast = [] { const char *e = std::getenv("PS2_GL_TEXLAST"); return !(e && e[0] == '0'); }();
+        const uint32_t replGen = ps2TexReplaceSettings().gen.load(std::memory_order_relaxed);
+        if (replGen != texReplGen)
+        {
+            texReplGen = replGen;
+            dropDecodedTextures();
+        }
         const bool indexedPsm = tx.psm == GS_PSM_T8 || tx.psm == GS_PSM_T4 || tx.psm == GS_PSM_T8H || tx.psm == GS_PSM_T4HL || tx.psm == GS_PSM_T4HH;
         const uint32_t texaKey = (static_cast<uint32_t>(st.texa.ta0) << 16) | (static_cast<uint32_t>(st.texa.ta1) << 8) | (st.texa.aem ? 1u : 0u);
         const uint32_t clutKey = indexedPsm ? ((static_cast<uint32_t>(tx.cpsm) << 16) | (static_cast<uint32_t>(tx.csm) << 8) | tx.csa) : 0u;
+        // com texturas HD a regiao do CLAMP muda o nome no pacote (e o que vai na textura)
+        const uint64_t replRegion = ps2texrep::active() ? ps2texrep::regionKey(st.context.clamp, tx.tw, tx.th) : 0u;
         if (s_texLast && lastTex.valid && lastTex.epoch == pageEpoch && lastTex.readGen == readGen && (!indexedPsm || lastTex.clutGen == clutGen) &&
             lastTex.tbp0 == tx.tbp0 && lastTex.tbw == tx.tbw && lastTex.psm == tx.psm && lastTex.w == w && lastTex.h == h && lastTex.texa == texaKey &&
-            lastTex.clut == clutKey)
+            lastTex.clut == clutKey && lastTex.clamp == replRegion)
+        {
+            scale = lastTex.scale;
             return lastTex.tex;
-        const GLuint t = decodedTextureSlow(st, w, h);
+        }
+        bool pending = false;
+        const GLuint t = decodedTextureSlow(st, w, h, replRegion, scale, pending);
+        if (pending)
+        {
+            // HD ainda carregando: sem atalho, para a proxima primitiva ver quando ficar pronta
+            lastTex.valid = false;
+            return t;
+        }
         lastTex.valid = true;
+        lastTex.clamp = replRegion;
+        lastTex.scale = scale;
         lastTex.epoch = pageEpoch;
         lastTex.readGen = readGen;
         lastTex.clutGen = clutGen;
@@ -3118,8 +3192,10 @@ struct GSGLBackend::Impl
         return t;
     }
 
-    GLuint decodedTextureSlow(const GSDrawState &st, uint32_t w, uint32_t h)
+    GLuint decodedTextureSlow(const GSDrawState &st, uint32_t w, uint32_t h, uint64_t replRegion, int &scale, bool &pending)
     {
+        scale = 1;
+        pending = false;
         const GSTex0Reg &tx = st.context.tex0;
         const PsmGeom g = psmGeom(tx.psm);
         const PageSpan span = pageSpan(tx.tbp0 >> 5, tx.tbw, tx.psm, h, w, (tx.tbp0 & 31u) != 0u);
@@ -3161,6 +3237,8 @@ struct GSGLBackend::Impl
             }
             key = hashMix(key, clutHash);
         }
+        if (replRegion)
+            key = hashMix(key, replRegion);
         uint64_t genHash = 0x77ull;
         for (uint32_t p = span.first; p < span.last; ++p)
             genHash = hashMix(genHash, pageGen[p % kPages]);
@@ -3181,8 +3259,13 @@ struct GSGLBackend::Impl
         auto it = texByContent.find(content);
         if (it != texByContent.end())
         {
-            it->second.lastUse = useSerial;
-            return it->second.tex;
+            TexEntry &e = it->second;
+            e.lastUse = useSerial;
+            if (e.replJob)
+                pollReplacement(e);
+            scale = e.scale;
+            pending = e.replJob != 0u;
+            return e.tex;
         }
 
         const size_t newBytes = static_cast<size_t>(w) * h * 4u;
@@ -3198,6 +3281,7 @@ struct GSGLBackend::Impl
             {
                 auto e = texByContent.find(byAge[i].second);
                 glDeleteTextures(1, &e->second.tex);
+                ps2texrep::cancel(e->second.replJob);
                 texBytes -= e->second.bytes;
                 texByContent.erase(e);
             }
@@ -3224,8 +3308,39 @@ struct GSGLBackend::Impl
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(w), static_cast<GLsizei>(h), 0, GL_RGBA, GL_UNSIGNED_BYTE, scratch.data());
-        texByContent.emplace(content, TexEntry{t, useSerial, newBytes});
+        TexEntry &e = texByContent.emplace(content, TexEntry{t, useSerial, newBytes}).first->second;
         texBytes += newBytes;
+        if (ps2texrep::active())
+        {
+            // textura HD do pacote (nome do PCSX2): carrega numa thread, a original vai ate ficar pronta
+            ps2texrep::Request rq;
+            rq.vram = vram;
+            rq.clut = mem.ClutBuffer().data();
+            rq.tbp0 = tx.tbp0;
+            rq.tbw = tx.tbw;
+            rq.psm = tx.psm;
+            rq.tw = tx.tw;
+            rq.th = tx.th;
+            rq.cpsm = tx.cpsm;
+            rq.csa = tx.csa;
+            rq.ta0 = st.texa.ta0;
+            rq.ta1 = st.texa.ta1;
+            rq.aem = st.texa.aem;
+            rq.clamp = st.context.clamp;
+            rq.tex1 = st.context.tex1;
+            rq.miptbp1 = st.context.miptbp1;
+            rq.miptbp2 = st.context.miptbp2;
+            rq.rgba = scratch.data();
+            rq.w = w;
+            rq.h = h;
+            if (g_ps2MovieActive.load(std::memory_order_relaxed))
+            {
+                const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+                rq.movie = now - g_ps2MovieLastPictureMs.load(std::memory_order_relaxed) < 10000;
+            }
+            e.replJob = ps2texrep::submit(rq);
+            pending = e.replJob != 0u;
+        }
         return t;
     }
 
@@ -3979,9 +4094,15 @@ struct GSGLBackend::Impl
             }
             else if (!targetAsTexture(batch, &ct, zt, tb))
             {
-                tb.tex = decodedTexture(st, texW, texH);
+                int hdScale = 1;
+                tb.tex = decodedTexture(st, texW, texH, hdScale);
                 tb.ox = tb.oy = 0;
                 tb.texaMode = 0;
+                if (hdScale > 1)
+                {
+                    tb.scaled = true; // textura HD do pacote: amostrada como um alvo em alta (texelHi)
+                    tb.scale = hdScale;
+                }
             }
             s.tme = 1;
             s.tex = tb.tex;
