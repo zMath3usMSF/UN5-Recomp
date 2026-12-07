@@ -2,11 +2,13 @@
 #include "runtime/gs/gs_trace.h"
 
 #include <chrono>
+#include <algorithm>
 
 #include <cstdlib>
 #include <cstring>
 #include <cstdio>
 #include <mutex>
+#include <string>
 #include <vector>
 
 #if defined(_WIN32)
@@ -329,9 +331,309 @@ void GSThreadedBackend::call(const std::function<void()> &fn) const
                                 std::memory_order_relaxed);
 }
 
+namespace
+{
+    // PS2_GS_OPSTATS=1: tempo e contagem de cada tipo de comando na thread da GS (impresso a cada 5 s).
+    const bool g_opStats = [] { const char *e = std::getenv("PS2_GS_OPSTATS"); return e && e[0] == '1'; }();
+    uint64_t g_opNs[16] = {}, g_opCnt[16] = {}, g_opIdleNs = 0;
+    std::chrono::steady_clock::time_point g_opLast = std::chrono::steady_clock::now();
+
+    void opStatsTick()
+    {
+        const auto now = std::chrono::steady_clock::now();
+        const double secs = std::chrono::duration<double>(now - g_opLast).count();
+        if (secs < 5.0)
+            return;
+        static const char *const kNames[] = {"Submit", "LoadClut", "BeginTransfer", "Upload", "Flush", "TextureFlush",
+                                             "Sync", "Clear", "Call", "Present", "Stop"};
+        std::string line = "[GS ops] ms/s (n/s):";
+        char buf[96];
+        for (int i = 0; i < 11; ++i)
+        {
+            if (g_opCnt[i] == 0)
+                continue;
+            std::snprintf(buf, sizeof(buf), " %s %.0f (%.0f)", kNames[i], g_opNs[i] / 1e6 / secs, g_opCnt[i] / secs);
+            line += buf;
+        }
+        std::snprintf(buf, sizeof(buf), " | ociosa %.0f", g_opIdleNs / 1e6 / secs);
+        line += buf;
+        std::fprintf(stderr, "%s\n", line.c_str());
+        std::memset(g_opNs, 0, sizeof(g_opNs));
+        std::memset(g_opCnt, 0, sizeof(g_opCnt));
+        g_opIdleNs = 0;
+        g_opLast = now;
+    }
+}
+
+// [bench] Gravacao e replay do que a thread da GS recebe, para medir otimizacoes sem depender do jogo nem da carga do PC.
+// PS2_GS_REC=arquivo: grava (VRAM + comandos de kRecPresents vsyncs) quando a cena fica pesada (PS2_GS_REC_MIN primitivas
+// por vsync, 100 vsyncs seguidos). PS2_GS_REPLAY=arquivo: depois do boot, executa o trecho PS2_GS_REPLAY_N vezes, imprime
+// os ciclos de CPU da thread (sem o Present) e sai.
+namespace
+{
+    constexpr uint32_t kRecPresents = 24;
+    uint8_t *g_benchVram = nullptr;
+    uint32_t g_benchVramSize = 0;
+
+    template <typename T>
+    bool writeVec(std::FILE *f, const std::vector<T> &v)
+    {
+        const uint64_t n = v.size();
+        return std::fwrite(&n, sizeof(n), 1, f) == 1 && (n == 0 || std::fwrite(v.data(), sizeof(T), n, f) == n);
+    }
+    template <typename T>
+    bool readVec(std::FILE *f, std::vector<T> &v)
+    {
+        uint64_t n = 0;
+        if (std::fread(&n, sizeof(n), 1, f) != 1 || n > (1ull << 28))
+            return false;
+        v.resize(static_cast<size_t>(n));
+        return n == 0 || std::fread(v.data(), sizeof(T), static_cast<size_t>(n), f) == n;
+    }
+    uint64_t threadCycles()
+    {
+#if defined(_WIN32)
+        ULONG64 c = 0;
+        QueryThreadCycleTime(GetCurrentThread(), &c);
+        return c;
+#else
+        return static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+#endif
+    }
+}
+
 void GSThreadedBackend::workerLoop()
 {
     nameThisThread();
+
+    const char *recPath = std::getenv("PS2_GS_REC");
+    const char *replayPath = std::getenv("PS2_GS_REPLAY");
+    std::unique_ptr<Block> rec;
+    std::vector<uint8_t> recVram;
+    uint32_t recSubmits = 0, recHeavy = 0, recPresents = 0, boot = 0;
+    uint32_t recMin = 6000;
+    if (const char *e = std::getenv("PS2_GS_REC_MIN"))
+        recMin = static_cast<uint32_t>(std::strtoul(e, nullptr, 10));
+    bool recDone = false, replaying = false;
+    uint64_t presentCycles = 0;
+
+    // Um comando (ou uma sequencia de Submits) do bloco; devolve quantos consumiu.
+    auto execAt = [&](Block *block, size_t ci, bool &stop) -> size_t
+    {
+        const size_t cmdCount = block->cmds.size();
+        const Cmd &cmd = block->cmds[ci];
+        if (cmd.op == Op::Submit)
+        {
+            // Submits seguidos (indices consecutivos em batches) vao juntos: o backend
+            // desenha o lote por faixas em todas as threads.
+            size_t run = 1;
+            while (ci + run < cmdCount && block->cmds[ci + run].op == Op::Submit &&
+                   block->cmds[ci + run].index == cmd.index + run)
+                ++run;
+            m_dirty = true;
+            const auto opT0 = g_opStats ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+            if (run == 1)
+                m_inner->Submit(block->batches[cmd.index]);
+            else
+                m_inner->SubmitMany(&block->batches[cmd.index], run);
+            if (g_opStats)
+            {
+                g_opNs[0] += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - opT0).count());
+                g_opCnt[0] += run;
+            }
+            return run;
+        }
+        if (cmd.op != Op::Flush && cmd.op != Op::Sync && cmd.op != Op::TextureFlush && cmd.op != Op::Call && cmd.op != Op::Present)
+            m_dirty = true;
+        const auto opT0 = g_opStats ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+        switch (cmd.op)
+        {
+        case Op::Submit:
+            break;
+        case Op::LoadClut:
+            m_inner->LoadClut(block->clutTex0[cmd.index], block->clutReg[cmd.index]);
+            break;
+        case Op::BeginTransfer:
+            m_inner->BeginTransfer(block->transfers[cmd.index]);
+            break;
+        case Op::Upload:
+            m_inner->UploadImage(block->bytes.data() + cmd.index, cmd.size);
+            break;
+        case Op::Flush:
+            m_inner->Flush();
+            break;
+        case Op::TextureFlush:
+            m_inner->TextureFlush();
+            break;
+        case Op::Sync:
+            m_inner->Sync(cmd.reason);
+            break;
+        case Op::Clear:
+            m_inner->ClearFramebuffer(block->contexts[cmd.index], cmd.size);
+            break;
+        case Op::Call:
+        {
+            auto *slot = reinterpret_cast<GSThreadedBackendCallSlot *>(block->calls[cmd.index]);
+            (*slot->fn)();
+            {
+                std::lock_guard<std::mutex> lock(m_queueMutex);
+                slot->done = true;
+            }
+            m_doneCv.notify_all();
+            break;
+        }
+        case Op::Present:
+        {
+            if (replaying)
+            {
+                const uint64_t c0 = threadCycles();
+                presentOnWorker(block->presents[cmd.index]);
+                presentCycles += threadCycles() - c0;
+                break;
+            }
+            GSPresentationRequest request;
+            uint64_t serial;
+            {
+                std::lock_guard<std::mutex> lock(m_presentMutex);
+                if (cmd.size == 1u)
+                {
+                    request = block->presents[cmd.index]; // do vsync, com os registradores daquele momento
+                    serial = m_presentDoneSerial;         // nao atende pedido do host
+                }
+                else
+                {
+                    request = m_presentRequest; // do host: o mais novo (pedidos com este na fila se juntam)
+                    serial = m_presentReqSerial;
+                    m_presentQueued = false;
+                }
+            }
+            PresentationFrame frame = presentOnWorker(request);
+            {
+                std::lock_guard<std::mutex> lock(m_presentMutex);
+                m_presentedFrame = std::move(frame);
+                m_hasPresented = true;
+                m_presentDoneSerial = serial;
+            }
+            m_presentCv.notify_all();
+            break;
+        }
+        case Op::Stop:
+            stop = true;
+            break;
+        }
+        if (g_opStats)
+        {
+            const unsigned k = static_cast<unsigned>(cmd.op);
+            if (k < 16u)
+            {
+                g_opNs[k] += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - opT0).count());
+                ++g_opCnt[k];
+            }
+            opStatsTick();
+        }
+        return 1;
+    };
+
+    auto runReplay = [&]()
+    {
+        Block data;
+        std::vector<uint8_t> vram;
+        std::FILE *f = std::fopen(replayPath, "rb");
+        bool ok = f && readVec(f, vram) && readVec(f, data.cmds) && readVec(f, data.batches) && readVec(f, data.clutTex0) &&
+                  readVec(f, data.clutReg) && readVec(f, data.transfers) && readVec(f, data.contexts) && readVec(f, data.bytes) &&
+                  readVec(f, data.presents);
+        if (f)
+            std::fclose(f);
+        if (!ok || !g_benchVram || vram.size() > g_benchVramSize)
+        {
+            std::fprintf(stderr, "[replay] arquivo invalido: %s\n", replayPath);
+            std::fflush(stderr);
+            std::_Exit(1);
+        }
+        int iters = 30;
+        if (const char *e = std::getenv("PS2_GS_REPLAY_N"))
+            iters = static_cast<int>(std::strtol(e, nullptr, 10));
+        const int warm = 5;
+        m_inner->Reset();
+        std::memcpy(g_benchVram, vram.data(), vram.size());
+        replaying = true;
+        std::vector<double> cyc, ms;
+        for (int it = 0; it < iters + warm; ++it)
+        {
+            presentCycles = 0;
+            bool stop = false;
+            const auto w0 = std::chrono::steady_clock::now();
+            const uint64_t c0 = threadCycles();
+            for (size_t ci = 0; ci < data.cmds.size();)
+                ci += execAt(&data, ci, stop);
+            const uint64_t c1 = threadCycles();
+            if (it >= warm)
+            {
+                cyc.push_back(static_cast<double>(c1 - c0 - presentCycles) / 1e6);
+                ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count());
+            }
+        }
+        // hash da VRAM final (com o que so a GPU tem descido): uma otimizacao nao pode muda-lo
+        std::vector<uint8_t> after;
+        m_inner->SnapshotVram(after);
+        uint64_t h = 0xcbf29ce484222325ull;
+        for (const uint8_t b : after)
+            h = (h ^ b) * 0x100000001b3ull;
+        std::fprintf(stderr, "[replay] hash da VRAM %016llx\n", static_cast<unsigned long long>(h));
+        std::sort(cyc.begin(), cyc.end());
+        std::sort(ms.begin(), ms.end());
+        std::fprintf(stderr, "[replay] %zu comandos, %zu primitivas, %d iteracoes | Mciclos/iter min %.1f p25 %.1f mediana %.1f | parede ms min %.1f mediana %.1f\n",
+                     data.cmds.size(), data.batches.size(), iters, cyc.front(), cyc[cyc.size() / 4], cyc[cyc.size() / 2], ms.front(), ms[ms.size() / 2]);
+        std::fflush(stderr);
+        std::_Exit(0);
+    };
+
+    // Junta os comandos do bloco na gravacao (indices refeitos; sem Call/Stop/Present do host).
+    auto recordBlock = [&](const Block &b)
+    {
+        for (const Cmd &c : b.cmds)
+        {
+            Cmd n = c;
+            switch (c.op)
+            {
+            case Op::Submit:
+                n.index = static_cast<uint32_t>(rec->batches.size());
+                rec->batches.push_back(b.batches[c.index]);
+                break;
+            case Op::LoadClut:
+                n.index = static_cast<uint32_t>(rec->clutTex0.size());
+                rec->clutTex0.push_back(b.clutTex0[c.index]);
+                rec->clutReg.push_back(b.clutReg[c.index]);
+                break;
+            case Op::BeginTransfer:
+                n.index = static_cast<uint32_t>(rec->transfers.size());
+                rec->transfers.push_back(b.transfers[c.index]);
+                break;
+            case Op::Upload:
+                n.index = static_cast<uint32_t>(rec->bytes.size());
+                rec->bytes.insert(rec->bytes.end(), b.bytes.begin() + c.index, b.bytes.begin() + c.index + c.size);
+                break;
+            case Op::Clear:
+                n.index = static_cast<uint32_t>(rec->contexts.size());
+                rec->contexts.push_back(b.contexts[c.index]);
+                break;
+            case Op::Present:
+                if (c.size != 1u)
+                    continue;
+                n.index = static_cast<uint32_t>(rec->presents.size());
+                rec->presents.push_back(b.presents[c.index]);
+                ++recPresents;
+                break;
+            case Op::Call:
+            case Op::Stop:
+                continue;
+            default:
+                break;
+            }
+            rec->cmds.push_back(n);
+        }
+    };
+
     for (;;)
     {
         std::unique_ptr<Block> block;
@@ -339,106 +641,69 @@ void GSThreadedBackend::workerLoop()
             std::unique_lock<std::mutex> lock(m_queueMutex);
             if (m_queue.empty())
                 m_workerIdle.store(true, std::memory_order_relaxed);
+            const auto waitT0 = g_opStats ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
             m_queueCv.wait(lock, [this] { return !m_queue.empty(); });
+            if (g_opStats)
+                g_opIdleNs += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - waitT0).count());
             block = std::move(m_queue.front());
             m_queue.pop_front();
         }
         m_spaceCv.notify_one();
 
+        // [bench] gravacao: decide por bloco, antes de executar
+        if (recPath && !recDone)
+        {
+            if (rec)
+                recordBlock(*block);
+            else
+            {
+                for (const Cmd &c : block->cmds)
+                {
+                    if (c.op == Op::Submit)
+                        ++recSubmits;
+                    else if (c.op == Op::Present && c.size == 1u)
+                    {
+                        recHeavy = recSubmits >= recMin ? recHeavy + 1u : 0u;
+                        recSubmits = 0;
+                    }
+                }
+            }
+        }
+
         bool stop = false;
         const size_t cmdCount = block->cmds.size();
-        for (size_t ci = 0; ci < cmdCount; ++ci)
+        for (size_t ci = 0; ci < cmdCount && !stop;)
+            ci += execAt(block.get(), ci, stop);
+
+        if (recPath && !recDone)
         {
-            const Cmd &cmd = block->cmds[ci];
-            if (cmd.op == Op::Submit)
+            if (!rec && recHeavy >= 100u)
             {
-                // Submits seguidos (indices consecutivos em batches) vao juntos: o backend
-                // desenha o lote por faixas em todas as threads.
-                size_t run = 1;
-                while (ci + run < cmdCount && block->cmds[ci + run].op == Op::Submit &&
-                       block->cmds[ci + run].index == cmd.index + run)
-                    ++run;
-                m_dirty = true;
-                if (run == 1)
-                    m_inner->Submit(block->batches[cmd.index]);
-                else
-                    m_inner->SubmitMany(&block->batches[cmd.index], run);
-                ci += run - 1;
-                continue;
+                m_inner->SnapshotVram(recVram); // desce o que so a GPU tem
+                rec = std::make_unique<Block>();
+                std::fprintf(stderr, "[rec] cena pesada: gravando %u vsyncs\n", kRecPresents);
             }
-            if (cmd.op != Op::Flush && cmd.op != Op::Sync && cmd.op != Op::TextureFlush && cmd.op != Op::Call && cmd.op != Op::Present)
-                m_dirty = true;
-            switch (cmd.op)
+            else if (rec && recPresents >= kRecPresents)
             {
-            case Op::Submit:
-                m_inner->Submit(block->batches[cmd.index]);
-                break;
-            case Op::LoadClut:
-                m_inner->LoadClut(block->clutTex0[cmd.index], block->clutReg[cmd.index]);
-                break;
-            case Op::BeginTransfer:
-                m_inner->BeginTransfer(block->transfers[cmd.index]);
-                break;
-            case Op::Upload:
-                m_inner->UploadImage(block->bytes.data() + cmd.index, cmd.size);
-                break;
-            case Op::Flush:
-                m_inner->Flush();
-                break;
-            case Op::TextureFlush:
-                m_inner->TextureFlush();
-                break;
-            case Op::Sync:
-                m_inner->Sync(cmd.reason);
-                break;
-            case Op::Clear:
-                m_inner->ClearFramebuffer(block->contexts[cmd.index], cmd.size);
-                break;
-            case Op::Call:
-            {
-                auto *slot = reinterpret_cast<GSThreadedBackendCallSlot *>(block->calls[cmd.index]);
-                (*slot->fn)();
-                {
-                    std::lock_guard<std::mutex> lock(m_queueMutex);
-                    slot->done = true;
-                }
-                m_doneCv.notify_all();
-                break;
+                std::FILE *f = std::fopen(recPath, "wb");
+                const bool ok = f && writeVec(f, recVram) && writeVec(f, rec->cmds) && writeVec(f, rec->batches) && writeVec(f, rec->clutTex0) &&
+                                writeVec(f, rec->clutReg) && writeVec(f, rec->transfers) && writeVec(f, rec->contexts) && writeVec(f, rec->bytes) &&
+                                writeVec(f, rec->presents);
+                if (f)
+                    std::fclose(f);
+                std::fprintf(stderr, "[rec] %s %s: %zu comandos, %zu primitivas\n", ok ? "salvo" : "FALHOU", recPath, rec->cmds.size(), rec->batches.size());
+                std::fflush(stderr);
+                rec.reset();
+                recDone = true;
             }
-            case Op::Present:
-            {
-                GSPresentationRequest request;
-                uint64_t serial;
-                {
-                    std::lock_guard<std::mutex> lock(m_presentMutex);
-                    if (cmd.size == 1u)
-                    {
-                        request = block->presents[cmd.index]; // do vsync, com os registradores daquele momento
-                        serial = m_presentDoneSerial;         // nao atende pedido do host
-                    }
-                    else
-                    {
-                        request = m_presentRequest; // do host: o mais novo (pedidos com este na fila se juntam)
-                        serial = m_presentReqSerial;
-                        m_presentQueued = false;
-                    }
-                }
-                PresentationFrame frame = presentOnWorker(request);
-                {
-                    std::lock_guard<std::mutex> lock(m_presentMutex);
-                    m_presentedFrame = std::move(frame);
-                    m_hasPresented = true;
-                    m_presentDoneSerial = serial;
-                }
-                m_presentCv.notify_all();
-                break;
-            }
-            case Op::Stop:
-                stop = true;
-                break;
-            }
-            if (stop)
-                break;
+        }
+        if (replayPath)
+        {
+            for (const Cmd &c : block->cmds)
+                if (c.op == Op::Present && c.size == 1u)
+                    ++boot;
+            if (boot >= 60u)
+                runReplay();
         }
 
         {
@@ -453,6 +718,8 @@ void GSThreadedBackend::workerLoop()
 
 void GSThreadedBackend::Initialize(uint8_t *vram, uint32_t vramSize)
 {
+    g_benchVram = vram;
+    g_benchVramSize = vramSize;
     call([&] { m_inner->Initialize(vram, vramSize); m_dirty = true; m_hasLastFrame = false; });
 }
 
