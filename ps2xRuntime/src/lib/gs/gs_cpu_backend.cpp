@@ -4299,14 +4299,33 @@ void GSCpuBackend::ReadVramRect(uint32_t psm, uint32_t base, uint32_t bw, uint32
         {
             const uint32_t row = z ? un5Z32RowBytes(base, bw, y0 + y) : un5C32RowBytes(base, bw, y0 + y);
             uint32_t *dst = out + static_cast<size_t>(y) * w;
-            for (uint32_t x = 0; x < w; ++x)
+            uint32_t x = 0;
+            auto one = [&](uint32_t at)
             {
                 uint32_t v;
-                std::memcpy(&v, m_vram + ((row + s_col[x]) & kUn5VramMask4), 4u);
-                dst[x] = v & mask;
-                if (kVramRectCheck && dst[x] != ReadVramUnlocked(psm, base, bw, x0 + x, y0 + y))
-                    ++bad;
+                std::memcpy(&v, m_vram + ((row + s_col[at]) & kUn5VramMask4), 4u);
+                dst[at] = v & mask;
+            };
+            while (x < w && ((x0 + x) & 7u) != 0u)
+                one(x++);
+            // 8 pixels de uma linha de bloco: 4 pares seguidos em +0, +16, +32 e +48 bytes (mesma coluna de 64 bytes)
+            const __m128i vmask = _mm_set1_epi32(static_cast<int>(mask));
+            for (; x + 8u <= w; x += 8u)
+            {
+                const uint8_t *p = m_vram + ((row + s_col[x]) & kUn5VramMask4);
+                const __m128i a = _mm_unpacklo_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i *>(p)),
+                                                     _mm_loadl_epi64(reinterpret_cast<const __m128i *>(p + 16)));
+                const __m128i b = _mm_unpacklo_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i *>(p + 32)),
+                                                     _mm_loadl_epi64(reinterpret_cast<const __m128i *>(p + 48)));
+                _mm_storeu_si128(reinterpret_cast<__m128i *>(dst + x), _mm_and_si128(a, vmask));
+                _mm_storeu_si128(reinterpret_cast<__m128i *>(dst + x + 4u), _mm_and_si128(b, vmask));
             }
+            while (x < w)
+                one(x++);
+            if (kVramRectCheck)
+                for (uint32_t cx = 0; cx < w; ++cx)
+                    if (dst[cx] != ReadVramUnlocked(psm, base, bw, x0 + cx, y0 + y))
+                        ++bad;
         }
         if (kVramRectCheck)
             std::fprintf(stderr, "[vramrect] leitura psm=0x%x %ux%u: %u diferentes\n", psm, w, h, bad);
