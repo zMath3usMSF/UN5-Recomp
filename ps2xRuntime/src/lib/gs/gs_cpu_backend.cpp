@@ -3216,6 +3216,67 @@ namespace
         }();
         return s_inv;
     }
+
+    // 16 bytes do destino juntados de varios vetores de origem com pshufb (um por vetor que contribui).
+    struct Gather16
+    {
+        int n = 0;
+        uint8_t vec[16] = {};
+        __m128i mask[16] = {};
+    };
+    Gather16 makeGather16(const uint8_t (&vecOf)[16], const uint8_t (&byteOf)[16])
+    {
+        Gather16 g;
+        for (int v = 0; v < 256; ++v)
+        {
+            alignas(16) uint8_t m[16];
+            bool used = false;
+            for (int i = 0; i < 16; ++i)
+            {
+                const bool mine = vecOf[i] == v;
+                m[i] = mine ? byteOf[i] : 0x80u;
+                used = used || mine;
+            }
+            if (!used)
+                continue;
+            g.vec[g.n] = static_cast<uint8_t>(v);
+            g.mask[g.n] = _mm_load_si128(reinterpret_cast<const __m128i *>(m));
+            ++g.n;
+        }
+        return g;
+    }
+    inline __m128i gather16(const __m128i *src, const Gather16 &g)
+    {
+        __m128i r = _mm_shuffle_epi8(src[g.vec[0]], g.mask[0]);
+        for (int k = 1; k < g.n; ++k)
+            r = _mm_or_si128(r, _mm_shuffle_epi8(src[g.vec[k]], g.mask[k]));
+        return r;
+    }
+    // Os 16 vetores de 16 bytes de um bloco T8 (16x16 texels): de que linhas da textura vem cada byte.
+    struct T8Gather
+    {
+        Gather16 out[16];
+    };
+    const T8Gather &t8Gather()
+    {
+        static const T8Gather s_g = []
+        {
+            const T8BlockInv &inv = t8BlockInv();
+            T8Gather t;
+            for (int g = 0; g < 16; ++g)
+            {
+                uint8_t vecOf[16], byteOf[16];
+                for (int i = 0; i < 16; ++i)
+                {
+                    vecOf[i] = inv.y[g * 16 + i];
+                    byteOf[i] = inv.x[g * 16 + i];
+                }
+                t.out[g] = makeGather16(vecOf, byteOf);
+            }
+            return t;
+        }();
+        return s_g;
+    }
     bool uploadT8BlockOn()
     {
         static const bool s_on = [] { const char *e = std::getenv("PS2_UPLOAD_T8BLOCK"); return !(e && e[0] == '0'); }();
@@ -3375,15 +3436,7 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
                      m_transferState.totalPixels - m_transferState.copiedPixels >= 16u * rrw)
             {
                 // 16 linhas inteiras de blocos alinhados: bloco a bloco. Endereco do bloco igual ao caminho por linha abaixo.
-                const T8BlockInv &inv = t8BlockInv();
-                static uint32_t s_offRrw = ~0u;
-                static uint32_t s_off[256];
-                if (s_offRrw != rrw)
-                {
-                    for (uint32_t n = 0; n < 256u; ++n)
-                        s_off[n] = inv.y[n] * rrw + inv.x[n];
-                    s_offRrw = rrw;
-                }
+                const T8Gather &gather = t8Gather();
                 const uint16_t *table = GSMem::PageTableP8Data() + (ty & 63u) * 128u;
                 const uint32_t rowPage = (dbp >> 5u) + (ty >> 6u) * ((dbw * 64u) / 128u);
                 const uint32_t blockBase = (dbp & 31u) * 256u;
@@ -3394,8 +3447,11 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
                     const uint32_t pixel = (rowPage + (x >> 7u)) * 8192u + blockBase + table[x & 127u];
                     uint8_t *dstBlock = m_vram + (pixel & (0x400000u - 256u));
                     const uint8_t *srcBlock = src + bx;
-                    for (uint32_t b = 0; b < 256u; ++b)
-                        dstBlock[b] = srcBlock[s_off[b]];
+                    __m128i rows[16];
+                    for (uint32_t r = 0; r < 16u; ++r)
+                        rows[r] = _mm_loadu_si128(reinterpret_cast<const __m128i *>(srcBlock + r * rrw));
+                    for (uint32_t g = 0; g < 16u; ++g)
+                        _mm_storeu_si128(reinterpret_cast<__m128i *>(dstBlock + 16u * g), gather16(rows, gather.out[g]));
                 }
                 if (uploadCheckOn())
                 {
