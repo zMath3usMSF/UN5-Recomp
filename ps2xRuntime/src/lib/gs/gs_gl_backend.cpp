@@ -2100,21 +2100,26 @@ struct GSGLBackend::Impl
     {
         const uint64_t key = (static_cast<uint64_t>(fbp) << 1) | (depth ? 1u : 0u);
         auto it = targets.find(key);
-        Target nt;
-        nt.fbp = fbp;
-        nt.fbw = fbw;
-        nt.psm = psm;
-        nt.depth = depth;
-        if (it != targets.end())
+        Target *found = it != targets.end() ? &it->second : nullptr;
+        if (found)
         {
-            Target &t = it->second;
+            Target &t = *found;
             const int l0 = layout32(t.psm), l1 = layout32(psm);
             const bool same = depth ? t.psm == psm : ((precise && l0 >= 0 && l1 >= 0) ? l0 == l1 : is16(t.psm) == is16(psm));
             if (t.fbw == fbw && same)
             {
                 t.psm = psm;
-                return t;
+                return t; // caminho quente (2x por primitiva): sem construir um Target
             }
+        }
+        Target nt;
+        nt.fbp = fbp;
+        nt.fbw = fbw;
+        nt.psm = psm;
+        nt.depth = depth;
+        if (found)
+        {
+            Target &t = *found;
             // Mesmo endereco com outro formato/largura: o desenho que so a GPU tem passa para o alvo novo pela GPU (vistas
             // de 32 bits) ou vai para a VRAM, e o alvo velho some. O UN5 alterna o fbp 480 a cada quadro entre Z24 de 256
             // (sombra) e CT32 de 128 (bloom): antes cada troca descia o alvo inteiro.
