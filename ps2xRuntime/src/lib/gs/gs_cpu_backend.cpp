@@ -3277,6 +3277,37 @@ namespace
         }();
         return s_g;
     }
+
+    // Bloco T4 (32x16 texels, 256 bytes): cada byte junta o nibble baixo de um texel e o alto de outro. A origem e
+    // aberta em 32 vetores de 16 texels (1 byte cada): linha * 2 + metade.
+    struct T4Gather
+    {
+        Gather16 lo[16], hi[16];
+    };
+    const T4Gather &t4Gather()
+    {
+        static const T4Gather s_g = []
+        {
+            const T4BlockInv &inv = t4BlockInv();
+            T4Gather t;
+            for (int g = 0; g < 16; ++g)
+            {
+                for (int half = 0; half < 2; ++half)
+                {
+                    uint8_t vecOf[16], byteOf[16];
+                    for (int i = 0; i < 16; ++i)
+                    {
+                        const int n = 2 * (g * 16 + i) + half;
+                        vecOf[i] = static_cast<uint8_t>(inv.y[n] * 2 + inv.x[n] / 16);
+                        byteOf[i] = static_cast<uint8_t>(inv.x[n] % 16);
+                    }
+                    (half ? t.hi : t.lo)[g] = makeGather16(vecOf, byteOf);
+                }
+            }
+            return t;
+        }();
+        return s_g;
+    }
     bool uploadT8BlockOn()
     {
         static const bool s_on = [] { const char *e = std::getenv("PS2_UPLOAD_T8BLOCK"); return !(e && e[0] == '0'); }();
@@ -3510,22 +3541,8 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
                 (m_transferState.y & 15u) == 0u && (rrw & 31u) == 0u && sizeBytes - offset >= 8u * rrw &&
                 m_transferState.totalPixels - m_transferState.copiedPixels >= 16u * rrw)
             {
-                const T4BlockInv &inv = t4BlockInv();
+                const T4Gather &gather = t4Gather();
                 const uint32_t rowBytes = rrw / 2u;
-                // deslocamento na origem (a partir do canto do bloco) e deslocamento de bit de cada nibble do bloco, para
-                // esta largura de linha (so a thread da GS chega aqui; refeito quando a largura muda)
-                static uint32_t s_offRowBytes = ~0u;
-                static uint32_t s_off[512];
-                static uint8_t s_sh[512];
-                if (s_offRowBytes != rowBytes)
-                {
-                    for (uint32_t n = 0; n < 512u; ++n)
-                    {
-                        s_off[n] = inv.y[n] * rowBytes + (inv.x[n] >> 1u);
-                        s_sh[n] = static_cast<uint8_t>((inv.x[n] & 1u) * 4u);
-                    }
-                    s_offRowBytes = rowBytes;
-                }
                 const uint32_t ty = m_transferState.y;
                 const uint8_t *src = data + offset;
                 for (uint32_t bx = 0; bx < rrw; bx += 32u)
@@ -3533,11 +3550,21 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
                     const uint32_t blockByte = (GSPSMT4::addrPSMT4(dbp, dbw, dsax + bx, ty) >> 1u) & (0x400000u - 256u);
                     uint8_t *dstBlock = m_vram + blockByte;
                     const uint8_t *srcBlock = src + bx / 2u;
-                    for (uint32_t b = 0; b < 256u; ++b)
+                    const __m128i low4 = _mm_set1_epi8(0x0F);
+                    __m128i texels[32];
+                    for (uint32_t r = 0; r < 16u; ++r)
                     {
-                        const uint32_t lo = (srcBlock[s_off[2u * b]] >> s_sh[2u * b]) & 0x0Fu;
-                        const uint32_t hi = (srcBlock[s_off[2u * b + 1u]] >> s_sh[2u * b + 1u]) & 0x0Fu;
-                        dstBlock[b] = static_cast<uint8_t>(lo | (hi << 4u));
+                        const __m128i row = _mm_loadu_si128(reinterpret_cast<const __m128i *>(srcBlock + r * rowBytes));
+                        const __m128i even = _mm_and_si128(row, low4);                    // texel par: nibble baixo
+                        const __m128i odd = _mm_and_si128(_mm_srli_epi16(row, 4), low4); // impar: nibble alto
+                        texels[2u * r] = _mm_unpacklo_epi8(even, odd);
+                        texels[2u * r + 1u] = _mm_unpackhi_epi8(even, odd);
+                    }
+                    for (uint32_t g = 0; g < 16u; ++g)
+                    {
+                        const __m128i lo = gather16(texels, gather.lo[g]);
+                        const __m128i hi = _mm_slli_epi16(gather16(texels, gather.hi[g]), 4); // valores < 16: sem vazar
+                        _mm_storeu_si128(reinterpret_cast<__m128i *>(dstBlock + 16u * g), _mm_or_si128(lo, hi));
                     }
                 }
                 if (uploadCheckOn())
