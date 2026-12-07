@@ -2172,7 +2172,11 @@ struct GSGLBackend::Impl
         auto it = targets.end();
         Target *found = nullptr;
         if (lastTarget[slot] && lastKey[slot] == key)
+        {
             found = lastTarget[slot];
+            if (found->fbw == fbw && found->psm == psm)
+                return *found; // o mesmo alvo da primitiva anterior: o caso de quase todas
+        }
         else if ((it = targets.find(key)) != targets.end())
             found = &it->second;
         if (found)
