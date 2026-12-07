@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <smmintrin.h>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -1013,6 +1014,46 @@ void main()
         int32_t texNative, dstNative; // bloom em alta: reducoes de alvo com cara de resolucao nativa
         int32_t dstRead, blendSel; // mistura com Ad: a conta inteira no shader, com o destino copiado (u_dst)
     };
+
+    // memcmp(a, b) == 0 inline: uma vez por primitiva, e a chamada a CRT aparecia no perfil.
+    inline bool sameDrawState(const GlDrawState &a, const GlDrawState &b)
+    {
+        const char *pa = reinterpret_cast<const char *>(&a), *pb = reinterpret_cast<const char *>(&b);
+        const auto diff = [&](size_t at)
+        {
+            return _mm_xor_si128(_mm_loadu_si128(reinterpret_cast<const __m128i *>(pa + at)),
+                                 _mm_loadu_si128(reinterpret_cast<const __m128i *>(pb + at)));
+        };
+        __m128i d = diff(sizeof(GlDrawState) - 16u); // o resto da divisao por 16, sobreposto
+        for (size_t at = 0; at + 16u <= sizeof(GlDrawState); at += 16u)
+            d = _mm_or_si128(d, diff(at));
+        return _mm_movemask_epi8(_mm_cmpeq_epi8(d, _mm_setzero_si128())) == 0xFFFF;
+    }
+
+    // std::floor/ceil de float sao chamadas a ucrtbase sem /arch:AVX: aqui a instrucao SSE4.1 direto.
+    inline float fastFloor(float v) { return _mm_cvtss_f32(_mm_floor_ss(_mm_setzero_ps(), _mm_set_ss(v))); }
+    inline float fastCeil(float v) { return _mm_cvtss_f32(_mm_ceil_ss(_mm_setzero_ps(), _mm_set_ss(v))); }
+
+    // resize sem zerar: os buffers de upload sao sempre escritos por inteiro logo depois.
+    template <class T>
+    struct NoInit : std::allocator<T>
+    {
+        template <class U>
+        struct rebind
+        {
+            using other = NoInit<U>;
+        };
+        template <class U>
+        void construct(U *p)
+        {
+            ::new (static_cast<void *>(p)) U;
+        }
+        template <class U, class A, class... R>
+        void construct(U *p, A &&a, R &&...r)
+        {
+            ::new (static_cast<void *>(p)) U(std::forward<A>(a), std::forward<R>(r)...);
+        }
+    };
 }
 
 // [diag] PS2_GL_WATCH: armado pelo EeScheduler (PS2_UN5_UJ_WATCH=a-b) nos quadros do UJ escolhidos.
@@ -1121,7 +1162,7 @@ struct GSGLBackend::Impl
     GLuint presentProgram = 0;
     GLint upOrg = -1;
     std::vector<uint8_t> scatMaskBuf;
-    std::vector<float> scatZ;
+    std::vector<float, NoInit<float>> scatZ;
     uint64_t readGen = 1; // muda quando muda o que so a GPU tem (linhas sujas, cpuMask, alvos)
     std::unordered_map<uint64_t, uint64_t> readOk; // textura (endereco, formato, tamanho) -> readGen em que a VRAM ja servia
     uint64_t xferSerial = 0;
@@ -1202,7 +1243,7 @@ struct GSGLBackend::Impl
     };
     std::unordered_map<uint64_t, TexFast> texFast;
     uint64_t useSerial = 0;
-    std::vector<uint32_t> scratch;
+    std::vector<uint32_t, NoInit<uint32_t>> scratch;
 
     GlDrawState cur{};
     bool hasCur = false;
@@ -2030,7 +2071,7 @@ struct GSGLBackend::Impl
         {
             // escala potencia de 2: arredondar o inteiro para float e multiplicar da o mesmo que dividir em double
             const float isc = static_cast<float>(1.0 / zScale(t.psm));
-            std::vector<float> &zf = scatZ;
+            auto &zf = scatZ;
             zf.resize(scratch.size());
             for (size_t i = 0; i < zf.size(); ++i)
                 zf[i] = static_cast<float>(scratch[i]) * isc;
@@ -4273,7 +4314,7 @@ struct GSGLBackend::Impl
         if (!((st.colclamp & 1u) != 0u))
             GsTrace::note("gl-colclamp", "GL: COLCLAMP=0 (cor da a volta) desenhado com saturacao");
 
-        if (!hasCur || std::memcmp(&s, &cur, sizeof(s)) != 0)
+        if (!hasCur || !sameDrawState(s, cur))
         {
             flushBatch();
             cur = s;
@@ -4350,8 +4391,8 @@ struct GSGLBackend::Impl
             // por quadro) pulava de pixel em pixel. Em 1x e nas reducoes do bloom (conteudo nativo) fica o pixel inteiro.
             const float G = s.dstNative ? 1.0f : static_cast<float>(S);
             const float x0 = v0.x - ox, y0 = v0.y - oy, x1 = v1.x - ox, y1 = v1.y - oy;
-            const int px0 = static_cast<int>(std::ceil(std::min(x0, x1) * G)), px1 = static_cast<int>(std::ceil(std::max(x0, x1) * G)) - 1;
-            const int py0 = static_cast<int>(std::ceil(std::min(y0, y1) * G)), py1 = static_cast<int>(std::ceil(std::max(y0, y1) * G)) - 1;
+            const int px0 = static_cast<int>(fastCeil(std::min(x0, x1) * G)), px1 = static_cast<int>(fastCeil(std::max(x0, x1) * G)) - 1;
+            const int py0 = static_cast<int>(fastCeil(std::min(y0, y1) * G)), py1 = static_cast<int>(fastCeil(std::max(y0, y1) * G)) - 1;
             if (px1 < px0 || py1 < py0)
                 return; // nao cobre nenhum pixel
             float u0 = 0, w0 = 0, u1 = 0, w1 = 0;
@@ -4391,7 +4432,7 @@ struct GSGLBackend::Impl
             emit(qx1, qy0, z, v1, cu1, cv0, 1.0f, fog);
             emit(qx1, qy1, z, v1, cu1, cv1, 1.0f, fog);
             emit(qx0, qy1, z, v1, cu0, cv1, 1.0f, fog);
-            maxY = std::ceil(static_cast<float>(py1 + 1) / G);
+            maxY = fastCeil(static_cast<float>(py1 + 1) / G);
         }
         else if (type == GS_PRIM_POINT)
         {
@@ -4432,15 +4473,15 @@ struct GSGLBackend::Impl
             pxMin = std::min(pxMin, verts[i].x);
             pxMax = std::max(pxMax, verts[i].x);
         }
-        const int iy0 = std::max(sy0, static_cast<int>(std::floor(pyMin)));
+        const int iy0 = std::max(sy0, static_cast<int>(fastFloor(pyMin)));
         // borda de baixo exclusiva em triangulo/sprite (como na GS); linha/ponto pintam a linha do vertice. Antes +2:
         // os sprites do UN5 que vao ate y=448 com scissor 0-511 sujavam as linhas 448-449 do fb0, que ja sao paginas do
         // fb112, e todo present/textura no fb112 descia o fb0 inteiro.
         const int lastExtra = (type == GS_PRIM_POINT || type == GS_PRIM_LINE || type == GS_PRIM_LINESTRIP) ? 1 : 0;
-        const int iy1 = std::min(sy1 + 1, static_cast<int>(std::ceil(pyMax)) + lastExtra);
+        const int iy1 = std::min(sy1 + 1, static_cast<int>(fastCeil(pyMax)) + lastExtra);
         // colunas (com folga): onde o cpuMask deixa de valer
-        const int ix0 = std::max(sx0, static_cast<int>(std::floor(pxMin)) - 1);
-        const int ix1 = std::min(sx1 + 1, static_cast<int>(std::ceil(pxMax)) + 2);
+        const int ix0 = std::max(sx0, static_cast<int>(fastFloor(pxMin)) - 1);
+        const int ix1 = std::min(sx1 + 1, static_cast<int>(fastCeil(pxMax)) + 2);
         auto markDirty = [&](Target &t)
         {
             t.rows = std::max(t.rows, rows);
