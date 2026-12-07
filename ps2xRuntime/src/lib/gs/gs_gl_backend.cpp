@@ -1095,6 +1095,10 @@ struct GSGLBackend::Impl
     uint64_t drawCounter = 0;
     uint64_t aliasEpoch = 0; // muda quando o conjunto de linhas sujas de algum alvo cresce
     std::map<uint64_t, Target> targets; // (fbp << 1) | depth
+    // Ultimo alvo de cor [0] e de Z [1] achados por target(): o desenho repete o mesmo par por milhares de primitivas e a
+    // busca no map aparecia no perfil. Zerado onde um alvo sai do map (os nos do std::map nao mudam de lugar).
+    uint64_t lastKey[2] = {};
+    Target *lastTarget[2] = {};
     std::map<uint64_t, GLuint> fbos;    // (color << 32) | depth (cor 0: so Z)
     // copia do alvo que o desenho le e escreve ao mesmo tempo (textura do tamanho do maior alvo copiado)
     GLuint copyTex = 0;
@@ -1698,6 +1702,7 @@ struct GSGLBackend::Impl
         flushBatch();
         for (auto &kv : targets)
             glDeleteTextures(1, &kv.second.tex);
+        lastTarget[0] = lastTarget[1] = nullptr;
         targets.clear();
         for (std::vector<FreeTex> &pool : freeTex)
         {
@@ -2099,8 +2104,13 @@ struct GSGLBackend::Impl
     Target &target(uint32_t fbp, uint32_t fbw, uint32_t psm, bool depth)
     {
         const uint64_t key = (static_cast<uint64_t>(fbp) << 1) | (depth ? 1u : 0u);
-        auto it = targets.find(key);
-        Target *found = it != targets.end() ? &it->second : nullptr;
+        const int slot = depth ? 1 : 0;
+        auto it = targets.end();
+        Target *found = nullptr;
+        if (lastTarget[slot] && lastKey[slot] == key)
+            found = lastTarget[slot];
+        else if ((it = targets.find(key)) != targets.end())
+            found = &it->second;
         if (found)
         {
             Target &t = *found;
@@ -2109,6 +2119,8 @@ struct GSGLBackend::Impl
             if (t.fbw == fbw && same)
             {
                 t.psm = psm;
+                lastKey[slot] = key;
+                lastTarget[slot] = &t;
                 return t; // caminho quente (2x por primitiva): sem construir um Target
             }
         }
@@ -2119,6 +2131,8 @@ struct GSGLBackend::Impl
         nt.depth = depth;
         if (found)
         {
+            if (it == targets.end())
+                it = targets.find(key);
             Target &t = *found;
             // Mesmo endereco com outro formato/largura: o desenho que so a GPU tem passa para o alvo novo pela GPU (vistas
             // de 32 bits) ou vai para a VRAM, e o alvo velho some. O UN5 alterna o fbp 480 a cada quadro entre Z24 de 256
@@ -2162,6 +2176,7 @@ struct GSGLBackend::Impl
                     ++f;
             }
         }
+        lastTarget[0] = lastTarget[1] = nullptr;
         targets.erase(it);
         ++readGen;
     }
