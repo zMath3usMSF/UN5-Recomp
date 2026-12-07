@@ -3144,6 +3144,7 @@ namespace
     }
     uint64_t g_upBytes[64] = {};
     uint64_t g_upT4Px = 0, g_upT4Same = 0, g_upCalls = 0;
+    uint64_t g_upPathPx[4] = {}; // T8 bloco, T8 linha, T4 bloco, T4 linha (texels)
     void uploadStatsTick()
     {
         static auto s_last = std::chrono::steady_clock::now();
@@ -3153,12 +3154,14 @@ namespace
             return;
         s_last = now;
         std::fprintf(stderr, "[upload] por s: chamadas %.0f | CT32 %.0f KB CT16 %.0f KB T8 %.0f KB T4 %.0f KB T8H %.0f KB T4HL %.0f KB T4HH %.0f KB | "
-                             "T4 iguais %.1f%%\n",
+                             "T4 iguais %.1f%% | texels/s T8 bloco %.1fM linha %.1fM T4 bloco %.1fM linha %.1fM\n",
                      g_upCalls / secs, g_upBytes[GS_PSM_CT32] / 1024.0 / secs, g_upBytes[GS_PSM_CT16] / 1024.0 / secs,
                      g_upBytes[GS_PSM_T8] / 1024.0 / secs, g_upBytes[GS_PSM_T4] / 1024.0 / secs, g_upBytes[GS_PSM_T8H] / 1024.0 / secs,
                      g_upBytes[GS_PSM_T4HL] / 1024.0 / secs, g_upBytes[GS_PSM_T4HH] / 1024.0 / secs,
-                     g_upT4Px ? 100.0 * static_cast<double>(g_upT4Same) / static_cast<double>(g_upT4Px) : 0.0);
+                     g_upT4Px ? 100.0 * static_cast<double>(g_upT4Same) / static_cast<double>(g_upT4Px) : 0.0,
+                     g_upPathPx[0] / 1e6 / secs, g_upPathPx[1] / 1e6 / secs, g_upPathPx[2] / 1e6 / secs, g_upPathPx[3] / 1e6 / secs);
         std::memset(g_upBytes, 0, sizeof(g_upBytes));
+        std::memset(g_upPathPx, 0, sizeof(g_upPathPx));
         g_upT4Px = g_upT4Same = g_upCalls = 0;
     }
 }
@@ -3411,6 +3414,8 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
                         std::fprintf(stderr, "[upload T8 bloco] %llu texels conferidos, %llu diferentes\n", static_cast<unsigned long long>(s_checked),
                                      static_cast<unsigned long long>(s_bad));
                 }
+                if (upStats)
+                    g_upPathPx[0] += 16u * rrw;
                 offset += 16u * rrw;
                 advancePixel(16u * rrw);
                 break;
@@ -3428,6 +3433,8 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
                     const uint32_t pixel = (rowPage + (x >> 7u)) * 8192u + blockBase + table[x & 127u];
                     m_vram[pixel & (0x400000u - 1u)] = data[offset + i];
                 }
+                if (upStats)
+                    g_upPathPx[1] += run;
             }
             else
             {
@@ -3494,6 +3501,8 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
                         std::fprintf(stderr, "[upload T4 bloco] %llu texels conferidos, %llu diferentes\n", static_cast<unsigned long long>(s_checked),
                                      static_cast<unsigned long long>(s_bad));
                 }
+                if (upStats)
+                    g_upPathPx[2] += 16u * rrw;
                 offset += 8u * rrw;
                 advancePixel(16u * rrw);
                 break;
@@ -3527,6 +3536,8 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
                         }
                         dst = static_cast<uint8_t>((dst & ~(0x0Fu << shift)) | (value << shift));
                     }
+                    if (upStats)
+                        g_upPathPx[3] += run;
                     offset += run / 2u;
                     advancePixel(run);
                     break;
