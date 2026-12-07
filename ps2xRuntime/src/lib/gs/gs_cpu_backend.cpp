@@ -647,6 +647,37 @@ void GSCpuBackend::LoadClutUnlocked(const GSTex0Reg &tex0, const GSTexClutReg &t
     const bool loadCsm1Suffix = tex0.csm == 0u && thirtyTwoBit && !fourBit;
     const uint32_t firstEntry = loadCsm1Suffix ? destinationBase : 0u;
 
+    if (tex0.csm == 0u && thirtyTwoBit)
+    {
+        // CSM1 de 32 bits (o caso do jogo): o CLUT e um canto 16x16 de uma pagina CT32, linear no cbp. Palavra de cada
+        // entrada calculada uma vez, no lugar de ReadTexture (switch de formato + endereco) 256 vezes por troca de CLUT.
+        static const std::array<uint16_t, 256> s_word = []
+        {
+            std::array<uint16_t, 256> t{};
+            for (uint32_t i = 0; i < 256u; ++i)
+            {
+                const uint32_t source = swizzleClutIndexCSM1(i);
+                const uint32_t x = source & 0x0Fu, y = source >> 4u;
+                const uint32_t block = (y >> 3u) * 2u + (x >> 3u);
+                const uint32_t by = y & 7u, bx = x & 7u;
+                t[i] = static_cast<uint16_t>(block * 64u + (by >> 1u) * 16u + (bx >> 1u) * 4u + (bx & 1u) + (by & 1u) * 2u);
+            }
+            return t;
+        }();
+        const uint32_t base = tex0.cbp * 256u;
+        const uint32_t rawMask = tex0.cpsm == GS_PSM_CT24 ? 0x00FFFFFFu : 0xFFFFFFFFu;
+        for (uint32_t entry = firstEntry; entry < entryCount; ++entry)
+        {
+            uint32_t raw;
+            std::memcpy(&raw, m_vram + ((base + s_word[entry] * 4u) & 0x3FFFFCu), 4u);
+            raw &= rawMask;
+            const uint32_t destination = (loadCsm1Suffix ? entry : destinationBase + entry) & 0x0FFu;
+            m_clut[destination] = static_cast<uint16_t>(raw & 0xFFFFu);
+            m_clut[destination + 256u] = static_cast<uint16_t>(raw >> 16u);
+        }
+        return;
+    }
+
     for (uint32_t entry = firstEntry; entry < entryCount; ++entry)
     {
         uint32_t sourceX = 0u;
