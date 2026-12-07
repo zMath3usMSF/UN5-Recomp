@@ -2028,10 +2028,12 @@ struct GSGLBackend::Impl
         gst.uploadBytes += static_cast<uint64_t>(w) * h * 4u;
         if (t.depth)
         {
-            const double sc = zScale(t.psm);
-            std::vector<float> zf(scratch.size());
+            // escala potencia de 2: arredondar o inteiro para float e multiplicar da o mesmo que dividir em double
+            const float isc = static_cast<float>(1.0 / zScale(t.psm));
+            std::vector<float> &zf = scatZ;
+            zf.resize(scratch.size());
             for (size_t i = 0; i < zf.size(); ++i)
-                zf[i] = static_cast<float>(static_cast<double>(scratch[i]) / sc);
+                zf[i] = static_cast<float>(scratch[i]) * isc;
             if (S > 1)
             {
                 // na resolucao interna cada texel vira S x S: sobe para a textura nativa do scatter e desenha
@@ -2228,15 +2230,21 @@ struct GSGLBackend::Impl
     // ------------------------------------------------------------ escrita da CPU x desenho da GPU, por bloco
     static constexpr uint32_t kMaskWords = static_cast<uint32_t>(kTargetW) / 8u / 64u;
 
-    // f(palavra, bits) para as unidades de 8 colunas [u0, u1) de uma linha do cpuMask
-    template <typename F>
-    static void maskWords(uint32_t u0, uint32_t u1, F &&f)
+    static_assert(kMaskWords == 2u);
+    // Bits das colunas [x0, x1) (unidades de 8) nas 2 palavras de uma linha do cpuMask: calculados uma vez por retangulo,
+    // nao a cada linha.
+    struct MaskRow
     {
-        for (uint32_t w = u0 >> 6; u0 < u1 && w <= (u1 - 1u) >> 6; ++w)
-        {
-            const uint32_t a = std::max(u0, w * 64u), b = std::min(u1, w * 64u + 64u);
-            f(w, (b - a) == 64u ? ~0ull : (((1ull << (b - a)) - 1ull) << (a - w * 64u)));
-        }
+        uint64_t w0, w1;
+    };
+    static MaskRow maskRow(uint32_t x0, uint32_t x1)
+    {
+        const uint32_t u0 = x0 / 8u, u1 = (x1 + 7u) / 8u;
+        const auto below = [](uint32_t u) { return u >= 64u ? ~0ull : (1ull << u) - 1ull; }; // unidades [0, u) da palavra
+        MaskRow r;
+        r.w0 = below(u1) & ~below(u0);
+        r.w1 = below(u1 > 64u ? u1 - 64u : 0u) & ~below(u0 > 64u ? u0 - 64u : 0u);
+        return r;
     }
 
     void maskSet(Target &t, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
@@ -2247,8 +2255,12 @@ struct GSGLBackend::Impl
             return;
         if (t.cpuMask.empty())
             t.cpuMask.assign(static_cast<size_t>(kTargetH) * kMaskWords, 0ull);
-        for (uint32_t y = y0; y < y1; ++y)
-            maskWords(x0 / 8u, (x1 + 7u) / 8u, [&](uint32_t w, uint64_t bits) { t.cpuMask[y * kMaskWords + w] |= bits; });
+        const MaskRow m = maskRow(x0, x1);
+        for (uint64_t *p = t.cpuMask.data() + y0 * kMaskWords, *end = t.cpuMask.data() + y1 * kMaskWords; p != end; p += kMaskWords)
+        {
+            p[0] |= m.w0;
+            p[1] |= m.w1;
+        }
         if (t.maskY1 <= t.maskY0)
         {
             t.maskY0 = y0;
@@ -2269,13 +2281,10 @@ struct GSGLBackend::Impl
             return true;
         if (t.maskY1 <= t.maskY0 || y0 < t.maskY0 || y1 > t.maskY1)
             return false;
-        for (uint32_t y = y0; y < y1; ++y)
-        {
-            bool all = true;
-            maskWords(x0 / 8u, (x1 + 7u) / 8u, [&](uint32_t w, uint64_t bits) { all = all && (t.cpuMask[y * kMaskWords + w] & bits) == bits; });
-            if (!all)
+        const MaskRow m = maskRow(x0, x1);
+        for (const uint64_t *p = t.cpuMask.data() + y0 * kMaskWords, *end = t.cpuMask.data() + y1 * kMaskWords; p != end; p += kMaskWords)
+            if ((p[0] & m.w0) != m.w0 || (p[1] & m.w1) != m.w1)
                 return false;
-        }
         return true;
     }
 
@@ -2288,8 +2297,12 @@ struct GSGLBackend::Impl
         x1 = std::min<uint32_t>(x1, kTargetW);
         if (y1 <= y0 || x1 <= x0)
             return;
-        for (uint32_t y = y0; y < y1; ++y)
-            maskWords(x0 / 8u, (x1 + 7u) / 8u, [&](uint32_t w, uint64_t bits) { t.cpuMask[y * kMaskWords + w] &= ~bits; });
+        const MaskRow m = maskRow(x0, x1);
+        for (uint64_t *p = t.cpuMask.data() + y0 * kMaskWords, *end = t.cpuMask.data() + y1 * kMaskWords; p != end; p += kMaskWords)
+        {
+            p[0] &= ~m.w0;
+            p[1] &= ~m.w1;
+        }
         ++readGen;
     }
 
@@ -2438,10 +2451,10 @@ struct GSGLBackend::Impl
         glActiveTexture(GL_TEXTURE0);
         if (t.depth)
         {
-            const double sc = zScale(t.psm);
+            const float isc = static_cast<float>(1.0 / zScale(t.psm));
             scatZ.resize(scratch.size());
             for (size_t i = 0; i < scatZ.size(); ++i)
-                scatZ[i] = static_cast<float>(static_cast<double>(scratch[i]) / sc);
+                scatZ[i] = static_cast<float>(scratch[i]) * isc;
             glBindTexture(GL_TEXTURE_2D, scatDepth);
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_RED, GL_FLOAT, scatZ.data());
         }
