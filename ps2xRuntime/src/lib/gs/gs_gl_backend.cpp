@@ -1264,7 +1264,7 @@ struct GSGLBackend::Impl
 
     GlDrawState cur{};
     bool hasCur = false;
-    std::vector<Vertex> verts;
+    std::vector<Vertex, NoInit<Vertex>> verts; // emit() escreve todos os campos
 
     // [diag] PS2_GL_WATCH="x,y;x,y" (pixels do alvo PS2_GL_WATCH_FBP, padrao 0): enquanto g_ps2GlWatchArmed (o
     // EeScheduler arma nos quadros PS2_UN5_UJ_WATCH=a-b do UJ), cada lote que cobre um desses pixels le o pixel antes e
@@ -4382,9 +4382,11 @@ struct GSGLBackend::Impl
         {
             return static_cast<float>(std::min(std::max(z * zs, 0.0), 1.0));
         };
+        // caixa dos vertices desta primitiva (junta na do lote depois)
+        float pyMin = 1e9f, pyMax = -1e9f, pxMin = 1e9f, pxMax = -1e9f;
         auto emit = [&](float x, float y, float z, const GSVertex &col, float a, float b, float q, float fog)
         {
-            Vertex v;
+            Vertex &v = verts.emplace_back(); // direto no lote, sem montar e copiar
             v.x = x;
             v.y = y;
             v.z = z;
@@ -4396,11 +4398,10 @@ struct GSGLBackend::Impl
             v.t = b;
             v.q = q;
             v.fog = fog;
-            verts.push_back(v);
-            bbX0 = std::min(bbX0, x);
-            bbY0 = std::min(bbY0, y);
-            bbX1 = std::max(bbX1, x);
-            bbY1 = std::max(bbY1, y);
+            pxMin = std::min(pxMin, x);
+            pyMin = std::min(pyMin, y);
+            pxMax = std::max(pxMax, x);
+            pyMax = std::max(pyMax, y);
         };
         auto texOf = [&](const GSVertex &v, float &a, float &b, float &q)
         {
@@ -4419,7 +4420,6 @@ struct GSGLBackend::Impl
         };
 
         const GSVertex *vv = batch.vertices.data();
-        const size_t firstVert = verts.size();
         float maxY = 0.0f;
         if (type == GS_PRIM_SPRITE)
         {
@@ -4508,14 +4508,10 @@ struct GSGLBackend::Impl
         (void)maxY;
 
         // linhas que esta primitiva pode tocar: caixa dos vertices recortada pelo scissor
-        float pyMin = 1e9f, pyMax = -1e9f, pxMin = 1e9f, pxMax = -1e9f;
-        for (size_t i = firstVert; i < verts.size(); ++i)
-        {
-            pyMin = std::min(pyMin, verts[i].y);
-            pyMax = std::max(pyMax, verts[i].y);
-            pxMin = std::min(pxMin, verts[i].x);
-            pxMax = std::max(pxMax, verts[i].x);
-        }
+        bbX0 = std::min(bbX0, pxMin);
+        bbY0 = std::min(bbY0, pyMin);
+        bbX1 = std::max(bbX1, pxMax);
+        bbY1 = std::max(bbY1, pyMax);
         const int iy0 = std::max(sy0, static_cast<int>(fastFloor(pyMin)));
         // borda de baixo exclusiva em triangulo/sprite (como na GS); linha/ponto pintam a linha do vertice. Antes +2:
         // os sprites do UN5 que vao ate y=448 com scissor 0-511 sujavam as linhas 448-449 do fb0, que ja sao paginas do
