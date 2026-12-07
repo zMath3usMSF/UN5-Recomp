@@ -2980,14 +2980,26 @@ uint32_t PS2Memory::readIORegister(uint32_t address)
         if ((address >= 0x10003000u && address < 0x10003800u) || (address >= 0x10003C00u && address < 0x10004000u) ||
             (address >= 0x10005000u && address < 0x10007000u))
         {
+            // Registradores do VIF1 (STAT, FIFO...) so dependem da thread do VIF1; o GIF_STAT mostra estado escrito por ela
+            // (M3P). Esvaziar tambem a fila do GIF aqui custava ~370 ms/s do EE no sceGsSyncPath em 120 fps.
+            // GIF_STAT/CTRL/MODE tambem: o frontend so le o que a thread do EE/VIF1 escreve (m_ioRegisters, M3P).
+            // PS2_FENCE_FULL=1 volta a esvaziar a fila do GIF (A/B).
+            static const bool s_fenceFull = [] { const char *e = std::getenv("PS2_FENCE_FULL"); return e && e[0] == '1'; }();
+            auto fence = [&]
+            {
+                if (s_fenceFull)
+                    ps2Vif1AsyncFence();
+                else
+                    ps2Vif1AsyncFenceVifOnly();
+            };
             if (s_fenceStats)
             {
                 const auto t0 = std::chrono::steady_clock::now();
-                ps2Vif1AsyncFence();
+                fence();
                 fenceStatAdd(address, static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()));
             }
             else
-                ps2Vif1AsyncFence();
+                fence();
         }
         if (address >= 0x10008000u && address < 0x1000F000u)
             ps2Vif1AsyncApply(*this);
