@@ -3274,10 +3274,19 @@ namespace
             g.mask[g.n] = _mm_load_si128(reinterpret_cast<const __m128i *>(m));
             ++g.n;
         }
+        // completa 4 fontes com mascara toda zero: os blocos T8/T4 usam no maximo 4, e o gather16 sai sem laco
+        for (int k = g.n; k < 4; ++k)
+            g.mask[k] = _mm_set1_epi8(static_cast<char>(0x80));
         return g;
     }
     inline __m128i gather16(const __m128i *src, const Gather16 &g)
     {
+        if (g.n <= 4)
+        {
+            const __m128i a = _mm_or_si128(_mm_shuffle_epi8(src[g.vec[0]], g.mask[0]), _mm_shuffle_epi8(src[g.vec[1]], g.mask[1]));
+            const __m128i b = _mm_or_si128(_mm_shuffle_epi8(src[g.vec[2]], g.mask[2]), _mm_shuffle_epi8(src[g.vec[3]], g.mask[3]));
+            return _mm_or_si128(a, b);
+        }
         __m128i r = _mm_shuffle_epi8(src[g.vec[0]], g.mask[0]);
         for (int k = 1; k < g.n; ++k)
             r = _mm_or_si128(r, _mm_shuffle_epi8(src[g.vec[k]], g.mask[k]));

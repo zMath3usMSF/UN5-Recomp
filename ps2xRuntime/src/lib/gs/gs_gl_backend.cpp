@@ -1030,6 +1030,14 @@ void main()
         return _mm_movemask_epi8(_mm_cmpeq_epi8(d, _mm_setzero_si128())) == 0xFFFF;
     }
 
+    inline void zeroDrawState(GlDrawState &s) // memset inline (mesmo motivo do sameDrawState)
+    {
+        char *p = reinterpret_cast<char *>(&s);
+        for (size_t at = 0; at + 16u <= sizeof(GlDrawState); at += 16u)
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(p + at), _mm_setzero_si128());
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(p + sizeof(GlDrawState) - 16u), _mm_setzero_si128());
+    }
+
     // std::floor/ceil de float sao chamadas a ucrtbase sem /arch:AVX: aqui a instrucao SSE4.1 direto.
     inline float fastFloor(float v) { return _mm_cvtss_f32(_mm_floor_ss(_mm_setzero_ps(), _mm_set_ss(v))); }
     inline float fastCeil(float v) { return _mm_cvtss_f32(_mm_ceil_ss(_mm_setzero_ps(), _mm_set_ss(v))); }
@@ -4163,7 +4171,7 @@ struct GSGLBackend::Impl
         }
 
         GlDrawState s;
-        std::memset(&s, 0, sizeof(s));
+        zeroDrawState(s);
         s.colorTex = ct.tex;
         s.depthTex = zt ? zt->tex : 0u;
         s.topology = (type == GS_PRIM_LINE || type == GS_PRIM_LINESTRIP) ? 1 : 0;
@@ -4275,7 +4283,15 @@ struct GSGLBackend::Impl
         {
             const uint64_t al = c.alpha;
             const uint32_t asel = al & 3u, bsel = (al >> 2) & 3u, csel = (al >> 4) & 3u, dsel = (al >> 6) & 3u;
-            const BlendCfg bc = blendConfig(asel, bsel, csel, dsel);
+            // as 256 combinacoes do registro ALPHA, calculadas uma vez (o switch errava o desvio a cada primitiva)
+            static const auto s_blend = []
+            {
+                std::array<BlendCfg, 256> t;
+                for (uint32_t i = 0; i < 256u; ++i)
+                    t[i] = blendConfig(i & 3u, (i >> 2) & 3u, (i >> 4) & 3u, (i >> 6) & 3u);
+                return t;
+            }();
+            const BlendCfg &bc = s_blend[al & 0xFFu];
             if ((bc.approx || csel == 1u) && !(csel == 1u && dstReadOn()))
                 GsTrace::note("gl-blend-aprox", "GL: mistura ALPHA=0x%02x aproximada (A=%u B=%u C=%u D=%u)", static_cast<unsigned>(al & 0xFFu), asel, bsel,
                               csel, dsel);
