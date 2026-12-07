@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <smmintrin.h>
+#include <intrin.h>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -814,6 +815,14 @@ void main()
         const uint8_t *table;
         bool word32; // um pixel por palavra de 32 bits: a mesma posicao dentro do bloco em C32 e Z32
     };
+
+    // log2 de um tamanho de pagina/bloco (potencias de 2): os percursos bloco a bloco usam desvio no lugar de divisao.
+    inline uint32_t log2u(uint32_t v)
+    {
+        unsigned long i = 0;
+        _BitScanForward(&i, v);
+        return i;
+    }
 
     bool blockGeom(uint32_t psm, BlockGeom &g)
     {
@@ -2395,31 +2404,46 @@ struct GSGLBackend::Impl
         const uint8_t *tpos = tl == 0 ? kPosC32 : kPosZ32;
         const uint32_t ppr = std::max<uint32_t>(1u, std::max<uint32_t>(bw, 1u) * 64u / g.pw);
         const uint32_t tBase = t.fbp * 32u;
-        for (uint32_t cy0 = (y0 / g.bh) * g.bh; cy0 < y1; cy0 += g.bh)
-            for (uint32_t cx0 = (x0 / g.bw) * g.bw; cx0 < x1; cx0 += g.bw)
+        const uint32_t sbw = log2u(g.bw), sbh = log2u(g.bh), spw = log2u(g.pw), sph = log2u(g.ph);
+        const uint32_t fbwRcp = (65536u + t.fbw - 1u) / t.fbw; // tp / fbw exato para tp < 512 e fbw <= 16
+        for (uint32_t cy0 = (y0 >> sbh) << sbh; cy0 < y1; cy0 += g.bh)
+            for (uint32_t cx0 = (x0 >> sbw) << sbw; cx0 < x1; cx0 += g.bw)
             {
-                const uint32_t blk = g.table[((cy0 % g.ph) / g.bh) * g.cols + (cx0 % g.pw) / g.bw];
-                const uint32_t rel = (bp + ((cy0 / g.ph) * ppr + cx0 / g.pw) * 32u + blk - tBase) & 16383u;
+                const uint32_t blk = g.table[((cy0 & (g.ph - 1u)) >> sbh) * g.cols + ((cx0 & (g.pw - 1u)) >> sbw)];
+                const uint32_t rel = (bp + ((cy0 >> sph) * ppr + (cx0 >> spw)) * 32u + blk - tBase) & 16383u;
                 const uint32_t tp = rel >> 5, pos = tpos[rel & 31u];
-                const uint32_t rx = (tp % t.fbw) * 64u + (pos & 7u) * 8u, ry = (tp / t.fbw) * 32u + (pos >> 3) * 8u;
+                const uint32_t tq = (tp * fbwRcp) >> 16;
+                const uint32_t rx = (tp - tq * t.fbw) * 64u + (pos & 7u) * 8u, ry = tq * 32u + (pos >> 3) * 8u;
                 if (ry >= static_cast<uint32_t>(kTargetH))
                     continue; // fora do alvo
                 const uint32_t sx0 = std::max(cx0, x0), sy0 = std::max(cy0, y0);
                 const uint32_t sx1 = std::min(cx0 + g.bw, x1), sy1 = std::min(cy0 + g.bh, y1);
                 const bool full = sx0 == cx0 && sy0 == cy0 && sx1 == cx0 + g.bw && sy1 == cy0 + g.bh;
+                PixRect r;
                 if (full || !g.word32)
                 {
                     if (write && !full)
                         return false;
-                    out.push_back({rx, ry, rx + 8u, ry + 8u});
+                    r = {rx, ry, rx + 8u, ry + 8u};
                 }
                 else
                 {
                     // pixel de 32 bits nos dois: a mesma posicao dentro do bloco de 8x8
                     if (write && (sx0 != cx0 || sx1 != cx0 + g.bw))
                         return false;
-                    out.push_back({rx, ry + (sy0 - cy0), rx + 8u, ry + (sy1 - cy0)});
+                    r = {rx, ry + (sy0 - cy0), rx + 8u, ry + (sy1 - cy0)};
                 }
+                // emenda no anterior quando continua a mesma faixa (o mergeRects faria o mesmo, ordenando mais itens)
+                if (!out.empty())
+                {
+                    PixRect &prev = out.back();
+                    if (prev.y0 == r.y0 && prev.y1 == r.y1 && prev.x1 == r.x0 && (!readyOut || readyOut->back() == sy1))
+                    {
+                        prev.x1 = r.x1;
+                        continue;
+                    }
+                }
+                out.push_back(r);
                 if (readyOut)
                     readyOut->push_back(sy1); // chega inteiro quando a transferencia passa da linha sy1 - 1
             }
@@ -2586,13 +2610,16 @@ struct GSGLBackend::Impl
             const uint32_t ppr = std::max<uint32_t>(1u, std::max<uint32_t>(bw, 1u) * 64u / g.pw);
             const uint32_t tBase = t.fbp * 32u;
             const uint32_t dy0 = t.dirtyY0, dy1 = std::min<uint32_t>(t.dirtyY1, kTargetH);
-            for (uint32_t cy0 = (y0 / g.bh) * g.bh; cy0 < y1; cy0 += g.bh)
-                for (uint32_t cx0 = (x0 / g.bw) * g.bw; cx0 < x1; cx0 += g.bw)
+            const uint32_t sbw = log2u(g.bw), sbh = log2u(g.bh), spw = log2u(g.pw), sph = log2u(g.ph);
+            const uint32_t fbwRcp = (65536u + t.fbw - 1u) / t.fbw;
+            for (uint32_t cy0 = (y0 >> sbh) << sbh; cy0 < y1; cy0 += g.bh)
+                for (uint32_t cx0 = (x0 >> sbw) << sbw; cx0 < x1; cx0 += g.bw)
                 {
-                    const uint32_t blk = g.table[((cy0 % g.ph) / g.bh) * g.cols + (cx0 % g.pw) / g.bw];
-                    const uint32_t rel = (bp + ((cy0 / g.ph) * ppr + cx0 / g.pw) * 32u + blk - tBase) & 16383u;
+                    const uint32_t blk = g.table[((cy0 & (g.ph - 1u)) >> sbh) * g.cols + ((cx0 & (g.pw - 1u)) >> sbw)];
+                    const uint32_t rel = (bp + ((cy0 >> sph) * ppr + (cx0 >> spw)) * 32u + blk - tBase) & 16383u;
                     const uint32_t tp = rel >> 5, pos = tpos[rel & 31u];
-                    const uint32_t rx = (tp % t.fbw) * 64u + (pos & 7u) * 8u, ry = (tp / t.fbw) * 32u + (pos >> 3) * 8u;
+                    const uint32_t tq = (tp * fbwRcp) >> 16;
+                    const uint32_t rx = (tp - tq * t.fbw) * 64u + (pos & 7u) * 8u, ry = tq * 32u + (pos >> 3) * 8u;
                     if (ry >= static_cast<uint32_t>(kTargetH))
                         continue;
                     uint32_t ry0 = ry, ry1 = ry + 8u;
