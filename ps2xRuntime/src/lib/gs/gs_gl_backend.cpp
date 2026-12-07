@@ -1140,6 +1140,10 @@ struct GSGLBackend::Impl
         size_t next = 0;             // rects[next..] ainda nao chegaram
     };
     std::vector<XferPrecise> xferPrecise; // alvos sujos que a transferencia em curso reescreve por blocos
+    // Reaproveitados entre transferencias (milhares por segundo): alocar rects/ready/group a cada uma aparecia no perfil.
+    std::vector<XferPrecise> xferSpare;
+    std::vector<PixRect> xferGroup;
+    std::vector<size_t> xferOrder;
     std::vector<PixRect> footRects;
     std::vector<uint32_t> footReady;
     // Transferencia host -> VRAM em curso e quanto dela ja chegou: cada pedaco (UploadImage) invalida e manda subir so as
@@ -2605,18 +2609,35 @@ struct GSGLBackend::Impl
             if (precise && footprintOn(t, bb.dbp, bb.dbw, bb.dpsm, x0, y0, x0 + c.trxreg.rrw, y0 + c.trxreg.rrh, true, footRects, &footReady))
             {
                 // em ordem de chegada; os blocos que chegam na mesma linha juntos
-                XferPrecise e{kv.first, t.fbw, t.psm, {}, {}, 0};
-                std::vector<size_t> order(footRects.size());
-                for (size_t i = 0; i < order.size(); ++i)
-                    order[i] = i;
-                std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return footReady[a] < footReady[b]; });
-                std::vector<PixRect> group;
-                for (size_t i = 0; i < order.size();)
+                XferPrecise e{};
+                if (!xferSpare.empty())
                 {
-                    const uint32_t ready = footReady[order[i]];
+                    e = std::move(xferSpare.back());
+                    xferSpare.pop_back();
+                    e.rects.clear();
+                    e.ready.clear();
+                }
+                e.key = kv.first;
+                e.fbw = t.fbw;
+                e.psm = t.psm;
+                e.next = 0;
+                // o footprintOn anda linha a linha de blocos, entao quase sempre ja vem em ordem de chegada
+                const bool inOrder = std::is_sorted(footReady.begin(), footReady.end());
+                if (!inOrder)
+                {
+                    xferOrder.resize(footRects.size());
+                    for (size_t i = 0; i < xferOrder.size(); ++i)
+                        xferOrder[i] = i;
+                    std::stable_sort(xferOrder.begin(), xferOrder.end(), [&](size_t a, size_t b) { return footReady[a] < footReady[b]; });
+                }
+                const auto at = [&](size_t i) { return inOrder ? i : xferOrder[i]; };
+                std::vector<PixRect> &group = xferGroup;
+                for (size_t i = 0; i < footRects.size();)
+                {
+                    const uint32_t ready = footReady[at(i)];
                     group.clear();
-                    for (; i < order.size() && footReady[order[i]] == ready; ++i)
-                        group.push_back(footRects[order[i]]);
+                    for (; i < footRects.size() && footReady[at(i)] == ready; ++i)
+                        group.push_back(footRects[at(i)]);
                     mergeRects(group);
                     for (const PixRect &r : group)
                     {
@@ -4533,6 +4554,8 @@ void GSGLBackend::BeginTransfer(const GSTransferCommand &command)
         im.applyPreciseXfer(~0u); // a anterior parou no meio: os blocos dela que faltavam sobem como antes
     im.transferActive = false;
     ++im.xferSerial;
+    for (auto &e : im.xferPrecise)
+        im.xferSpare.push_back(std::move(e));
     im.xferPrecise.clear();
     im.xferCmd = command;
     im.xferPixels = 0;
