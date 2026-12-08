@@ -258,7 +258,7 @@ distancia de desenho (opcode 22), `+0x38` arquivo CCS, `+0x3C` chunk do script,
 | 112 | Op112 | GENERIC | `a0:str, a1:str, a2:float, a3:float, a4:int, a5:int` | ELF | `0x3BA470` | `0x3BA140` | 0x38 | 0 |  |
 | 113 | Op113 | GENERIC | `a0:str, a1:str, a2:float, a3:float, a4:int, a5:int` | ELF | `0x3BA950` | `0x3BA5E0` | 0x38 | 0 |  |
 | 114 | Op114 | GENERIC | `a0:obj, a1:float, a2:float, a3:float, a4:float, a5:float, a6:float, a7:float, a8:float, a9:float, a10:float` | ELF | `0x3B6940` | `0x3B6320` | 0xA0 | 18 |  |
-| 115 | ExtObjectLod | PLACE | `model:obj, dummy:dmy, alpha:float, scale:float, far:float, near:float, ccs:ccs` | ADV | `0x7D66A0` | `0x7D61D0` | 0x50 | 960 |  |
+| 115 | ExtObjectLod | PLACE | `model:obj, dummy:dmy, alpha:float, scale:float, far:float, player_z_min:float, ccs:ccs` | ADV | `0x7D66A0` | `0x7D61D0` | 0x50 | 960 | sim |
 | 116 | ExtInstancedLod | INSTANCES | `model:obj, dummies:dmyN, count:int, hit:obj, far:float, near:float, ccs:ccs` | ADV | `0x7D7170` | `0x7D6B80` | 0x34 | 45 |  |
 | 117 | Op117 | GENERIC | `a0:anm, a1:anm, a2:anm, a3:anm, a4:dmy, a5:ccs, a6:dmy, a7:int, a8:int, a9:dmy, a10:dmy, a11:dmy` | ADV | `0x7D8290` | `0x7D7DC0` | 0x80 | 32 |  |
 | 118 | Op118 | GENERIC | `a0:cmp, a1:float, a2:float, a3:float, a4:float, a5:float, a6:float, a7:int, a8:float, a9:float, a10:float` | ADV | `0x7D8820` | `0x7D8370` | 0x60 | 2 |  |
@@ -357,7 +357,7 @@ Tipos de campo: `obj anm cmp eff tex blt bin lgt` = nome de chunk com esse prefi
 - **110 Op110** Ex.: `ANM_maptipgim080_n1,maptip.ccs,ANM_maptipgim070_a0,ANM_maptipgim070_a1,DMY_gon00_dmy,DMY_gon00_dmy,30,500,150,DMY_lever070_dmy00,ANM_s806camera01,TEX_stmap02,0.4,-52.5,-11,TEX_0,0.4,-52.5,-11`
 - **111 Op111** Ex.: `OBJ_flo_100_,0,0.7,1,11,16`
 - **114 Op114** Ex.: `OBJ_riv_100_,0,0.5,1,0,0,0,-1,-1,0.003,-0.005`
-- **115 ExtObjectLod** Ex.: `OBJ_maptip_004_,DMY_tip004_dmy00,1,1,12000,-1000,maptip.ccs`
+- **115 ExtObjectLod** - Objeto de outro .ccs (carregado por 0x1ADF30) com corte: aparece quando o jogador esta a ate `far` cm e com Z >= player_z_min; alpha sobe/desce 0.1 por quadro. A colisao do objeto liga a menos de 2000 cm. Ex.: `OBJ_maptip_004_,DMY_tip004_dmy00,1,1,12000,-1000,maptip.ccs`
 - **116 ExtInstancedLod** Ex.: `OBJ_gim_100_,DMY_gim100_dmy00,6,OBJ_gim_100_,8000,-1000,maptip.ccs`
 - **117 Op117** Ex.: `ANM_maptipgim050_n1,ANM_maptipgim050_n2,ANM_maptipgim050_n3,ANM_maptipgim050_n4,DMY_gim05_dmy00,maptip.ccs,DMY_gim05_dmy00,700,7,DMY_gim_cam00,DMY_gim_dmy00,DMY_gim_com00`
 - **118 Op118** Ex.: `CMP_efe_001,1000,7,9,5,2,1,1,350,500,100`
