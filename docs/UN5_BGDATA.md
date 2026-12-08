@@ -154,7 +154,7 @@ distancia de desenho (opcode 22), `+0x38` arquivo CCS, `+0x3C` chunk do script,
 | 8 | RotatingObject | ROTATE | `model:obj, dummy:dmy, alpha:float, start_deg:int, speed:float` | ELF | `0x3AAB30` | `0x3AA860` | 0x60 | 161 | sim |
 | 9 | Nop9 | NOP | `-` | ELF | `0x3AAC00` | - | - | 0 | sim |
 | 10 | Fog | FOG | `r:int, g:int, b:int, min:float, max:int, near:int, far:int` | ELF | `0x3AAC10` | - | - | 166 | sim |
-| 11 | EnvLight | LIGHT | `a:int, r:int, g:int, b:int, p4:float, amb_r:int, amb_g:int, amb_b:int, flag:int, p9:float` | ELF | `0x3AB090` | `0x3AADD0` | 0x30 | 167 | sim |
+| 11 | Bloom | LIGHT | `alpha:int, r:int, g:int, b:int, threshold:float, src_r:int, src_g:int, src_b:int, enable:int, blend:float` | ELF | `0x3AB090` | `0x3AADD0` | 0x30 | 167 | sim |
 | 12 | Unk12 | GENERIC | `a0:float, a1:float, a2:float, a3:float, a4:float, a5:float, a6:float, a7:float, a8:float` | ELF | `0x3AB420` | `0x3AB190` | 0x54 | 1 |  |
 | 13 | Nop13 | NOP | `-` | ELF | `0x3AB4E0` | - | - | 0 |  |
 | 14 | Nop14 | NOP | `-` | ELF | `0x3AB4F0` | - | - | 0 |  |
@@ -169,11 +169,11 @@ distancia de desenho (opcode 22), `+0x38` arquivo CCS, `+0x3C` chunk do script,
 | 23 | SwayObject | SWAY | `model:obj, dummy:dmy, alpha:float, scale:float, speed_deg:float, amp_x:float, amp_z:float` | ELF | `0x3ABF80` | `0x3ABC50` | 0xC0 | 135 | sim |
 | 24 | Op24 | GENERIC | `a0:str, a1:float, a2:float, a3:float, a4:float` | ELF | `0x3AC290` | `0x3AC080` | 0x30 | 0 |  |
 | 25 | Op25 | GENERIC | `a0:str, a1:float, a2:float, a3:float, a4:float` | ELF | `0x3AC5A0` | `0x3AC390` | 0x30 | 0 |  |
-| 26 | LeafEmitter | EMITTER | `model:cmp, dummy:dmy, range:float, p3:float, count_mul:float` | ELF | `0x3AC660` | - | - | 127 | sim |
+| 26 | LeafEmitter | EMITTER | `model:cmp, dummy:dmy, range:float, scale:float, count_mul:float` | ELF | `0x3AC660` | - | - | 127 | sim |
 | 27 | Op27 | GENERIC | `a0:str, a1:str, a2:float, a3:int, a4:int, a5:int, a6:int, a7:int, a8:float` | ELF | `0x3AD2E0` | `0x3ACE30` | 0x3C | 0 |  |
 | 28 | Op28 | GENERIC | `a0:str, a1:str, a2:str, a3:str, a4:float, a5:float, a6:float, a7:int, a8:float, a9:float, a10:int, a11:int, a12:int, a13:int, a14:int` | ELF | `0x3ADB00` | `0x3AD500` | 0x70 | 0 |  |
 | 29 | ScrollObject | UVSCROLL | `model:obj, dummy:dmy, alpha:float, scale:float, p4:float, p5:float, scroll_u:float, scroll_v:float` | ELF | `0x3AE3A0` | `0x3ADE80` | 0x40 | 176 |  |
-| 30 | HangingPair | HANG | `model:obj, model_b:obj, dummy:dmy, offset_z:float, wind_mul:float, p5:float, p6:float, speed:float` | ELF | `0x3AF4F0` | `0x3AEE30` | 0x150 | 18 | sim |
+| 30 | HangingPair | HANG | `model:obj, model_b:obj, dummy:dmy, offset_z:float, wind_mul:float, weight_a:float, weight_b:float, gust_speed:float` | ELF | `0x3AF4F0` | `0x3AEE30` | 0x150 | 18 | sim |
 | 31 | LayerBlit | BLIT | `blit:blt` | ELF | `0x3AF5D0` | - | - | 419 | sim |
 | 32 | Unk32 | GENERIC | `a0:int, a1:int` | ELF | `0x3AF750` | - | - | 10 |  |
 | 33 | Op33 | GENERIC | `a0:int` | BTL | `0x6D7A60` | - | - | 37 |  |
@@ -251,7 +251,7 @@ distancia de desenho (opcode 22), `+0x38` arquivo CCS, `+0x3C` chunk do script,
 | 105 | TransitionSphereDoor | TRANS_SPHERE | `trigger:dmy, radius:float, dest:bin, stand:dmy, camera:dmy, ccs:ccs, door:dmy, door_anim:anm, door_stand:dmy` | ADV | `0x7C81B0` | `0x7C7DC0` | 0xC0 | 39 |  |
 | 106 | Op106 | GENERIC | `a0:str, a1:str, a2:str, a3:str, a4:str, a5:str, a6:str, a7:str, a8:str, a9:str, a10:str` | ADV | `0x7C8680` | `0x7C82A0` | 0xF0 | 0 |  |
 | 107 | Op107 | GENERIC | `a0:anm, a1:dmy, a2:float, a3:dmy, a4:float, a5:float, a6:int` | BTL | `0x6DBB90` | `0x6DB420` | 0x70 | 3 |  |
-| 108 | GlobalLeaves | EMITTER | `model:cmp, range:float, p2:float, count_mul:float, size_mul:float, wind_deg:float, p6:float, p7:float` | ELF | `0x3ACBF0` | `0x3AC7F0` | 0x50 | 12 | sim |
+| 108 | GlobalLeaves | EMITTER | `model:cmp, range:float, scale:float, count_mul:float, gravity_mul:float, wind_deg:float, wind_force:float, height:float` | ELF | `0x3ACBF0` | `0x3AC7F0` | 0x50 | 12 | sim |
 | 109 | Op109 | GENERIC | `a0:obj, a1:int, a2:dmy, a3:float, a4:float, a5:float, a6:float` | ADV | `0x7D5DF0` | `0x7D5480` | 0x80 | 5 |  |
 | 110 | Op110 | GENERIC | `a0:anm, a1:ccs, a2:anm, a3:anm, a4:dmy, a5:dmy, a6:float, a7:float, a8:float, a9:dmy, a10:anm, a11:tex, a12:float, a13:float, a14:float, a15:tex, a16:float, a17:float, a18:float` | ADV | `0x7D53C0` | `0x7D4010` | 0x70 | 3 |  |
 | 111 | Op111 | GENERIC | `a0:obj, a1:dmy, a2:float, a3:float, a4:int, a5:int` | ELF | `0x3B9FD0` | `0x3B9B40` | 0x38 | 22 |  |
@@ -288,15 +288,15 @@ Tipos de campo: `obj anm cmp eff tex blt bin lgt` = nome de chunk com esse prefi
 - **8 RotatingObject** - Gira em Z: angulo inicial em graus (-1 = aleatorio), speed em rad/quadro. So atualiza quando esta na tela. Ex.: `OBJ_cld_000_,0,1.0,-1.0,0.0005`
 - **9 Nop9** - Funcao vazia.
 - **10 Fog** - Nevoa: cor 0-255, near/far em cm; min/max = limites da intensidade. Grava em bg+0xD4..0xE4 (0x3BF7B0). Ex.: `158,175,190,5,23,4300,11000`
-- **11 EnvLight** - Luz do cenario: cor empacotada (a<<24|b<<16|g<<8|r) em +0x84, cor ambiente em +0x8C. Ex.: `15,210,230,180,0.20,140,108,110,1,0`
+- **11 Bloom** - Filtro de brilho (bloom) da tela, NAO e luz: cria o objeto 0xA0 (0x1CD7B0) desenhado por 0x1CDAC0 - reduz a tela (256/128/64), soma 255*threshold ao brilho (negativo = so o que e claro passa) e compoe de volta. alpha/r/g/b = cor e forca da composicao (+0x84), src_* = segunda cor (+0x8C, papel exato nao tracado), enable -> +0x81, blend != 0 troca o modo de mistura final (+0x90). Padrao do objeto: 0xA0808080, threshold -0.1. Ex.: `15,210,230,180,0.20,140,108,110,1,0`
 - **12 Unk12** - 9 floats (0,0,0,1,1,1,0,0,0). Ex.: `0,0,0,1,1,1,0,0,0`
 - **17 Unk17** - So nos estagios de luta (2 floats, ex. 0.30,0.30). Ex.: `0.30,0.30`
 - **18 LightAnim** - Animacao de luz: cor/255 vira a ambiente do grupo de luz; LGT_ e a luz dentro do ANM (tipo 6). Ex.: `ANM_b000stalig,255,255,255,LGT_dis_b000`
 - **22 DrawDistance** - bg+0x30 -> renderer+0x138 durante o desenho do cenario (corte por distancia, cm). Ex.: `3000`
 - **23 SwayObject** - Balanco (noren/cortina): fase em graus += speed por quadro (fase inicial aleatoria); rot.x = amp_x*sin, rot.z = amp_z*sin (rad). Ex.: `OBJ_nor_000_,DMY_nor_dmy00,1.0,1.0,5.0,0.1,0.0`
-- **26 LeafEmitter** - Emissor de folhas no dummy (parametros copiados do molde 0x5DC950, 0x1F0 bytes). Ex.: `CMP_efe_000,DMY_ha_dmy_00,350,3.0,4`
+- **26 LeafEmitter** - Emissor de folhas no dummy: molde 0x5DC950 (0x1F0 bytes) com range -> +0x08 (raio, cm), scale -> +0xF4 (escala uniforme do gerador, 0x3561C0), count_mul multiplica +0x18 (taxa 0.5). 2 forcas no molde (gravidade -7). Ex.: `CMP_efe_000,DMY_ha_dmy_00,350,3.0,4`
 - **29 ScrollObject** - Objeto com UV rolando (rio). Ex.: `OBJ_riv_000_,0,0.4,1,1,1,0.010,-0.006`
-- **30 HangingPair** - Duas pecas penduradas (a no dummy, b deslocada offset_z cm) que balancam com o vento do cenario. Ex.: `OBJ_gim_002_a,OBJ_gim_002_b,DMY_gim02_dmy00,-40,0.5,500,200,1`
+- **30 HangingPair** - Duas pecas penduradas (a no dummy, b deslocada offset_z cm). Inclinacao = direcao do vento * max(vento, 0.2) * wind_mul * (100 / weight) * |sin(fase)|: weight_a/weight_b sao os 'pesos' de cada peca (maior = balanca menos). Rajadas: 6% de chance por quadro de comecar uma de 5..29 quadros, em que a fase sobe gust_speed rad/quadro ate pi/2; fora dela a fase cai 4% por quadro. Ex.: `OBJ_gim_002_a,OBJ_gim_002_b,DMY_gim02_dmy00,-40,0.5,500,200,1`
 - **31 LayerBlit** - Associa o BLT_ (grupo de texturas) a camada c: layer[c]+8. Ex.: `BLT_b000bac`
 - **32 Unk32** Ex.: `2,65280`
 - **33 Op33** Ex.: `-1`
@@ -352,7 +352,7 @@ Tipos de campo: `obj anm cmp eff tex blt bin lgt` = nome de chunk com esse prefi
 - **104 ExtBreakable** Ex.: `OBJ_gim_010_,DMY_bre10_dmy00,DMY_bre10_dmy00,150,OBJ_bre_010,4,1,4,0,maptip.ccs`
 - **105 TransitionSphereDoor** Ex.: `DMY_change00,300,BIN_bgdatas700,DMY_stand_s700,DMY_camera_s700,maptip.ccs,DMY_do_dmy000,ANM_maptipgim000,DMY_char_dmy000`
 - **107 Op107** Ex.: `ANM_s04efe10,DMY_s04has00a,1,DMY_s04has00b,0,0.9,1`
-- **108 GlobalLeaves** - Folhas ao vento no mapa todo (molde 0x5DCB40); wind_deg gira o vetor do vento em Z. Ex.: `CMP_efe_000,350,1,25,0.2,100,0,200`
+- **108 GlobalLeaves** - Folhas caindo em volta da CAMERA (o emissor segue a posicao da camera + height cm no eixo Z do jogo a cada quadro, 0x3ACB60). Molde 0x5DCB40: range -> +0x08, scale -> +0xF4 (escala uniforme), count_mul multiplica +0x18, gravity_mul multiplica a gravidade (+0x78 = -7), vento = RotZ(wind_deg) * (0,-1,0) * wind_force em +0x90 (3a forca). Ex.: `CMP_efe_000,350,1,25,0.2,100,0,200`
 - **109 Op109** Ex.: `OBJ_ha_000,3,DMY_ha_dmy00,1,1,220,150`
 - **110 Op110** Ex.: `ANM_maptipgim080_n1,maptip.ccs,ANM_maptipgim070_a0,ANM_maptipgim070_a1,DMY_gon00_dmy,DMY_gon00_dmy,30,500,150,DMY_lever070_dmy00,ANM_s806camera01,TEX_stmap02,0.4,-52.5,-11,TEX_0,0.4,-52.5,-11`
 - **111 Op111** Ex.: `OBJ_flo_100_,0,0.7,1,11,16`
@@ -392,10 +392,13 @@ frustum, e varios `Update()` so avancam a animacao nesse caso.
 - **45 SwingObject** `OBJ, DMY, speed, amp` - `fase += speed` (rad/quadro, inicial
   `rand(360)`); `M = RotY(amp * sin(fase)) * Rot(dummy)`, transladada para o dummy.
   Placas e lanternas.
-- **30 HangingPair** `OBJ_a, OBJ_b, DMY|0, offset_z, wind_mul, p5, p6, speed` - a
-  peca `a` fica no dummy e a `b` em `pos + (0, 0, offset_z)`; as duas inclinam com
-  o vetor de vento do cenario (`bg+0x20`, intensidade `bg+0x10`), com rajadas
-  sorteadas (`rand(100) < 6`).
+- **30 HangingPair** `OBJ_a, OBJ_b, DMY|0, offset_z, wind_mul, weight_a, weight_b,
+  gust_speed` - a peca `a` fica no dummy e a `b` em `pos + (0, 0, offset_z)`; as
+  duas inclinam com o vetor de vento do cenario (`bg+0x20`, intensidade `bg+0x10`,
+  minimo 0.2): `angulo = vento * wind_mul * (100 / weight) * |sin(fase)|`, com um
+  `weight` por peca (`+0x138`/`+0x13C`, guardados como `100/weight` em `+0x140`/
+  `+0x144`). Rajadas: `rand(100) < 6` comeca uma de `rand(25)+5` quadros em que
+  `fase += gust_speed` ate `pi/2`; fora dela `fase *= 0.96`.
 - **57 InstancedObject** `OBJ, DMY_base, count, OBJ_hit|0` - um unico `ccModel`
   desenhado `count` vezes, em `DMY_base_a0 .. DMY_base_a<count-1>`. Com `hit`, cada
   instancia ganha um modelo de colisao proprio. E o opcode das arvores.
@@ -406,10 +409,16 @@ frustum, e varios `Update()` so avancam a animacao nesse caso.
   desenho usa 1/4 disso, entao o pano tem `width` x `height` cm. `mode` e a mascara
   das bordas presas: 1 = coluna 0, 2 = ultima coluna, 4 = linha 0 (topo), 8 = ultima
   linha. `Update` usa o vento do cenario (`bg+0x10`, `bg+0x20`).
-- **26 LeafEmitter** `CMP, DMY, range, p3, count_mul` e **108 GlobalLeaves**
-  `CMP, range, p2, count_mul, size_mul, wind_deg, p6, p7` - preenchem uma estrutura
-  de 0x1F0 bytes a partir de moldes fixos (`0x5DC950` / `0x5DCB40`) e chamam
-  `BgData_AddLeafEmitter`. No 108 `wind_deg` gira o vetor base do vento em Z.
+- **26 LeafEmitter** `CMP, DMY, range, scale, count_mul` e **108 GlobalLeaves**
+  `CMP, range, scale, count_mul, gravity_mul, wind_deg, wind_force, height` -
+  preenchem uma estrutura de 0x1F0 bytes a partir de moldes fixos (`0x5DC950` /
+  `0x5DCB40`) e chamam `BgData_AddLeafEmitter` (`0x3BD9C0` -> `0x3BD2B0`). No molde:
+  `+0x08` raio (300), `+0x18` taxa (0.5, vezes `count_mul`), `+0x78` gravidade (-7,
+  vezes `gravity_mul`), `+0x90` vento, `+0xC0` numero de forcas (2 / 3), `+0xF4`
+  escala uniforme do gerador (`scale`, via `0x3561C0` -> `gen+0x150`). No 108 o
+  vento e `RotZ(wind_deg) * (0,-1,0) * wind_force` e o `Update` (`0x3ACB60`) poe o
+  emissor na posicao da camera + `height` cm a cada quadro: as folhas caem em volta
+  de quem olha, nao num ponto do mapa.
 - **74 Bird** `DMY_spawn, trigger, speed, DMY_dest, arquivo.ccs, ANM_idle, ANM_fly`
   - passaro parado em `spawn` tocando `idle`; quando o jogador chega perto voa ate
   `dest` tocando `fly`. O `.ccs` e procurado entre os ja carregados.
@@ -427,8 +436,9 @@ frustum, e varios `Update()` so avancam a animacao nesse caso.
   que `radius` (cm). Com `door` cria a porta animada.
 - **97 SavePoint** `DMY` - carrega de `advgauge` as 4 animacoes
   `ANM_advsave_dodai`, `_a_ef`, `_b_ef`, `_c_ef` e as poe no dummy.
-- **10 Fog** `r, g, b, min, max, near, far`; **11 EnvLight** `a, r, g, b, p4, amb_r,
-  amb_g, amb_b, flag, p9`; **18 LightAnim** `ANM, r, g, b, LGT`; **22 DrawDistance**
+- **10 Fog** `r, g, b, min, max, near, far`; **11 Bloom** `alpha, r, g, b, threshold,
+  src_r, src_g, src_b, enable, blend` (filtro de brilho da tela, nao e luz: objeto
+  de `0x1CD7B0` desenhado por `0x1CDAC0`); **18 LightAnim** `ANM, r, g, b, LGT`; **22 DrawDistance**
   `dist`; **31 LayerBlit** `BLT`; **64 LensRef** `BIN` - ver as notas na tabela.
 
 ## 5. Como o addon do Blender simula o script
