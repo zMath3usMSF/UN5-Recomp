@@ -549,7 +549,8 @@ void VU1Interpreter::jitXgkick(uint32_t qwordAddress)
         }
         if (xgkickMode() == 0 || xgkickCyclesPerQword() == 0u || !xgkickPaced(m_jitHash))
         {
-            checkKickedPacket(m_activeVuData, size, m_xgkick.sourceAddress, m_jitHash);
+            if (xgCheckOn()) // percorre o pacote inteiro: ~6% da thread do VIF1 na luta do UN5
+                checkKickedPacket(m_activeVuData, size, m_xgkick.sourceAddress, m_jitHash);
             copyUpTo(~0u); // o pacote inteiro agora (modo antigo, ou programa fora da lista do ritmo)
         }
     }

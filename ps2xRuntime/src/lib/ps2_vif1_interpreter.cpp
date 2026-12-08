@@ -4,6 +4,7 @@
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
+#include <smmintrin.h>
 
 enum VIFCmd : uint8_t
 {
@@ -33,9 +34,9 @@ namespace
 {
     constexpr uint8_t kGifFmtImage = 2u;
 
-    // UNPACK rapido (sem mascara e CL >= WL, o comum): mesmo resultado do laco generico do processVIF1Data
-    // (campos que o formato nao escreve ficam como estavam, soma da linha nos modos 1/2), sem divisao nem logica
-    // de mascara por vetor. PS2_VIF1_FASTUNPACK=0 volta ao generico.
+    // UNPACK rapido (SSE): mesmo resultado do laco generico do processVIF1Data (campos que o formato nao escreve
+    // ficam como estavam, soma da linha nos modos 1/2, mascara, ciclos de preenchimento com CL < WL), sem divisao
+    // nem decisao por campo. PS2_VIF1_FASTUNPACK=0 volta ao generico.
     bool vif1FastUnpackOn()
     {
         static const bool s_on = [] { const char *e = std::getenv("PS2_VIF1_FASTUNPACK"); return !(e && e[0] == '0'); }();
@@ -54,90 +55,176 @@ namespace
         uint64_t n = 0, bad = 0;
     };
 
-    template <uint32_t VN, uint32_t VL>
-    inline void unpackDecode(const uint8_t *src, uint32_t v[4], bool zeroExtend)
+    // v = o que esta no destino; devolve com os campos do formato trocados. Le so os bytes do vetor.
+    template <uint32_t VN, uint32_t VL, bool ZE>
+    inline __m128i unpackDecode(const uint8_t *src, __m128i v)
     {
         constexpr uint32_t comps = VN + 1u;
+        auto load16 = [&](uint32_t off) { uint16_t r; std::memcpy(&r, src + off, 2); return static_cast<uint32_t>(r); };
+        auto load32 = [&] { int r; std::memcpy(&r, src, 4); return r; };
+        constexpr int keep = comps == 2u ? 0x0F : 0x3F; // palavras de 16 bits escritas (V2: x,y; V3: x,y,z)
+        __m128i x;
         if constexpr (VL == 3u)
         {
-            uint16_t packed;
-            std::memcpy(&packed, src, sizeof(packed));
-            v[0] = packed & 0x1Fu;
-            v[1] = (packed >> 5) & 0x1Fu;
-            v[2] = (packed >> 10) & 0x1Fu;
-            v[3] = (packed >> 15) & 0x01u;
+            const uint32_t p = load16(0);
+            return _mm_setr_epi32(p & 0x1F, (p >> 5) & 0x1F, (p >> 10) & 0x1F, (p >> 15) & 1);
         }
         else if constexpr (VL == 0u)
         {
             if constexpr (comps == 1u)
-            {
-                uint32_t scalar;
-                std::memcpy(&scalar, src, sizeof(scalar));
-                v[0] = v[1] = v[2] = v[3] = scalar;
-            }
+                return _mm_set1_epi32(load32());
+            else if constexpr (comps == 4u)
+                return _mm_loadu_si128(reinterpret_cast<const __m128i *>(src));
             else
-                std::memcpy(v, src, comps * 4u);
+            {
+                x = _mm_loadl_epi64(reinterpret_cast<const __m128i *>(src));
+                if constexpr (comps == 3u)
+                {
+                    int z;
+                    std::memcpy(&z, src + 8, 4);
+                    x = _mm_insert_epi32(x, z, 2);
+                }
+                return _mm_blend_epi16(v, x, keep);
+            }
+        }
+        else if constexpr (VL == 1u)
+        {
+            if constexpr (comps == 4u)
+                x = _mm_loadl_epi64(reinterpret_cast<const __m128i *>(src));
+            else if constexpr (comps == 1u)
+                x = _mm_cvtsi32_si128(static_cast<int>(load16(0)));
+            else
+            {
+                x = _mm_cvtsi32_si128(load32());
+                if constexpr (comps == 3u)
+                    x = _mm_insert_epi16(x, static_cast<int>(load16(4)), 2);
+            }
+            x = ZE ? _mm_cvtepu16_epi32(x) : _mm_cvtepi16_epi32(x);
         }
         else
         {
-            uint32_t tmp[comps];
-            for (uint32_t c = 0; c < comps; ++c)
+            if constexpr (comps == 4u)
+                x = _mm_cvtsi32_si128(load32());
+            else if constexpr (comps == 1u)
+                x = _mm_cvtsi32_si128(src[0]);
+            else if constexpr (comps == 2u)
+                x = _mm_cvtsi32_si128(static_cast<int>(load16(0)));
+            else
+                x = _mm_cvtsi32_si128(static_cast<int>(load16(0) | (static_cast<uint32_t>(src[2]) << 16)));
+            x = ZE ? _mm_cvtepu8_epi32(x) : _mm_cvtepi8_epi32(x);
+        }
+        if constexpr (comps == 1u)
+            return _mm_shuffle_epi32(x, 0);
+        else if constexpr (comps == 4u)
+            return x;
+        else
+            return _mm_blend_epi16(v, x, keep);
+    }
+
+    struct UnpackParams
+    {
+        uint32_t count, vuAddr, cl, wl, mode;
+        bool masked;
+        uint32_t mask;
+        uint32_t *row;
+        const uint32_t *col;
+    };
+
+    template <uint32_t VN, uint32_t VL, bool ZE>
+    void unpackFastT(uint8_t *vu, const uint8_t *src, const UnpackParams &u)
+    {
+        constexpr uint32_t bytesPerVector = VL == 3u ? 2u : (VN + 1u) * (VL == 0u ? 4u : VL == 1u ? 2u : 1u);
+        const bool add = VL != 3u && (u.mode == 1u || u.mode == 2u);
+        const bool diff = add && u.mode == 2u;
+        const uint32_t cl = u.cl, wl = u.wl;
+        __m128i row = _mm_loadu_si128(reinterpret_cast<const __m128i *>(u.row));
+
+        if (!u.masked && cl >= wl)
+        {
+            uint32_t cyc = 0u, blk = 0u;
+            for (uint32_t i = 0; i < u.count; ++i, src += bytesPerVector)
             {
-                if constexpr (VL == 1u)
+                __m128i *dst = reinterpret_cast<__m128i *>(vu + ((u.vuAddr + blk + cyc) & 0x3FFu) * 16u);
+                if (++cyc == wl)
                 {
-                    uint16_t raw;
-                    std::memcpy(&raw, src + c * 2u, sizeof(raw));
-                    tmp[c] = zeroExtend ? static_cast<uint32_t>(raw) : static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(raw)));
+                    cyc = 0u;
+                    blk += cl;
+                }
+                __m128i v = unpackDecode<VN, VL, ZE>(src, _mm_loadu_si128(dst));
+                if (add)
+                {
+                    v = _mm_add_epi32(v, row);
+                    if (diff)
+                        row = v;
+                }
+                _mm_storeu_si128(dst, v);
+            }
+        }
+        else
+        {
+            // por ciclo de mascara (0..3): quais campos vem do dado, da ROW e da COL (o resto fica)
+            __m128i selData[4], selRow[4], selCol[4];
+            for (uint32_t k = 0; k < 4u; ++k)
+            {
+                int d[4], r[4], c[4];
+                for (uint32_t f = 0; f < 4u; ++f)
+                {
+                    const uint32_t spec = u.masked ? (u.mask >> ((k * 4u + f) * 2u)) & 3u : 0u;
+                    d[f] = spec == 0u ? -1 : 0;
+                    r[f] = spec == 1u ? -1 : 0;
+                    c[f] = spec == 2u ? -1 : 0;
+                }
+                selData[k] = _mm_setr_epi32(d[0], d[1], d[2], d[3]);
+                selRow[k] = _mm_setr_epi32(r[0], r[1], r[2], r[3]);
+                selCol[k] = _mm_setr_epi32(c[0], c[1], c[2], c[3]);
+            }
+            uint32_t cyc = 0u, blk = 0u;
+            for (uint32_t i = 0; i < u.count; ++i)
+            {
+                const uint32_t k = cyc < 3u ? cyc : 3u;
+                const bool data = cl >= wl || cyc < cl; // senao: ciclo de preenchimento, sem dado (usa a ROW)
+                __m128i *dst = reinterpret_cast<__m128i *>(vu + ((u.vuAddr + (cl >= wl ? blk + cyc : i)) & 0x3FFu) * 16u);
+                if (++cyc == wl)
+                {
+                    cyc = 0u;
+                    blk += cl;
+                }
+                const __m128i old = _mm_loadu_si128(dst);
+                __m128i sd = selData[k], sr = selRow[k], v = old;
+                if (data)
+                {
+                    v = unpackDecode<VN, VL, ZE>(src, old);
+                    src += bytesPerVector;
+                    if (add)
+                    {
+                        v = _mm_add_epi32(v, row);
+                        if (diff)
+                            row = _mm_blendv_epi8(row, v, sd);
+                    }
                 }
                 else
                 {
-                    const uint8_t raw = src[c];
-                    tmp[c] = zeroExtend ? static_cast<uint32_t>(raw) : static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(raw)));
+                    sr = _mm_or_si128(sr, sd);
+                    sd = _mm_setzero_si128();
                 }
+                __m128i out = _mm_blendv_epi8(old, v, sd);
+                out = _mm_blendv_epi8(out, row, sr);
+                out = _mm_blendv_epi8(out, _mm_set1_epi32(static_cast<int>(u.col[k])), selCol[k]);
+                _mm_storeu_si128(dst, out);
             }
-            if constexpr (comps == 1u)
-                v[0] = v[1] = v[2] = v[3] = tmp[0];
-            else
-                for (uint32_t c = 0; c < comps; ++c)
-                    v[c] = tmp[c];
         }
+        if (diff)
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(u.row), row);
     }
 
-    template <uint32_t VN, uint32_t VL>
-    void unpackFastT(uint8_t *vu, const uint8_t *src, uint32_t count, uint32_t vuAddr, uint32_t cl, uint32_t wl, bool zeroExtend,
-                     uint32_t mode, uint32_t *row)
-    {
-        constexpr uint32_t bytesPerVector = VL == 3u ? 2u : (VN + 1u) * (VL == 0u ? 4u : VL == 1u ? 2u : 1u);
-        const bool add = VL != 3u && (mode == 1u || mode == 2u);
-        uint32_t cyc = 0u, blk = 0u;
-        for (uint32_t i = 0; i < count; ++i, src += bytesPerVector)
-        {
-            uint8_t *dst = vu + ((vuAddr + blk + cyc) & 0x3FFu) * 16u;
-            if (++cyc == wl)
-            {
-                cyc = 0u;
-                blk += cl;
-            }
-            uint32_t v[4];
-            std::memcpy(v, dst, sizeof(v));
-            unpackDecode<VN, VL>(src, v, zeroExtend);
-            if (add)
-                for (uint32_t f = 0; f < 4u; ++f)
-                {
-                    v[f] += row[f];
-                    if (mode == 2u)
-                        row[f] = v[f];
-                }
-            std::memcpy(dst, v, sizeof(v));
-        }
-    }
-
-    bool unpackFast(uint8_t *vu, const uint8_t *src, uint32_t vn, uint32_t vl, uint32_t count, uint32_t vuAddr, uint32_t cl,
-                    uint32_t wl, bool zeroExtend, uint32_t mode, uint32_t *row)
+    bool unpackFast(uint8_t *vu, const uint8_t *src, uint32_t vn, uint32_t vl, bool zeroExtend, const UnpackParams &u)
     {
 #define UN5_UNPACK_CASE(N, L)                                                                                   \
     case (L << 2) | N:                                                                                          \
-        unpackFastT<N, L>(vu, src, count, vuAddr, cl, wl, zeroExtend, mode, row);                               \
+        if (zeroExtend)                                                                                         \
+            unpackFastT<N, L, true>(vu, src, u);                                                                \
+        else                                                                                                    \
+            unpackFastT<N, L, false>(vu, src, u);                                                               \
         return true;
         switch ((vl << 2) | vn)
         {
@@ -958,18 +1045,19 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
 
             static FastUnpackCheck *s_check = vif1FastUnpackCheck() ? new FastUnpackCheck() : nullptr;
             bool checkFast = false;
-            if (m_vu1Data && totalBytes > 0u && !maskEnable && cl >= wl && vif1FastUnpackOn())
+            if (m_vu1Data && totalBytes > 0u && vif1FastUnpackOn())
             {
+                UnpackParams u{writeVectorCount, vuAddr, cl, wl, vif1_regs.mode & 3u, maskEnable, vif1_regs.mask,
+                               vif1_regs.row, vif1_regs.col};
                 if (s_check)
                 {
                     // resultado do rapido em s_check, a memoria real segue pelo generico abaixo e e comparada no fim
                     std::memcpy(s_check->vu, m_vu1Data, sizeof(s_check->vu));
                     std::memcpy(s_check->row, vif1_regs.row, sizeof(s_check->row));
-                    checkFast = unpackFast(s_check->vu, data + pos, vn, vl, writeVectorCount, vuAddr, cl, wl, zeroExtend,
-                                           vif1_regs.mode & 3u, s_check->row);
+                    u.row = s_check->row;
+                    checkFast = unpackFast(s_check->vu, data + pos, vn, vl, zeroExtend, u);
                 }
-                else if (unpackFast(m_vu1Data, data + pos, vn, vl, writeVectorCount, vuAddr, cl, wl, zeroExtend, vif1_regs.mode & 3u,
-                                    vif1_regs.row))
+                else if (unpackFast(m_vu1Data, data + pos, vn, vl, zeroExtend, u))
                 {
                     pos += totalBytes;
                     continue;
@@ -1181,7 +1269,7 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
                 if (!same && ++s_check->bad <= 20u)
                     std::fprintf(stderr, "[vif1 unpack] rapido diferente: vn=%u vl=%u num=%u cl=%u wl=%u modo=%u addr=0x%x\n", vn, vl,
                                  writeVectorCount, cl, wl, vif1_regs.mode & 3u, vuAddr);
-                if ((s_check->n & 0xFFFFFu) == 0u)
+                if ((s_check->n & 0xFFFFu) == 0u)
                     std::fprintf(stderr, "[vif1 unpack] %llu conferidos, %llu diferentes\n", static_cast<unsigned long long>(s_check->n),
                                  static_cast<unsigned long long>(s_check->bad));
             }
