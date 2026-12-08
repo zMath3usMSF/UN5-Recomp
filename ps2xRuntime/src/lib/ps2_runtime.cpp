@@ -2181,14 +2181,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
 
 // [diag] PS2_CALL_ORDER=arquivo: grava a primeira chamada de cada funcao (ordem, alvo, origem) para saber o que o jogo
 // executa e em que ordem (priorizar a decompilacao).
-static std::FILE *ps2CallOrderFile()
+static std::FILE *const g_ps2CallOrderFile = []() -> std::FILE *
 {
-    static std::FILE *f = []() -> std::FILE *
-    {
-        const char *e = std::getenv("PS2_CALL_ORDER");
-        return (e && e[0]) ? std::fopen(e, "w") : nullptr;
-    }();
-    return f;
+    const char *e = std::getenv("PS2_CALL_ORDER");
+    return (e && e[0]) ? std::fopen(e, "w") : nullptr;
+}();
+static inline std::FILE *ps2CallOrderFile()
+{
+    return g_ps2CallOrderFile; // sem static local: e consultado a cada chamada do jogo
 }
 static void ps2CallOrderRecord(uint32_t target, uint32_t source)
 {
@@ -2273,7 +2273,16 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
         return false;
     }
 
-    if (!hasFunction(targetPc))
+    // caso comum: uma consulta so a tabela (antes hasFunction + lookupFunction)
+    RecompiledFunction targetFn = nullptr;
+    {
+        uint32_t slot = 0u;
+        if (generatedFunctionTableSlot(targetPc, slot))
+            targetFn = g_ps2RecompiledFunctionTable[slot];
+    }
+    if (targetFn)
+        pushDispatchPc(targetPc);
+    else if (!hasFunction(targetPc))
     {
         reportMissingFunction(rdram, ctx, targetPc, sourcePc, kind, debugName);
 
@@ -2295,7 +2304,8 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
         return false;
     }
 
-    RecompiledFunction targetFn = lookupFunction(targetPc);
+    if (!targetFn)
+        targetFn = lookupFunction(targetPc);
     const uint32_t entryPc = ctx->pc;
     targetFn(rdram, ctx, this);
     if (g_ps2FlowRingOn)

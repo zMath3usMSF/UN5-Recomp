@@ -4124,3 +4124,83 @@ int un5FpsMapSw(int bit)
     }();
     return (mask & bit) != 0;
 }
+
+// [desempenho] Aritmetica de double do jogo: a libgcc do EE faz tudo por software (dpadd/dpsub/dpmul/dpdiv/litodp com
+// __unpack_d/__pack_d, ~3% da GameThread na luta a 120 fps). Com operandos e resultado normais (ou zero exato) a conta
+// nativa em arredondamento para o mais proximo da o mesmo resultado IEEE; qualquer outro caso (NaN, infinito,
+// denormal, os dois operandos zero, resultado zero que nao e exato) segue pela funcao original. PS2_UN5_DPNATIVE=0 desliga.
+void dpadd_0x172540(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void dpsub_0x172598(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void dpmul_0x172600(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void dpdiv_0x172888(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void litodp_0x172b38(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+namespace
+{
+    inline bool dpNormal(uint64_t b)
+    {
+        const uint32_t e = static_cast<uint32_t>(b >> 52) & 0x7FFu;
+        return e != 0u && e != 0x7FFu;
+    }
+    inline bool dpZero(uint64_t b) { return (b << 1) == 0u; }
+    inline void dpReturn(R5900Context *ctx, uint64_t v)
+    {
+        ctx->r[2] = _mm_castpd_si128(_mm_move_sd(_mm_castsi128_pd(ctx->r[2]), _mm_castsi128_pd(_mm_cvtsi64_si128(static_cast<int64_t>(v)))));
+        ctx->pc = static_cast<uint32_t>(_mm_cvtsi128_si32(ctx->r[31]));
+    }
+
+    template <int OP> // 0 soma, 1 subtracao, 2 multiplicacao, 3 divisao
+    void dpNativeHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint64_t ab = static_cast<uint64_t>(_mm_cvtsi128_si64(ctx->r[4]));
+        const uint64_t bb = static_cast<uint64_t>(_mm_cvtsi128_si64(ctx->r[5]));
+        const bool an = dpNormal(ab), bn = dpNormal(bb);
+        const bool ok = OP == 3 ? (an && bn) : ((an || dpZero(ab)) && (bn || dpZero(bb)) && (an || bn));
+        if (ok)
+        {
+            const unsigned int csr = _mm_getcsr();
+            const bool setCsr = (csr & 0xFFC0u) != 0x1F80u;
+            if (setCsr)
+                _mm_setcsr(0x1F80u);
+            const __m128d a = _mm_castsi128_pd(_mm_cvtsi64_si128(static_cast<int64_t>(ab)));
+            const __m128d b = _mm_castsi128_pd(_mm_cvtsi64_si128(static_cast<int64_t>(bb)));
+            const __m128d r = OP == 0 ? _mm_add_sd(a, b) : OP == 1 ? _mm_sub_sd(a, b) : OP == 2 ? _mm_mul_sd(a, b) : _mm_div_sd(a, b);
+            if (setCsr)
+                _mm_setcsr(csr);
+            const uint64_t rb = static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_castpd_si128(r)));
+            // zero: exato na soma/subtracao de normais (x - x) e na multiplicacao por zero; fora disso e underflow
+            if (dpNormal(rb) || (dpZero(rb) && (OP <= 1 || (OP == 2 && !(an && bn)))))
+            {
+                dpReturn(ctx, rb);
+                return;
+            }
+        }
+        (OP == 0 ? dpadd_0x172540 : OP == 1 ? dpsub_0x172598 : OP == 2 ? dpmul_0x172600 : dpdiv_0x172888)(rdram, ctx, runtime);
+    }
+
+    void litodpNativeHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const int64_t v = _mm_cvtsi128_si64(ctx->r[4]);
+        if (v != static_cast<int64_t>(static_cast<int32_t>(v)))
+        {
+            litodp_0x172b38(rdram, ctx, runtime);
+            return;
+        }
+        const double d = static_cast<double>(static_cast<int32_t>(v)); // exato
+        uint64_t rb;
+        std::memcpy(&rb, &d, sizeof(rb));
+        dpReturn(ctx, rb);
+    }
+
+    void applyUn5DpNative(PS2Runtime &runtime)
+    {
+        if (const char *e = std::getenv("PS2_UN5_DPNATIVE"); e && e[0] == '0')
+            return;
+        runtime.replaceFunction(0x00172540u, &dpNativeHook<0>);
+        runtime.replaceFunction(0x00172598u, &dpNativeHook<1>);
+        runtime.replaceFunction(0x00172600u, &dpNativeHook<2>);
+        runtime.replaceFunction(0x00172888u, &dpNativeHook<3>);
+        runtime.replaceFunction(0x00172B38u, &litodpNativeHook);
+        std::fprintf(stderr, "[UN5] double nativo: dpadd/dpsub/dpmul/dpdiv/litodp (PS2_UN5_DPNATIVE=0 desliga)\n");
+    }
+}
+PS2_REGISTER_GAME_OVERRIDE("UN5 double nativo", "SLES_556.05", 0x00100008u, 0u, applyUn5DpNative);

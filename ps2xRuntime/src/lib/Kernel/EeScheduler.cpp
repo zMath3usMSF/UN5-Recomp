@@ -739,12 +739,26 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
     return false;
 }
 
+extern bool g_ps2EeTimerBatch, g_ps2EeTimerForce; // ps2_memory.cpp
+extern uint64_t g_ps2EeTimerPending, g_ps2EeTimerBudget;
+extern uint32_t g_ps2EeTimerIrq;
+extern uint64_t g_ps2IopLocalEe, g_ps2IopLocalEeLimit; // iop_subsystem.cpp
+
 void EeScheduler::accountCycles(uint32_t cycles) noexcept
 {
     const uint64_t elapsed = std::max<uint64_t>(1u, cycles);
     m_eeCycle += elapsed;
-    m_pendingEeTimerInterrupts |= m_runtime.memory().advanceEeTimers(elapsed);
-    m_runtime.advanceIopEeCycles(elapsed);
+    // caso comum sem chamadas (era ~5% da GameThread na luta a 120 fps): o mesmo que advanceEeTimers e
+    // IopSubsystem::runEeCycles fazem enquanto o acumulado nao chega ao limite
+    if (g_ps2EeTimerBatch && g_ps2EeTimerBudget != 0u && g_ps2EeTimerIrq == 0u && !g_ps2EeTimerForce &&
+        g_ps2EeTimerPending + elapsed < g_ps2EeTimerBudget)
+        g_ps2EeTimerPending += elapsed;
+    else
+        m_pendingEeTimerInterrupts |= m_runtime.memory().advanceEeTimers(elapsed);
+    if (g_ps2IopLocalEe + elapsed < g_ps2IopLocalEeLimit)
+        g_ps2IopLocalEe += elapsed;
+    else
+        m_runtime.advanceIopEeCycles(elapsed);
     if (m_pendingEeTimerInterrupts != 0u)
     {
         m_checkpointPending.store(true, std::memory_order_release);

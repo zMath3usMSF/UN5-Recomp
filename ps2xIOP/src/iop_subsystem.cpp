@@ -19,6 +19,11 @@
 #include <unordered_set>
 #include <utility>
 
+// So a thread do EE: ciclos ainda nao repassados a thread do IOP (evita um atomico por checkpoint). Globais para o
+// EeScheduler::accountCycles acumular sem chamada enquanto nao chega ao limite (0 = sem thread: sempre chama).
+uint64_t g_ps2IopLocalEe = 0u;
+uint64_t g_ps2IopLocalEeLimit = 0u;
+
 namespace ps2x::iop
 {
     namespace
@@ -124,7 +129,6 @@ namespace ps2x::iop
         std::atomic<bool> stopping{false};
         std::thread worker;
         const bool threaded = iopThreadRequested();
-        uint64_t localEe = 0u; // so a thread do EE: ciclos ainda nao repassados (evita um atomico por checkpoint)
         static constexpr uint64_t kPublishEeCycles = 4096u;
 
         void runPendingLocked()
@@ -199,6 +203,8 @@ namespace ps2x::iop
     IopSubsystem::IopSubsystem(IopHost &host)
         : m_impl(std::make_unique<Impl>(host))
     {
+        g_ps2IopLocalEe = 0u;
+        g_ps2IopLocalEeLimit = m_impl->threaded ? Impl::kPublishEeCycles : 0u;
     }
 
     IopSubsystem::~IopSubsystem() = default;
@@ -209,7 +215,7 @@ namespace ps2x::iop
     {
         m_impl->stopWorker();
         m_impl->pendingEe.store(0u);
-        m_impl->localEe = 0u;
+        g_ps2IopLocalEe = 0u;
         m_impl->moduleManager.reset();
         m_impl->loadOutcomes.clear();
         m_impl->loggedLoadPaths.clear();
@@ -315,11 +321,11 @@ namespace ps2x::iop
             impl.emulator.runEeCycles(eeCycles);
             return;
         }
-        impl.localEe += eeCycles;
-        if (impl.localEe >= Impl::kPublishEeCycles)
+        g_ps2IopLocalEe += eeCycles;
+        if (g_ps2IopLocalEe >= Impl::kPublishEeCycles)
         {
-            impl.addEeCycles(impl.localEe);
-            impl.localEe = 0u;
+            impl.addEeCycles(g_ps2IopLocalEe);
+            g_ps2IopLocalEe = 0u;
         }
     }
 

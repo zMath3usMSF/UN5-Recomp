@@ -832,48 +832,49 @@ bool PS2Memory::initialize(size_t ramSize)
 // na luta a 60 fps). Os ciclos ficam acumulados ate o proximo evento de timer possivel (no maximo kEeTimerMaxBatch)
 // e o avanco de verdade roda uma vez so. Leitura/escrita de registrador de timer aplica o pendente antes.
 // PS2_EE_TIMER_BATCH=0 volta ao avanco a cada chamada. So a GameThread mexe nos timers.
+// Sem namespace anonimo: o EeScheduler::accountCycles faz o caso comum (so acumular) sem chamar advanceEeTimers.
+bool g_ps2EeTimerBatch = [] { const char *e = std::getenv("PS2_EE_TIMER_BATCH"); return !(e && e[0] == '0'); }();
+uint64_t g_ps2EeTimerPending = 0u; // ciclos ainda nao aplicados aos timers
+uint64_t g_ps2EeTimerBudget = 0u;  // aplica quando o pendente chega aqui (0 = recalcula)
+uint32_t g_ps2EeTimerIrq = 0u;     // interrupcoes de um flush fora do escalonador, entregues na proxima chamada
+bool g_ps2EeTimerForce = false;
 namespace
 {
     constexpr uint64_t kEeTimerMaxBatch = 2048u;
-    const bool s_eeTimerBatch = [] { const char *e = std::getenv("PS2_EE_TIMER_BATCH"); return !(e && e[0] == '0'); }();
-    uint64_t s_eeTimerPending = 0u; // ciclos ainda nao aplicados aos timers
-    uint64_t s_eeTimerBudget = 0u;  // aplica quando o pendente chega aqui (0 = recalcula)
-    uint32_t s_eeTimerIrq = 0u;     // interrupcoes de um flush fora do escalonador, entregues na proxima chamada
-    bool s_eeTimerForce = false;
 
     void flushEeTimers(PS2Memory &memory) noexcept
     {
-        if (s_eeTimerPending == 0u)
+        if (g_ps2EeTimerPending == 0u)
             return;
-        s_eeTimerForce = true;
-        s_eeTimerIrq |= memory.advanceEeTimers(0u);
-        s_eeTimerForce = false;
+        g_ps2EeTimerForce = true;
+        g_ps2EeTimerIrq |= memory.advanceEeTimers(0u);
+        g_ps2EeTimerForce = false;
     }
 }
 
 void PS2Memory::resetEeTimers() noexcept
 {
     m_eeTimers = {};
-    s_eeTimerPending = 0u;
-    s_eeTimerBudget = 0u;
-    s_eeTimerIrq = 0u;
+    g_ps2EeTimerPending = 0u;
+    g_ps2EeTimerBudget = 0u;
+    g_ps2EeTimerIrq = 0u;
 }
 
 uint32_t PS2Memory::advanceEeTimers(uint64_t eeCycles) noexcept
 {
     uint32_t carried = 0u;
-    if (s_eeTimerBatch)
+    if (g_ps2EeTimerBatch)
     {
-        if (s_eeTimerBudget == 0u) // pendente zerado: distancia ate o proximo evento a partir de agora
-            s_eeTimerBudget = std::min<uint64_t>(kEeTimerMaxBatch, cyclesUntilNextEeTimerInterrupt());
-        s_eeTimerPending += eeCycles;
-        carried = s_eeTimerIrq;
-        s_eeTimerIrq = 0u;
-        if (!s_eeTimerForce && s_eeTimerPending < s_eeTimerBudget)
+        if (g_ps2EeTimerBudget == 0u) // pendente zerado: distancia ate o proximo evento a partir de agora
+            g_ps2EeTimerBudget = std::min<uint64_t>(kEeTimerMaxBatch, cyclesUntilNextEeTimerInterrupt());
+        g_ps2EeTimerPending += eeCycles;
+        carried = g_ps2EeTimerIrq;
+        g_ps2EeTimerIrq = 0u;
+        if (!g_ps2EeTimerForce && g_ps2EeTimerPending < g_ps2EeTimerBudget)
             return carried;
-        eeCycles = s_eeTimerPending;
-        s_eeTimerPending = 0u;
-        s_eeTimerBudget = 0u;
+        eeCycles = g_ps2EeTimerPending;
+        g_ps2EeTimerPending = 0u;
+        g_ps2EeTimerBudget = 0u;
     }
     if (eeCycles == 0u)
     {
@@ -989,7 +990,7 @@ uint64_t PS2Memory::cyclesUntilNextEeTimerInterrupt() const noexcept
         nearest = std::min(nearest, std::max<uint64_t>(1u, cycles));
     }
     if (nearest != std::numeric_limits<uint64_t>::max()) // ciclos acumulados ainda nao aplicados (advanceEeTimers)
-        nearest = nearest > s_eeTimerPending ? nearest - s_eeTimerPending : 1u;
+        nearest = nearest > g_ps2EeTimerPending ? nearest - g_ps2EeTimerPending : 1u;
     return nearest;
 }
 
