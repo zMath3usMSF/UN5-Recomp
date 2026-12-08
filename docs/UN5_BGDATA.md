@@ -283,7 +283,7 @@ Tipos de campo: `obj anm cmp eff tex blt bin lgt` = nome de chunk com esse prefi
 - **3 Effect** - EFF_ no dummy. Ex.: `EFF_efe_020_,DMY_efe_dmy00_a0,0.3,1`
 - **4 EffectB** - Variante do 3. Ex.: `EFF_efe_020_,DMY_efe_dmy00_a0,0.3,1`
 - **5 TreeClump** - Arvore em clump (CMP_ki) com galhos OBJ_eda. Ex.: `CMP_ki_000_,DMY_dummy_ki00,OBJ_eda_000,26,0,0,1`
-- **6 Flag** - Pano simulado (classe em +0x60, 0x3C4310/0x3C4460) texturizado com TEX_. width/height sao multiplicados por 4 no codigo. Ex.: `TEX_s000art96,DMY_hata_dmy00,5,65,170,400,-100,0.0015,1000,50,6,4`
+- **6 Flag** - Pano simulado (0x3C4460 / 0x3C29E0) texturizado com TEX_: grade de segs_x x segs_y pontos no plano XZ do dummy, centrada nele, com width x height cm (simulada 4x maior e desenhada a 1/4). mode = bordas presas: 1 esquerda, 2 direita, 4 topo, 8 base. Ex.: `TEX_s000art96,DMY_hata_dmy00,5,65,170,400,-100,0.0015,1000,50,6,4`
 - **7 Grass** - Capim: instancias em '<dummy>_a<i>' com balanco. Ex.: `OBJ_kusa_002,DMY_ku02_dmy,3,90,50,160,0.60,80,2`
 - **8 RotatingObject** - Gira em Z: angulo inicial em graus (-1 = aleatorio), speed em rad/quadro. So atualiza quando esta na tela. Ex.: `OBJ_cld_000_,0,1.0,-1.0,0.0005`
 - **9 Nop9** - Funcao vazia.
@@ -374,7 +374,9 @@ Tipos de campo: `obj anm cmp eff tex blt bin lgt` = nome de chunk com esse prefi
 
 ## 4. Opcodes confirmados, em detalhe
 
-Posicoes e rotacoes saem do dummy (`pos = chunk+0x10`, `rot = chunk+0x20`). Em
+Posicoes e rotacoes saem do dummy (`pos = chunk+0x10`, `rot = chunk+0x20`). O
+modelo e desenhado em coordenadas locais nessa matriz: a posicao do osso do `OBJ_`
+no clump (onde o artista o deixou no Max) **nao** entra. Em
 todos os objetos com modelo, `Draw()` so desenha se a caixa do modelo estiver no
 frustum, e varios `Update()` so avancam a animacao nesse caso.
 
@@ -398,8 +400,12 @@ frustum, e varios `Update()` so avancam a animacao nesse caso.
   desenhado `count` vezes, em `DMY_base_a0 .. DMY_base_a<count-1>`. Com `hit`, cada
   instancia ganha um modelo de colisao proprio. E o opcode das arvores.
 - **6 Flag** `TEX, DMY, mode, width, height, wind..., segs_x, segs_y` - pano
-  simulado de `segs_x` x `segs_y` celulas texturizado com `TEX_`, preso na matriz do
-  dummy; `Update` usa o vento do cenario (`bg+0x10`, `bg+0x20`).
+  simulado de `segs_x` x `segs_y` **pontos** texturizado com `TEX_`, no plano XZ da
+  matriz do dummy e **centrado** nele: `x = -W/2 + i*W/(segs_x-1)`,
+  `z = +H/2 - j*H/(segs_y-1)` com `W = 4*width`, `H = 4*height` (`0x3C29E0`); o
+  desenho usa 1/4 disso, entao o pano tem `width` x `height` cm. `mode` e a mascara
+  das bordas presas: 1 = coluna 0, 2 = ultima coluna, 4 = linha 0 (topo), 8 = ultima
+  linha. `Update` usa o vento do cenario (`bg+0x10`, `bg+0x20`).
 - **26 LeafEmitter** `CMP, DMY, range, p3, count_mul` e **108 GlobalLeaves**
   `CMP, range, p2, count_mul, size_mul, wind_deg, p6, p7` - preenchem uma estrutura
   de 0x1F0 bytes a partir de moldes fixos (`0x5DC950` / `0x5DCB40`) e chamam
@@ -433,11 +439,11 @@ Arquivos: `ccs_lib/ccsBgdata.py` (parser/serializador exato), `ccs_lib/bgdataOps
 
 | No jogo | No Blender |
 |---|---|
-| objeto posicionado num `DMY_` | constraint *Copy Transforms* (Before Original) apontando para o empty do dummy; escala/deslocamento do script nos *delta transforms*. Mexer no dummy move o que o script poe nele |
+| objeto posicionado num `DMY_` | constraint *Copy Transforms* (Before Original) apontando para o empty do dummy; escala/deslocamento do script nos *delta transforms*. Mexer no dummy move o que o script poe nele. Se o osso do modelo nao esta na origem, o objeto recebe a inversa do osso e segue um pivo (`BgNNN_pivot`) no dummy |
 | um modelo desenhado em varios dummies (57, 7, 61, 100, 116) | 1o uso = objeto importado; os demais = copias ligadas (mesma malha) na colecao `<script> Map` |
 | giro / balanco / pendulo (8, 23, 45, 30) | drivers em `delta_rotation_euler` com a formula do jogo, em quadros de 30/s convertidos para o fps da cena |
 | `ANM_` (2, 91, portas, passaros, save) | a action em ciclo; uma animacao move varios objetos (um *slot* por objeto), todos copiados juntos por instancia |
-| pano (6) | grade `segs_x` x `segs_y` com a `TEX_` e um modificador *Wave* (previa, nao e a simulacao do jogo) |
+| pano (6) | grade centrada no dummy com o tamanho real e a `TEX_`; modificador *Wave* pesado por um grupo de vertices que vale 0 nas bordas presas (previa, nao e a simulacao do jogo) |
 | transicao de mapa (51-54, 105) | esfera com o raio real ou quadrilatero dos 4 dummies, setas de chegada (`stand`, `camera`), linha de saida (`line_a0..a7`) e botao *Open Destination Map* |
 | passaro (73-75), quebravel (63, 104) | gatilho com o raio real + botoes *Preview Fly* / *Preview Break* |
 | nevoa, luz, distancia (10, 11, 18, 22) | propriedades do CCS Scene Manager |
