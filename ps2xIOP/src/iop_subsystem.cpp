@@ -23,6 +23,7 @@
 // EeScheduler::accountCycles acumular sem chamada enquanto nao chega ao limite (0 = sem thread: sempre chama).
 uint64_t g_ps2IopLocalEe = 0u;
 uint64_t g_ps2IopLocalEeLimit = 0u;
+static std::atomic<int> g_ps2IopLockWaiters{0}; // threads esperando o mutex do emulador
 
 namespace ps2x::iop
 {
@@ -158,6 +159,10 @@ namespace ps2x::iop
                         std::lock_guard<std::recursive_mutex> lock(mutex);
                         emulator.runEeCycles(chunk);
                     }
+                    // quem espera o mutex (o EE num SIF/RPC) passa na frente: o mutex nao e justo e esta thread o
+                    // retomava em seguida, deixando o EE parado por varios pedacos (~2,5% da GameThread na luta)
+                    for (int spin = 0; g_ps2IopLockWaiters.load(std::memory_order_acquire) != 0 && spin < 4096; ++spin)
+                        std::this_thread::yield();
                     take -= chunk;
                 }
             }
@@ -194,8 +199,12 @@ namespace ps2x::iop
             explicit IopLock(std::recursive_mutex &m)
                 : lock(m, std::defer_lock)
             {
-                if (iopThreadRequested())
+                if (iopThreadRequested() && !lock.try_lock())
+                {
+                    g_ps2IopLockWaiters.fetch_add(1, std::memory_order_acq_rel);
                     lock.lock();
+                    g_ps2IopLockWaiters.fetch_sub(1, std::memory_order_acq_rel);
+                }
             }
         };
     }

@@ -1730,8 +1730,9 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
     m_activeGs = &gs;
     m_activeMemory = memory;
 
-    const int previousRoundingMode = std::fegetround();
-    const bool useVuRounding = std::fesetround(FE_TOWARDZERO) == 0;
+    // arredondamento para zero direto no MXCSR (fegetround/fesetround custavam ~1% da thread do VIF1; o codigo e SSE)
+    const unsigned int previousCsr = _mm_getcsr();
+    _mm_setcsr(previousCsr | 0x6000u);
     const uint64_t budgetEnd = m_cycle + maxCycles;
     const uint64_t un5StartCycle = m_cycle;
     const uint32_t un5StartPc = m_state.pc;
@@ -2043,8 +2044,7 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
         m_pendingHaltT = false;
     }
     m_state.cycles = m_cycle;
-    if (useVuRounding && previousRoundingMode != -1)
-        std::fesetround(previousRoundingMode);
+    _mm_setcsr((_mm_getcsr() & ~0x6000u) | (previousCsr & 0x6000u));
     if (ringRun)
     {
         // so entram execucoes cuja saida tem 8+ quads RGBA ciano (0,251..255,255,a): os fios do Kankuro TS

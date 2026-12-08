@@ -650,7 +650,11 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
             if (m_vif1PendingPath2ImageQwc != 0u)
             {
                 const uint32_t chunkQw = std::min<uint32_t>(m_vif1PendingPath2ImageQwc, qw);
-                std::vector<uint8_t> imagePacket(16u + static_cast<size_t>(chunkQw) * 16u, 0u);
+                // buffer reaproveitado (so cresce): antes um vector novo e zerado a cada pedaco de imagem
+                static thread_local std::vector<uint8_t> imagePacket;
+                if (imagePacket.size() < 16u + static_cast<size_t>(chunkQw) * 16u)
+                    imagePacket.resize(16u + static_cast<size_t>(chunkQw) * 16u);
+                std::memset(imagePacket.data(), 0, 16u);
                 const uint64_t imageTag =
                     static_cast<uint64_t>(chunkQw & 0x7FFFu) |
                     ((m_vif1PendingPath2ImageQwc == chunkQw) ? (1ull << 15) : 0ull) |
@@ -658,7 +662,7 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
                 std::memcpy(imagePacket.data(), &imageTag, sizeof(imageTag));
                 std::memcpy(imagePacket.data() + 16u, p, static_cast<size_t>(chunkQw) * 16u);
                 un5RecordDirect(1u, cmd, p, chunkQw, m_vif1PendingPath2ImageQwc - chunkQw);
-                submitGifPacket(GifPathId::Path2, imagePacket.data(), static_cast<uint32_t>(imagePacket.size()), true, m_vif1PendingPath2DirectHl);
+                submitGifPacket(GifPathId::Path2, imagePacket.data(), 16u + chunkQw * 16u, true, m_vif1PendingPath2DirectHl);
                 p += chunkQw * 16u;
                 qw -= chunkQw;
                 m_vif1PendingPath2ImageQwc -= chunkQw;
