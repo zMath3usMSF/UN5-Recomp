@@ -424,3 +424,30 @@ frustum, e varios `Update()` so avancam a animacao nesse caso.
 - **10 Fog** `r, g, b, min, max, near, far`; **11 EnvLight** `a, r, g, b, p4, amb_r,
   amb_g, amb_b, flag, p9`; **18 LightAnim** `ANM, r, g, b, LGT`; **22 DrawDistance**
   `dist`; **31 LayerBlit** `BLT`; **64 LensRef** `BIN` - ver as notas na tabela.
+
+## 5. Como o addon do Blender simula o script
+
+Arquivos: `ccs_lib/ccsBgdata.py` (parser/serializador exato), `ccs_lib/bgdataOps.py`
+(esta tabela), `bgdata.py` (painel "Map (BgData)" no CCS Scene Manager),
+`bgdataBuild.py` (montador), `importerBgdata.py` (gancho do importer).
+
+| No jogo | No Blender |
+|---|---|
+| objeto posicionado num `DMY_` | constraint *Copy Transforms* (Before Original) apontando para o empty do dummy; escala/deslocamento do script nos *delta transforms*. Mexer no dummy move o que o script poe nele |
+| um modelo desenhado em varios dummies (57, 7, 61, 100, 116) | 1o uso = objeto importado; os demais = copias ligadas (mesma malha) na colecao `<script> Map` |
+| giro / balanco / pendulo (8, 23, 45, 30) | drivers em `delta_rotation_euler` com a formula do jogo, em quadros de 30/s convertidos para o fps da cena |
+| `ANM_` (2, 91, portas, passaros, save) | a action em ciclo; uma animacao move varios objetos (um *slot* por objeto), todos copiados juntos por instancia |
+| pano (6) | grade `segs_x` x `segs_y` com a `TEX_` e um modificador *Wave* (previa, nao e a simulacao do jogo) |
+| transicao de mapa (51-54, 105) | esfera com o raio real ou quadrilatero dos 4 dummies, setas de chegada (`stand`, `camera`), linha de saida (`line_a0..a7`) e botao *Open Destination Map* |
+| passaro (73-75), quebravel (63, 104) | gatilho com o raio real + botoes *Preview Fly* / *Preview Break* |
+| nevoa, luz, distancia (10, 11, 18, 22) | propriedades do CCS Scene Manager |
+| `.ccs` externos (`stcmn.ccs`, `adveffect.ccs`, `advgauge`) | procurados na pasta `ROFS` do arquivo e importados antes da montagem |
+
+O painel lista os comandos (filtro por comportamento, campos nomeados), deixa
+editar/duplicar/reordenar, troca entre os scripts do arquivo (`bgdatas000` /
+`pbgdatas000`) e grava de volta no `.ccs` (*Save Script to CCS* troca so os chunks
+editados; sem edicao o arquivo sai identico). *Clear Map* desfaz tudo, e o
+exporter suspende a montagem para nao deslocar a geometria.
+
+Testes sem interface: `python tests/test_bgdata_roundtrip.py` (168 scripts
+byte a byte) e `blender -b --factory-startup --python tests/headless_map.py`.
