@@ -257,11 +257,12 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @replace BTL:0x897324
     ctx->f[0] = ctx->f[1] - ctx->f[0] / (float)(1 << g_un5FpsShift);
 
-# Widescreen: a roda de modos (desenho 0x396460: escala 0.95, giro, translacao (-140, 50, 0) de 0x5b8a40) encosta na
-# borda esquerda do 4:3; no 16:9 sobrava a faixa do fundo a esquerda: x - 32 (85.33 = borda do 16:9 jogava a roda para fora;
-# a translacao nao e 1 unidade = 1 pixel, ~3.3 px de 1920 por unidade).
+# Widescreen: a roda de modos (desenho 0x396460: escala 0.95, giro, translacao (-140, 50, 0) de 0x5b8a40) usa os valores
+# do mod do usuario (UN6 SLUS_556.06.ELF: 0x5b8a40 = -156, 0x5b8a44 = 24).
 @replace 0x396498
-    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 2), 0xFFFF8A40u)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[3] = f - (un5WideOn() ? 32.0f : 0.0f); }
+    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 2), 0xFFFF8A40u)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[3] = un5WideOn() ? -156.0f : f; }
+@replace 0x3964a0
+    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 2), 0xFFFF8A44u)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[2] = un5WideOn() ? 24.0f : f; }
 # Menu principal (update 0x396b90; +0x30 gatilho, +0x34 repeticao, +0x38 segurado, P1|P2): roda de modos. Segurar
 # cima/baixo (0x396340, segurado) so anda com a roda (+0x28) a menos de 0.1 do lugar; cada passo poe +-1.0 e o passo
 # linear 0x398bb0 (alvo f12, passo f13 por quadro: 0.1 na roda, 0.3 em 0x39ae40) a traz de volta. Passo / k.
