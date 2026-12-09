@@ -89,8 +89,7 @@ namespace vif1async
                 --s.inFlight;
                 g_inFlight.store(s.inFlight, std::memory_order_release);
                 g_completed.fetch_add(1u, std::memory_order_acq_rel);
-                if (s.inFlight == 0u)
-                    s.idle.notify_all();
+                s.idle.notify_all(); // tambem acorda quem espera so a fila baixar (ps2Vif1AsyncFenceDepth)
             }
             if (g_notify)
                 g_notify();
@@ -311,6 +310,26 @@ void ps2Vif1AsyncFenceVifOnly()
     {
         std::unique_lock<std::mutex> lock(s.m);
         s.idle.wait(lock, [&] { return s.inFlight == 0u; });
+    }
+    g_fenceNs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                  std::chrono::steady_clock::now() - t0).count()),
+                        std::memory_order_relaxed);
+    g_fenceCount.fetch_add(1u, std::memory_order_relaxed);
+}
+
+// O EE so espera enquanto houver mais de maxInFlight cadeias na thread do VIF1 (na fila + rodando). Usado pelo
+// sceGsSyncPath: a cadeia do quadro anterior pode terminar enquanto o EE monta o proximo (os outros pontos que
+// precisam da ordem continuam com o fence completo).
+void ps2Vif1AsyncFenceDepth(uint32_t maxInFlight)
+{
+    using namespace vif1async;
+    if (t_onWorker || gifasync::t_onWorker || g_inFlight.load(std::memory_order_acquire) <= maxInFlight)
+        return;
+    State &s = state();
+    const auto t0 = std::chrono::steady_clock::now();
+    {
+        std::unique_lock<std::mutex> lock(s.m);
+        s.idle.wait(lock, [&] { return s.inFlight <= maxInFlight; });
     }
     g_fenceNs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                                   std::chrono::steady_clock::now() - t0).count()),

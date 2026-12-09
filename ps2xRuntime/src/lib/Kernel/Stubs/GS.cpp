@@ -5,6 +5,9 @@
 #include "runtime/gs/ps2_gs_psmct16.h"
 #include "runtime/ee_scheduler.h"
 
+bool ps2Vif1AsyncEnabled();                       // ps2_memory.cpp
+void ps2Vif1AsyncFenceDepth(uint32_t maxInFlight); // ps2_memory.cpp
+
 uint32_t ps2ApplyForcedVideoMode(uint32_t requested); // EeScheduler.cpp: PS2_VIDEO_MODE
 
 namespace ps2_stubs
@@ -1288,6 +1291,18 @@ namespace ps2_stubs
         if (mode == 0)
         {
             mem.processPendingTransfers();
+
+            // [VIF1 async] O jogo chama isto uma vez por quadro e a espera pela thread do VIF1 aqui custava 1,3-1,9 ms
+            // por quadro do EE na luta a 120 fps. A cadeia ja foi copiada no kick e tudo que depende da ordem (GIF do
+            // EE, registradores da GS, leitura de VRAM) tem o proprio fence, entao basta nao deixar acumular mais de
+            // uma cadeia. PS2_SYNCPATH_WAIT=1 volta a esperar aqui.
+            static const bool s_pipe = [] { const char *e = std::getenv("PS2_SYNCPATH_WAIT"); return !(e && e[0] == '1'); }();
+            if (s_pipe && ps2Vif1AsyncEnabled())
+            {
+                ps2Vif1AsyncFenceDepth(1u);
+                setReturnS32(ctx, 0);
+                return;
+            }
 
             uint32_t count = 0;
             constexpr uint32_t kTimeout = 0x1000000;
