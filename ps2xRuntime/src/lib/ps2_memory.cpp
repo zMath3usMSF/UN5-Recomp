@@ -865,6 +865,8 @@ PS2Memory::~PS2Memory()
     }
 }
 
+static std::atomic<uint32_t> g_dmacCausesPending{0}; // ver consumeCompletedDmacCauses
+
 bool PS2Memory::initialize(size_t ramSize)
 {
     auto cleanup = [this]()
@@ -897,6 +899,7 @@ bool PS2Memory::initialize(size_t ramSize)
     {
         std::lock_guard<std::mutex> lock(m_completedDmacMutex);
         m_completedDmacCauses.clear();
+        g_dmacCausesPending.store(0u, std::memory_order_relaxed);
     }
     m_codeRegions.clear();
     m_path3Masked = false;
@@ -2710,15 +2713,23 @@ void PS2Memory::processPendingTransfers()
     }
 }
 
+// Quantas causas de DMAC esperam: o EE passa por consumeCompletedDmacCauses a cada Store/Load de I/O e quase sempre nao
+// ha nada; sem isto cada passada pegava o m_completedDmacMutex (disputado com a thread do VIF1, ~9% de espera do EE na
+// luta a 1x).
+
 void PS2Memory::queueCompletedDmacCause(uint32_t cause)
 {
     std::lock_guard<std::mutex> lock(m_completedDmacMutex);
     m_completedDmacCauses.push_back(cause);
+    g_dmacCausesPending.store(static_cast<uint32_t>(m_completedDmacCauses.size()), std::memory_order_release);
 }
 
 std::vector<uint32_t> PS2Memory::consumeCompletedDmacCauses()
 {
+    if (g_dmacCausesPending.load(std::memory_order_acquire) == 0u)
+        return {};
     std::lock_guard<std::mutex> lock(m_completedDmacMutex);
+    g_dmacCausesPending.store(0u, std::memory_order_relaxed);
     std::vector<uint32_t> causes;
     causes.swap(m_completedDmacCauses);
     return causes;

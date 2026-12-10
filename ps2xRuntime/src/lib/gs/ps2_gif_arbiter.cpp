@@ -52,19 +52,21 @@ void GifArbiter::drain()
     if (!m_processFn)
         return;
 
-    std::stable_sort(m_queue.begin(), m_queue.end(),
-                     [](const GifArbiterPacket &a, const GifArbiterPacket &b)
-                     {
-                         // DIRECTHL cannot preempt PATH3 IMAGE transfers.
-                         if (a.path2DirectHl != b.path2DirectHl || a.path3Image != b.path3Image)
-                         {
-                             if (a.path3Image && b.path2DirectHl)
-                                 return true;
-                             if (a.path2DirectHl && b.path3Image)
-                                 return false;
-                         }
-                         return pathPriority(a.pathId) < pathPriority(b.pathId);
-                     });
+    const auto order = [](const GifArbiterPacket &a, const GifArbiterPacket &b)
+    {
+        // DIRECTHL cannot preempt PATH3 IMAGE transfers.
+        if (a.path2DirectHl != b.path2DirectHl || a.path3Image != b.path3Image)
+        {
+            if (a.path3Image && b.path2DirectHl)
+                return true;
+            if (a.path2DirectHl && b.path3Image)
+                return false;
+        }
+        return pathPriority(a.pathId) < pathPriority(b.pathId);
+    };
+    // Quase sempre 1 pacote ou ja em ordem: o stable_sort alocava um buffer temporario a cada drain (EE na luta).
+    if (m_queue.size() > 1u && !std::is_sorted(m_queue.begin(), m_queue.end(), order))
+        std::stable_sort(m_queue.begin(), m_queue.end(), order);
     if (GsTrace::on())
     {
         uint32_t moved = 0;
