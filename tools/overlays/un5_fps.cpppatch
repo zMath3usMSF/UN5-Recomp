@@ -263,6 +263,51 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 2), 0xFFFF8A40u)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[3] = un5WideOn() ? -156.0f : f; }
 @replace 0x3964a0
     { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 2), 0xFFFF8A44u)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[2] = un5WideOn() ? 24.0f : f; }
+# Overlay BTL: passo linear 0x6d4760 (copia do 0x398bb0, alvo f12, passo f13 por quadro). Stage Select (update 0x72b300):
+# segurar cima/baixo (0x72a270) poe +-1 na roda +0x78 e ela volta 0.2 por quadro; tambem 0x6d1e20, 0x727ce0, 0x7314e0,
+# 0x89e650. Passo / k.
+@replace BTL:0x6d4760
+    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 4), 0)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[0] = f; }
+    ctx->f[13] = ctx->f[13] / (float)(1 << g_un5FpsShift);
+# Stage Select, Random (0x72a520): sorteia outro mapa quando o contador +0x8C chega a 2 (a cada 2 quadros): 2k; a espera
+# +0x94 (+0.6 por quadro ate 1.0, so depois aceita botao) 0.6 / k.
+@replace BTL:0x72a53c
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 3) < (int64_t)(2 << g_un5FpsShift)) ? 1 : 0);
+@replace BTL:0x72a55c
+    ctx->f[1] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+# Janela dos jutsus antes da luta (BTL; update 0x6d1e20, desenho 0x6d0ec0 -> 0x6d0370/0x6d04b0/0x6d0890/0x6cfe70):
+# entra/sai deslizando +0x14/+0x18 0.2 por quadro, cursor +0x20 0.05 por quadro (o passo 0x6d4760 ja e / k): / k.
+@replace BTL:0x6d1e84
+    ctx->f[1] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6d1ed0
+    ctx->f[1] = ctx->f[1] - ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6d1f18
+    ctx->f[1] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6d1f68
+    ctx->f[1] = ctx->f[1] - ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x6d1fd0
+    ctx->f[1] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+# Widescreen: a janela foi feita para as bordas do 4:3 (P1 em x 10 com as barras dos nomes a partir de x 0, P2 espelhado em
+# 294 / 512 - x, campo +0x0 = lado): P1 vai 85.3 para a esquerda e P2 85.3 para a direita (bordas do 16:9). As barras
+# (0x6cfe70) recebem x do lado esquerdo e espelham sozinhas: x - 85.3 serve para os dois lados.
+@replace BTL:0x6cfe9c
+    ctx->f[21] = ctx->f[12] - (un5WideOn() ? 85.333336f : 0.0f);
+@replace BTL:0x6d0f88
+    ctx->f[4] = FPU_SUB_S(ctx->f_acc, FPU_MUL_S(ctx->f[2], ctx->f[3])) - (un5WideOn() ? 85.333336f : 0.0f);
+@replace BTL:0x6d10e0
+    ctx->f[4] = FPU_SUB_S(ctx->f_acc, FPU_MUL_S(ctx->f[2], ctx->f[3])) - (un5WideOn() ? 85.333336f : 0.0f);
+@replace BTL:0x6d0684
+    ctx->f[21] = FPU_SUB_S(ctx->f_acc, FPU_MUL_S(ctx->f[2], ctx->f[3])) - (un5WideOn() ? 85.333336f : 0.0f);
+@replace BTL:0x6d0cd4
+    ctx->f[1] = FPU_SUB_S(ctx->f_acc, FPU_MUL_S(ctx->f[2], ctx->f[3])) - (un5WideOn() ? 85.333336f : 0.0f);
+@replace BTL:0x6d0fd8
+    ctx->f[4] = FPU_ADD_S(ctx->f_acc, FPU_MUL_S(ctx->f[2], ctx->f[3])) + (un5WideOn() ? 85.333336f : 0.0f);
+@replace BTL:0x6d1118
+    ctx->f[4] = FPU_ADD_S(ctx->f_acc, FPU_MUL_S(ctx->f[2], ctx->f[3])) + (un5WideOn() ? 85.333336f : 0.0f);
+@replace BTL:0x6d06c0
+    ctx->f[21] = FPU_ADD_S(ctx->f_acc, FPU_MUL_S(ctx->f[2], ctx->f[3])) + (un5WideOn() ? 85.333336f : 0.0f);
+@replace BTL:0x6d0d10
+    ctx->f[1] = FPU_ADD_S(ctx->f_acc, FPU_MUL_S(ctx->f[2], ctx->f[3])) + (un5WideOn() ? 85.333336f : 0.0f);
 # Widescreen: roda do Stage Select (BTL, desenho 0x72a7a0: translacao (-180, 0, 0, 1) de 0x8B4DA0) com o valor do mod do
 # usuario (UN6 PRG/BTL.BIN: -196); fundo e setas no MAPSEL1.CCS (tools/ccs/ccs_widen.py).
 @replace BTL:0x72a7d8
