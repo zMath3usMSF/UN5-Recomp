@@ -263,6 +263,10 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 2), 0xFFFF8A40u)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[3] = un5WideOn() ? -156.0f : f; }
 @replace 0x3964a0
     { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 2), 0xFFFF8A44u)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[2] = un5WideOn() ? 24.0f : f; }
+# Widescreen: roda do Stage Select (BTL, desenho 0x72a7a0: translacao (-180, 0, 0, 1) de 0x8B4DA0) com o valor do mod do
+# usuario (UN6 PRG/BTL.BIN: -196); fundo e setas no MAPSEL1.CCS (tools/ccs/ccs_widen.py).
+@replace BTL:0x72a7d8
+    { uint32_t bits = FAST_READ32(0x8B4DA0u); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[3] = un5WideOn() ? -196.0f : f; }
 # Menu principal (update 0x396b90; +0x30 gatilho, +0x34 repeticao, +0x38 segurado, P1|P2): roda de modos. Segurar
 # cima/baixo (0x396340, segurado) so anda com a roda (+0x28) a menos de 0.1 do lugar; cada passo poe +-1.0 e o passo
 # linear 0x398bb0 (alvo f12, passo f13 por quadro: 0.1 na roda, 0.3 em 0x39ae40) a traz de volta. Passo / k.

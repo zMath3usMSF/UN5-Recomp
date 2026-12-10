@@ -32,6 +32,7 @@ FILES = ['OPTION', 'OUGI', 'BATTLEGAUGE', 'CMN/GAUGE', 'CHARSEL1', 'ADV/ADVGAUGE
 # telas de loading (animacao do canto inferior direito, ANM_xloada): o grupo inteiro vai para a borda do 16:9
 LOADING_FILES = [f'LOADING/LOADING{i:02d}' for i in range(14)]
 FILES += LOADING_FILES
+FILES.append('MAPSEL1')
 
 # model name -> factor (None = default), applied even when the heuristic misses
 FORCE = {
@@ -129,6 +130,11 @@ FILE_FORCE['MODENAME/MODE2CMN'] = {
 # CONTINUE ('Retry?' depois de perder a luta): fundo (MDL_back, 4 vertices +-2682, o sol laranja e da textura: so o bastante
 # para cobrir o 16:9) e faixas pretas (MDL_obi01, +-2280, 4/3 cobre o 16:9)
 FILE_FORCE['CONTINUE'] = {'MDL_back': 1.1, 'MDL_obi01': 4 / 3}
+# MAPSEL1 (Stage Select), como no mod do usuario (UN6 MAPSEL1.CCS): fundo MDL_back01 x1.5 e as setas da roda
+# (OBJ_arrow01/OBJ_uzu01, so nas animacoes ANM_map_arrow1/2) x - 24; a roda em si e o float 0x8B4DA0 do BTL (un5_fps.cpppatch)
+FILE_FORCE['MAPSEL1'] = {'MDL_back01': 1.5}
+# per-file X offsets of animation keys only (the clump bind pose stays)
+ANIM_OFFSET = {'MAPSEL1': {'OBJ_arrow01': -24.0, 'OBJ_uzu01': -24.0}}
 HEAD_SHIFT['MDL_black_efb01'] = -1
 SCOPE['MDL_black_efb01'] = 'MODENAME/MODE2CMN'
 
@@ -307,6 +313,14 @@ def widen(data, factor, log, base=''):
             struct.pack_into('<f', data, o, struct.unpack_from('<f', data, o)[0] + LOADING_SHIFT)
         if ls:
             log(f'    {len(ls)} X positions of the loading animation + {LOADING_SHIFT:.1f}')
+            changed += 1
+    for name, dx in ANIM_OFFSET.get(base, {}).items():
+        bind = set(ccslib.clump_position_x_offsets(ccs, {name}))
+        ao = [o for o in ccslib.object_position_x_offsets(ccs, {name}) if o not in bind]
+        for o in ao:
+            struct.pack_into('<f', data, o, struct.unpack_from('<f', data, o)[0] + dx)
+        if ao:
+            log(f'    {name}: {len(ao)} animation X positions {dx:+.1f}')
             changed += 1
     xs = ccslib.object_position_x_offsets(ccs, {n for n in ANIM_ROOTS if in_scope(n, base)})
     for o in xs:
