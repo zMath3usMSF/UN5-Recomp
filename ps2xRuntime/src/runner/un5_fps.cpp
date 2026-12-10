@@ -4204,3 +4204,19 @@ namespace
     }
 }
 PS2_REGISTER_GAME_OVERRIDE("UN5 double nativo", "SLES_556.05", 0x00100008u, 0u, applyUn5DpNative);
+
+// Disp_WaitVSync (0x108510, ld em 0x1085c0) e FUN_001076d0 (troca de buffer, ld em 0x10773c) leem o CSR da GS so
+// pelo bit FIELD (13), que e do vsync do EE: sem esperar o VIF1 nem a fila do GIF (com a GS a 3x a fila enche e essas
+// leituras eram ~15% do EE na luta a 120 fps). PS2_UN5_CSRFENCE=1 volta a esperar.
+extern uint32_t g_ps2GsCsrNoFencePc[4]; // ps2_memory.cpp
+namespace
+{
+    void applyUn5CsrNoFence(PS2Runtime &)
+    {
+        if (const char *e = std::getenv("PS2_UN5_CSRFENCE"); e && e[0] == '1')
+            return;
+        g_ps2GsCsrNoFencePc[0] = 0x1085c0u;
+        g_ps2GsCsrNoFencePc[1] = 0x10773cu;
+    }
+}
+PS2_REGISTER_GAME_OVERRIDE("UN5 CSR FIELD sem fence", "SLES_556.05", 0x00100008u, 0u, applyUn5CsrNoFence);

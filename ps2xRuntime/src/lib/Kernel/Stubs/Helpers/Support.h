@@ -1,6 +1,13 @@
 #include <algorithm>
 #include <cctype>
 
+class GS;
+bool ps2GifAsyncEnabled();                                                          // ps2_memory.cpp
+bool ps2GifAsyncOnWorker();                                                         // ps2_memory.cpp
+void ps2GifAsyncSubmit(GS &gs, const uint8_t *data, uint32_t sizeBytes, int path); // ps2_memory.cpp
+void ps2GifAsyncKick();                                                             // ps2_memory.cpp
+void ps2Vif1AsyncFenceVifOnly();                                                    // ps2_memory.cpp
+
 namespace
 {
     constexpr uint32_t kCdSectorSize = 2048;
@@ -1894,10 +1901,45 @@ namespace
         regs.bgcolor = env.bgcolor;
     }
 
+    // [GIF async] Registradores escritos pelo EE (troca de buffer, clear) vao como um pacote A+D na fila do GIF, na
+    // ordem dos outros pacotes: o GS::writeRegister esperava a fila inteira esvaziar a cada escrita (~6% do EE na luta
+    // a 120 fps com a GS a 3x). PS2_GSREG_DIRECT=1 volta a escrever direto.
+    static bool submitGsRegPairsAsync(PS2Runtime *runtime, const uint64_t *regValue, size_t pairCount)
+    {
+        static const bool s_direct = [] { const char *e = std::getenv("PS2_GSREG_DIRECT"); return e && e[0] == '1'; }();
+        if (s_direct || pairCount == 0u || pairCount > 32u || !ps2GifAsyncEnabled() || ps2GifAsyncOnWorker())
+            return false;
+        ps2Vif1AsyncFenceVifOnly(); // o que a thread do VIF1 ainda manda para a fila vem antes
+        uint64_t pkt[2 + 2 * 32];
+        pkt[0] = static_cast<uint64_t>(pairCount) | (1ull << 15) | (1ull << 60); // NLOOP, EOP, PACKED, NREG=1
+        pkt[1] = 0xEull;                                                       // REGS: A+D
+        for (size_t i = 0; i < pairCount; ++i)
+        {
+            pkt[2 + 2 * i] = regValue[2 * i + 1];
+            pkt[3 + 2 * i] = regValue[2 * i] & 0xFFull;
+        }
+        ps2GifAsyncSubmit(runtime->gs(), reinterpret_cast<const uint8_t *>(pkt), static_cast<uint32_t>((2 + 2 * pairCount) * 8u), 3);
+        ps2GifAsyncKick();
+        return true;
+    }
+
     static void applyGsRegPairs(PS2Runtime *runtime, const GsRegPairMem *pairs, size_t pairCount)
     {
         if (!runtime || !pairs || !runtime->syncCoreSubsystems())
             return;
+        {
+            uint64_t rv[2 * 32];
+            if (pairCount <= 32u)
+            {
+                for (size_t i = 0; i < pairCount; ++i)
+                {
+                    rv[2 * i] = pairs[i].reg;
+                    rv[2 * i + 1] = pairs[i].value;
+                }
+                if (submitGsRegPairsAsync(runtime, rv, pairCount))
+                    return;
+            }
+        }
         for (size_t i = 0; i < pairCount; ++i)
         {
             runtime->gs().writeRegister(static_cast<uint8_t>(pairs[i].reg & 0xFFu), pairs[i].value);

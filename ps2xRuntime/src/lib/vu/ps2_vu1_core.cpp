@@ -144,6 +144,48 @@ void VU1Interpreter::resetScheduler()
     m_pendingHaltT = false;
 }
 
+// Os pipelines/tabelas de prontidao (~4 KB) so importam para o interpretador. No execute() eles ficam marcados como
+// "a zerar" e so sao zerados se o interpretador for mesmo rodar (o JIT nao os usa): o zeramento a cada VCALLMS do VU0
+// era ~1,5% da thread do EE na luta a 120 fps. PS2_VU_LAZYRESET=0 volta a zerar sempre.
+namespace
+{
+    thread_local const void *t_vuSchedStale[4] = {};
+    bool vuLazyResetOn()
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_VU_LAZYRESET"); return !(e && e[0] == '0'); }();
+        return s_on;
+    }
+    void markSchedStale(const void *vu)
+    {
+        for (const void *&p : t_vuSchedStale)
+            if (p == vu)
+                return;
+        for (const void *&p : t_vuSchedStale)
+            if (!p)
+            {
+                p = vu;
+                return;
+            }
+    }
+    bool takeSchedStale(const void *vu)
+    {
+        for (const void *&p : t_vuSchedStale)
+            if (p == vu)
+            {
+                p = nullptr;
+                return true;
+            }
+        return false;
+    }
+    bool hasStaleSlot(const void *vu)
+    {
+        for (const void *p : t_vuSchedStale)
+            if (!p || p == vu)
+                return true;
+        return false;
+    }
+}
+
 void VU1Interpreter::reset()
 {
     std::memset(&m_state, 0, sizeof(m_state));
@@ -1691,7 +1733,21 @@ void VU1Interpreter::execute(uint8_t *vuCode, uint32_t codeSize,
 {
     if (m_unit == Unit::VU1 && m_xgkick.active)
         ++g_un5Vu1.xgLost; // pacote do XGKICK anterior ainda nao tinha saido
-    resetScheduler();
+    if (vuLazyResetOn() && hasStaleSlot(this))
+    {
+        // resetScheduler sem os pipelines (zerados no run() se o interpretador rodar)
+        resetXgkick();
+        m_workingClip = m_state.clip;
+        m_viBranchBackupValue = 0;
+        m_viBranchBackupReg = 0;
+        m_viBranchBackupValid = false;
+        m_stopRequested = false;
+        m_pendingHaltD = false;
+        m_pendingHaltT = false;
+        markSchedStale(this);
+    }
+    else
+        resetScheduler();
     m_state.pc = startPC & microAddressMask();
     m_state.ebit = false;
     m_state.haltAfterDelaySlot = false;
@@ -1832,6 +1888,34 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
     }
     if (jitResult == 0)
         programEnded = true;
+    if (jitResult != 0 && jitResult != 1 && takeSchedStale(this))
+    {
+        // o interpretador vai rodar: pipelines zerados como no execute() (o resto do estado fica como o JIT deixou)
+        const auto clip = m_workingClip;
+        const uint32_t xs = m_xgkick.sourceAddress, xt = m_xgkick.totalBytes, xc = m_xgkick.copiedBytes;
+        const uint32_t xe = m_xgkick.currentTagEnd, xcr = m_xgkick.cycleCredit;
+        const uint64_t xi = m_xgkick.issueCycle;
+        const bool xa = m_xgkick.active, xeop = m_xgkick.currentTagEop;
+        const auto bv = m_viBranchBackupValue;
+        const auto br = m_viBranchBackupReg;
+        const bool bok = m_viBranchBackupValid, stop = m_stopRequested, hd = m_pendingHaltD, ht = m_pendingHaltT;
+        resetScheduler();
+        m_workingClip = clip;
+        m_xgkick.sourceAddress = xs;
+        m_xgkick.totalBytes = xt;
+        m_xgkick.copiedBytes = xc;
+        m_xgkick.currentTagEnd = xe;
+        m_xgkick.cycleCredit = xcr;
+        m_xgkick.issueCycle = xi;
+        m_xgkick.active = xa;
+        m_xgkick.currentTagEop = xeop;
+        m_viBranchBackupValue = bv;
+        m_viBranchBackupReg = br;
+        m_viBranchBackupValid = bok;
+        m_stopRequested = stop;
+        m_pendingHaltD = hd;
+        m_pendingHaltT = ht;
+    }
     while (jitResult != 0 && jitResult != 1 && m_cycle < budgetEnd && !m_stopRequested)
     {
         commitReadyPipelines();

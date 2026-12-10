@@ -1,4 +1,5 @@
 #include "runtime/ps2_memory.h"
+#include "ps2_runtime.h"
 #include "runtime/ps2_address.h"
 #include "runtime/gs/gs_frontend.h"
 #include "runtime/gs/gs_trace.h"
@@ -34,16 +35,35 @@ void ps2GifAsyncKick(); // abaixo
 
 namespace vif1async
 {
+    struct Seg
+    {
+        const uint8_t *p;
+        uint32_t n;
+    };
     struct State
     {
         std::mutex m;
         std::condition_variable work;
         std::condition_variable idle;
         std::deque<std::vector<uint8_t>> queue;
+        std::deque<uint64_t> queueSeq;               // por cadeia: numero da copia pendente (0 = ja copiada)
         std::vector<std::vector<uint8_t>> freeBufs; // buffers usados, voltam para o pool do EE
         uint32_t inFlight = 0;                       // na fila + rodando (sob m)
         bool started = false;
         PS2Memory *mem = nullptr;
+        // Copia da cadeia fora do EE: o EE so percorre as tags e anota os trechos da RAM; a thread de copia monta o
+        // buffer logo depois do kick (a cadeia na fila do VIF1 so roda depois de copiada).
+        struct CopyJob
+        {
+            std::vector<uint8_t> *dst = nullptr; // elemento da queue (deque: referencia estavel)
+            std::vector<Seg> segs;
+            uint64_t seq = 0;
+        };
+        std::condition_variable copyWork;
+        std::deque<CopyJob> copyQueue;
+        std::vector<std::vector<Seg>> segPool;
+        uint64_t lazySeq = 0;   // ultima copia pedida (sob m)
+        uint64_t copiedSeq = 0; // ultima copia terminada (sob m)
     };
     State &state()
     {
@@ -69,9 +89,10 @@ namespace vif1async
             std::vector<uint8_t> job;
             {
                 std::unique_lock<std::mutex> lock(s.m);
-                s.work.wait(lock, [&] { return !s.queue.empty(); });
+                s.work.wait(lock, [&] { return !s.queue.empty() && s.queueSeq.front() <= s.copiedSeq; });
                 job = std::move(s.queue.front());
                 s.queue.pop_front();
+                s.queueSeq.pop_front();
             }
             const auto t0 = std::chrono::steady_clock::now();
             s.mem->processVIF1Data(job.data(), static_cast<uint32_t>(job.size()));
@@ -95,6 +116,43 @@ namespace vif1async
                 g_notify();
         }
     }
+
+    void copyLoop(State &s)
+    {
+#if defined(_WIN32)
+        SetThreadDescription(GetCurrentThread(), L"Vif1Copy");
+#endif
+        for (;;)
+        {
+            State::CopyJob cj;
+            {
+                std::unique_lock<std::mutex> lock(s.m);
+                s.copyWork.wait(lock, [&] { return !s.copyQueue.empty(); });
+                cj = std::move(s.copyQueue.front());
+                s.copyQueue.pop_front();
+            }
+            size_t total = 0;
+            for (const Seg &g : cj.segs)
+                total += g.n;
+            std::vector<uint8_t> &d = *cj.dst;
+            d.resize(total);
+            uint8_t *w = d.data();
+            for (const Seg &g : cj.segs)
+            {
+                std::memcpy(w, g.p, g.n);
+                w += g.n;
+            }
+            cj.segs.clear();
+            {
+                std::lock_guard<std::mutex> lock(s.m);
+                s.copiedSeq = cj.seq;
+                if (s.segPool.size() < 4u)
+                    s.segPool.push_back(std::move(cj.segs));
+            }
+            s.work.notify_one();
+            s.idle.notify_all();
+        }
+    }
 }
 
 // [GIF async] Os pacotes GIF (PATH1 do XGKICK, PATH2 do DIRECT, PATH3 do DMA) sao processados pelo frontend da GS numa
@@ -107,6 +165,7 @@ namespace vif1async
 // zero; no JIT tambem FTZ/DAZ) e as contas de float do frontend dependem disso. Processados com o arredondamento padrao
 // da thread, as particulas do UN5 (chakra, poeira de corrida) saiam erradas, mesmo com os pacotes na ordem.
 extern int g_un5CurGifPath; // gs_frontend.cpp
+void ps2GsRunGifPresentToken(GS &gs, const uint8_t *data); // gs_frontend.cpp
 namespace gifasync
 {
     struct Packet
@@ -162,6 +221,11 @@ namespace gifasync
             uint32_t csr = _mm_getcsr() & ~0x3Fu;
             for (const Packet &p : s.pktsW)
             {
+                if (p.path == -7) // present do vsync (gs_frontend.cpp)
+                {
+                    ps2GsRunGifPresentToken(*s.gs, s.bytesW.data() + p.off);
+                    continue;
+                }
                 if (p.csr != csr)
                 {
                     csr = p.csr;
@@ -323,13 +387,20 @@ void ps2Vif1AsyncFenceVifOnly()
 void ps2Vif1AsyncFenceDepth(uint32_t maxInFlight)
 {
     using namespace vif1async;
-    if (t_onWorker || gifasync::t_onWorker || g_inFlight.load(std::memory_order_acquire) <= maxInFlight)
+    if (t_onWorker || gifasync::t_onWorker || g_inFlight.load(std::memory_order_acquire) == 0u)
         return;
     State &s = state();
+    {
+        // caso comum: nada a esperar (sem medir tempo)
+        std::lock_guard<std::mutex> lock(s.m);
+        if (s.inFlight <= maxInFlight && s.copiedSeq == s.lazySeq)
+            return;
+    }
     const auto t0 = std::chrono::steady_clock::now();
     {
+        // a copia das cadeias ja enviadas tambem: depois daqui o jogo pode reescrever a RAM delas
         std::unique_lock<std::mutex> lock(s.m);
-        s.idle.wait(lock, [&] { return s.inFlight <= maxInFlight; });
+        s.idle.wait(lock, [&] { return s.inFlight <= maxInFlight && s.copiedSeq == s.lazySeq; });
     }
     g_fenceNs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                                   std::chrono::steady_clock::now() - t0).count()),
@@ -399,6 +470,16 @@ uint32_t ps2Vif1AsyncApply(PS2Memory &mem)
 namespace vif1async
 {
     // Na thread do EE: manda uma cadeia para a thread (e devolve ao pool do EE os buffers que ja voltaram).
+    inline void startLocked(State &s, PS2Memory *mem)
+    {
+        if (s.started)
+            return;
+        s.started = true;
+        s.mem = mem;
+        std::thread([&s] { workerLoop(s); }).detach();
+        std::thread([&s] { copyLoop(s); }).detach();
+    }
+
     template <class Pool>
     void enqueue(PS2Memory *mem, std::vector<uint8_t> &&job, Pool &&returnToPool)
     {
@@ -406,18 +487,45 @@ namespace vif1async
         std::vector<std::vector<uint8_t>> back;
         {
             std::lock_guard<std::mutex> lock(s.m);
-            if (!s.started)
-            {
-                s.started = true;
-                s.mem = mem;
-                std::thread([&s] { workerLoop(s); }).detach();
-            }
+            startLocked(s, mem);
             back.swap(s.freeBufs);
             ++s.inFlight;
             g_inFlight.store(s.inFlight, std::memory_order_release);
             s.queue.push_back(std::move(job));
+            s.queueSeq.push_back(0u);
         }
         s.work.notify_one();
+        for (auto &b : back)
+            returnToPool(std::move(b));
+    }
+
+    // Cadeia cujos dados a thread de copia monta a partir dos trechos (segs volta vazio, com capacidade).
+    template <class Pool>
+    void enqueueLazy(PS2Memory *mem, std::vector<Seg> &segs, std::vector<uint8_t> &&buf, Pool &&returnToPool)
+    {
+        State &s = state();
+        std::vector<std::vector<uint8_t>> back;
+        {
+            std::lock_guard<std::mutex> lock(s.m);
+            startLocked(s, mem);
+            back.swap(s.freeBufs);
+            ++s.inFlight;
+            g_inFlight.store(s.inFlight, std::memory_order_release);
+            const uint64_t seq = ++s.lazySeq;
+            s.queue.push_back(std::move(buf));
+            s.queueSeq.push_back(seq);
+            State::CopyJob cj;
+            cj.dst = &s.queue.back();
+            cj.seq = seq;
+            cj.segs.swap(segs);
+            if (!s.segPool.empty())
+            {
+                segs.swap(s.segPool.back());
+                s.segPool.pop_back();
+            }
+            s.copyQueue.push_back(std::move(cj));
+        }
+        s.copyWork.notify_one();
         for (auto &b : back)
             returnToPool(std::move(b));
     }
@@ -434,6 +542,16 @@ namespace
     // Buffers das cadeias de DMA reaproveitados (mantem a capacidade): o VIF1 do UN5 manda milhares de tags por
     // quadro e um vector novo a cada cadeia crescia por realocacao (memmove + VirtualFree, ~5% do EE na luta).
     thread_local std::vector<std::vector<uint8_t>> t_chainBufPool;
+
+    // [VIF1 async] trechos da ultima cadeia percorrida pelo EE, ate o processPendingTransfers mandar para a copia
+    thread_local std::vector<vif1async::Seg> t_walkSegs;
+    thread_local bool t_lazyPending = false;
+    constexpr uint32_t kLazyChainMagic = 0xC0B1A5EDu;
+    bool lazyCopyOn()
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_VIF1_LAZYCOPY"); return !(e && e[0] == '0'); }();
+        return s_on;
+    }
 
     std::vector<uint8_t> takeChainBuffer()
     {
@@ -482,6 +600,12 @@ namespace
     {
         inRange(offset, sizeof(T), regionSize, op, address);
         std::memcpy(base + offset, &value, sizeof(T));
+    }
+
+    bool gsDispFenceOn()
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_GS_DISP_FENCE"); return e && e[0] == '1'; }();
+        return s_on;
     }
 
     inline bool isGsPrivReg(uint32_t addr)
@@ -1228,6 +1352,37 @@ uint16_t PS2Memory::read16(uint32_t address)
     return 0;
 }
 
+void ps2FenceStatPriv(uint32_t address, uint64_t ns, uint32_t pc, uint32_t ra); // abaixo (PS2_FENCE_STATS)
+uint32_t g_ps2GsCsrNoFencePc[4] = {}; // pcs de ld do CSR que nao precisam do fence (override do jogo)
+extern R5900Context *volatile g_ps2WatchCtx;                                      // ee_watchpoint.cpp
+namespace
+{
+    // Leitura de registrador privilegiado da GS (CSR...): espera VIF1 + fila do GIF. Com PS2_FENCE_STATS=1 entra no
+    // [fence leitura] com o pc/ra do jogo.
+    void privReadFence(uint32_t address)
+    {
+        // leitura que o jogo so usa pelo FIELD (UN5 Disp_WaitVSync, un5_fps.cpp): nao espera nada
+        if (g_ps2GsCsrNoFencePc[0] != 0u)
+        {
+            if (R5900Context *c = g_ps2WatchCtx)
+                for (uint32_t pc : g_ps2GsCsrNoFencePc)
+                    if (pc != 0u && c->pc == pc)
+                        return;
+        }
+        static const bool s_stats = [] { const char *e = std::getenv("PS2_FENCE_STATS"); return e && e[0] == '1'; }();
+        if (!s_stats)
+        {
+            ps2Vif1AsyncFence();
+            return;
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        ps2Vif1AsyncFence();
+        const uint64_t ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+        R5900Context *c = g_ps2WatchCtx;
+        ps2FenceStatPriv(address, ns, c ? c->pc : 0u, c ? static_cast<uint32_t>(_mm_cvtsi128_si32(c->r[31])) : 0u);
+    }
+}
+
 uint32_t PS2Memory::read32(uint32_t address)
 {
     if (address & 3)
@@ -1237,7 +1392,7 @@ uint32_t PS2Memory::read32(uint32_t address)
 
     if (isGsPrivReg(address))
     {
-        ps2Vif1AsyncFence();
+        privReadFence(address);
         uint32_t off = address & 7;
         const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
         if (regOff == kGsCsrRegOffset)
@@ -1286,7 +1441,7 @@ uint64_t PS2Memory::read64(uint32_t address)
 
     if (isGsPrivReg(address))
     {
-        ps2Vif1AsyncFence();
+        privReadFence(address);
         const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
         if (regOff == kGsCsrRegOffset)
         {
@@ -1448,9 +1603,10 @@ void PS2Memory::write32(uint32_t address, uint32_t value)
 
     if (isGsPrivReg(address))
     {
-        ps2Vif1AsyncFence();
         uint32_t off = address & 7;
         const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
+        if (regOff >= 0x1000u || gsDispFenceOn()) // tela: ver write64
+            ps2Vif1AsyncFence();
         if (regOff == kGsCsrRegOffset)
         {
             // CSR: bits 0..1 of the low dword are write-one-to-clear status bits.
@@ -1509,8 +1665,12 @@ void PS2Memory::write64(uint32_t address, uint64_t value)
 
     if (isGsPrivReg(address))
     {
-        ps2Vif1AsyncFence();
         const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
+        // Registradores de tela (PMODE..BGCOLOR, < 0x1000) so sao lidos no present, que copia os valores na thread do
+        // EE: nao precisam esperar a fila do GIF (com a GS a 3x a fila enche e o EE ficava ~7% parado aqui).
+        // CSR/IMR/SIGLBLID a thread do GIF tambem mexe: esses continuam com o fence. PS2_GS_DISP_FENCE=1 volta.
+        if (regOff >= 0x1000u || gsDispFenceOn())
+            ps2Vif1AsyncFence();
         if (regOff == kGsCsrRegOffset)
         {
             // CSR: bits 0..1 are write-one-to-clear status bits. Done as a single
@@ -1878,6 +2038,25 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                     const uint32_t traceStartTadr = tagAddr;
                     bool traceChainEnded = false;
                     std::vector<uint8_t> chainBuf = takeChainBuffer();
+                    // [VIF1 async] so anota os trechos; a thread de copia monta o buffer (a copia era ~7% do EE
+                    // na luta a 120 fps). Trechos no scratchpad: copia aqui mesmo (o EE reusa o scratchpad logo).
+                    const bool lazy = channelBase == 0x10009000u && lazyCopyOn() && ps2Vif1AsyncEnabled() &&
+                                      !vif1async::t_onWorker && !GsTrace::on() && !t_lazyPending;
+                    bool lazyScratch = false;
+                    size_t lazyBytes = 0u;
+                    if (lazy)
+                        t_walkSegs.clear();
+                    auto addBytes = [&](const uint8_t *p, uint32_t n, bool scratch)
+                    {
+                        if (lazy)
+                        {
+                            t_walkSegs.push_back({p, n});
+                            lazyBytes += n;
+                            lazyScratch |= scratch;
+                        }
+                        else
+                            chainBuf.insert(chainBuf.end(), p, p + n);
+                    };
 
                     auto appendData = [&](uint32_t srcAddr, uint32_t qwCount)
                     {
@@ -1908,7 +2087,7 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                                 chunk = maxSz2 - src;
                             if (chunk == 0)
                                 break;
-                            chainBuf.insert(chainBuf.end(), base2 + src, base2 + src + chunk);
+                            addBytes(base2 + src, chunk, scratch);
                             bytes -= chunk;
                             src += chunk;
                         }
@@ -1927,7 +2106,7 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
 
                         // CHCR.TTE sends the DMAtag's upper 64 bits to the channel before
                         // the tag payload. VIF chains use those bytes for two VIFcodes.
-                        chainBuf.insert(chainBuf.end(), localBase + tagPhys + 8u, localBase + tagPhys + 16u);
+                        addBytes(localBase + tagPhys + 8u, 8u, tagScratch);
                     };
 
                     const bool isVifChannel =
@@ -2060,6 +2239,19 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                             break;
                         }
                     }
+                    bool lazyQueued = false;
+                    if (lazy && !t_walkSegs.empty())
+                    {
+                        if (lazyScratch)
+                        {
+                            for (const vif1async::Seg &g : t_walkSegs)
+                                chainBuf.insert(chainBuf.end(), g.p, g.p + g.n);
+                            t_walkSegs.clear();
+                        }
+                        else
+                            lazyQueued = true;
+                    }
+                    (void)lazyBytes;
                     if (GsTrace::on())
                         GsTrace::dmaChain(channelBase, traceStartTadr, tagAddr, static_cast<uint32_t>(tagsProcessed),
                                           static_cast<uint32_t>(chainBuf.size()), traceChainEnded);
@@ -2073,7 +2265,17 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                     chcr = (chcr & 0x0000FFFFu) | (lastTagUpper << 16);
                     m_ioRegisters[channelBase + 0x00] = chcr;
 
-                    if (!chainBuf.empty())
+                    if (lazyQueued)
+                    {
+                        PendingTransfer pt;
+                        pt.fromScratchpad = false;
+                        pt.srcAddr = kLazyChainMagic; // dados nos trechos de t_walkSegs
+                        pt.qwc = 0;
+                        pt.chainData = std::move(chainBuf);
+                        t_lazyPending = true;
+                        m_pendingVif1Transfers.push_back(std::move(pt));
+                    }
+                    else if (!chainBuf.empty())
                     {
                         PendingTransfer pt;
                         pt.fromScratchpad = false;
@@ -2359,6 +2561,13 @@ void PS2Memory::processPendingTransfers()
         uint32_t queued = 0u;
         for (auto &p : m_pendingVif1Transfers)
         {
+            if (p.srcAddr == kLazyChainMagic && p.qwc == 0u && t_lazyPending)
+            {
+                t_lazyPending = false;
+                vif1async::enqueueLazy(this, t_walkSegs, std::move(p.chainData), [](std::vector<uint8_t> &&b) { returnChainBuffer(std::move(b)); });
+                ++queued;
+                continue;
+            }
             std::vector<uint8_t> job;
             if (!p.chainData.empty())
                 job.swap(p.chainData);
@@ -2991,6 +3200,13 @@ namespace
         }
         std::fprintf(stderr, "\n");
     }
+}
+
+void ps2FenceStatPriv(uint32_t address, uint64_t ns, uint32_t pc, uint32_t ra)
+{
+    g_ps2FenceReadPc = pc;
+    g_ps2FenceReadRa = ra;
+    fenceStatAdd(address, ns);
 }
 
 uint32_t PS2Memory::readIORegister(uint32_t address)

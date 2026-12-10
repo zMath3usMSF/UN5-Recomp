@@ -257,6 +257,13 @@ struct EeThreadCreateParams
     uint32_t option = 0;
 };
 
+// ps2_memory.cpp / iop_subsystem.cpp (lote dos timers do EE e do IOP; ver EeScheduler::accountCycles)
+extern bool g_ps2EeTimerBatch; // budget 0 = recalcular (pending + elapsed < 0 nunca vale)
+extern bool g_ps2EeTimerForce;
+extern uint64_t g_ps2EeTimerPending, g_ps2EeTimerBudget;
+extern uint32_t g_ps2EeTimerIrq;
+extern uint64_t g_ps2IopLocalEe, g_ps2IopLocalEeLimit;
+
 class EeScheduler
 {
 public:
@@ -279,7 +286,26 @@ public:
     void run();
     void requestStop();
     void postEvent(EeEvent event);
-    [[nodiscard]] bool checkpointDue(uint32_t cycles = kGeneratedCheckpointCycles) noexcept;
+    // Caso comum em linha (cada JAL do jogo passa aqui): so soma os ciclos quando nada vence antes do fim da fatia,
+    // do proximo evento, do lote dos timers e do lote do IOP. O resto vai para checkpointDueSlow (EeScheduler.cpp).
+    [[nodiscard]] bool checkpointDue(uint32_t cycles = kGeneratedCheckpointCycles) noexcept
+    {
+        const uint64_t elapsed = cycles != 0u ? cycles : 1u;
+        const uint64_t after = m_eeCycle + elapsed;
+        const uint64_t deadline = m_nextDeadlineCycle.load(std::memory_order_relaxed);
+        if (after < m_sliceEndCycle && (deadline == 0u || after < deadline) && m_pendingEeTimerInterrupts == 0u &&
+            g_ps2EeTimerBatch && g_ps2EeTimerPending + elapsed < g_ps2EeTimerBudget && !g_ps2EeTimerForce &&
+            g_ps2EeTimerIrq == 0u && g_ps2IopLocalEe + elapsed < g_ps2IopLocalEeLimit &&
+            !m_checkpointPending.load(std::memory_order_acquire) && !m_stopRequested.load(std::memory_order_relaxed))
+        {
+            m_eeCycle = after;
+            g_ps2EeTimerPending += elapsed;
+            g_ps2IopLocalEe += elapsed;
+            return false;
+        }
+        return checkpointDueSlow(cycles);
+    }
+    [[nodiscard]] bool checkpointDueSlow(uint32_t cycles) noexcept;
     void accountCycles(uint32_t cycles) noexcept;
     [[nodiscard]] bool isExecutingGuest() const noexcept;
 

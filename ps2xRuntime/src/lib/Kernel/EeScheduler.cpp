@@ -682,7 +682,7 @@ void EeScheduler::postEvent(EeEvent event)
     m_eventCv.notify_one();
 }
 
-bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
+bool EeScheduler::checkpointDueSlow(uint32_t cycles) noexcept
 {
     accountCycles(cycles);
 

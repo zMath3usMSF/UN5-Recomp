@@ -560,6 +560,29 @@ GSPresentationRequest GS::buildPresentationRequestUnlocked() const
 namespace
 {
     thread_local bool t_vsyncPresent = false;
+    thread_local const GSPresentationRequest *t_presentToken = nullptr; // na thread do GIF: present vindo da fila
+    constexpr int kGifPresentPath = -7;                                  // ps2_memory.cpp (gifasync)
+    bool presentViaGifOn()
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_PRESENT_VIA_GIF"); return !(e && e[0] == '0'); }();
+        return s_on;
+    }
+}
+bool ps2GifAsyncEnabled();                                                   // ps2_memory.cpp
+bool ps2GifAsyncOnWorker();                                                  // ps2_memory.cpp
+void ps2GifAsyncSubmit(GS &gs, const uint8_t *data, uint32_t sizeBytes, int path); // ps2_memory.cpp
+void ps2GifAsyncKick();                                                      // ps2_memory.cpp
+
+// Thread do GIF: o present do vsync que o EE pos na fila, ja na ordem dos pacotes.
+void ps2GsRunGifPresentToken(GS &gs, const uint8_t *data)
+{
+    GSPresentationRequest r;
+    std::memcpy(&r, data, sizeof(r));
+    t_vsyncPresent = true;
+    t_presentToken = &r;
+    gs.latchHostPresentationFrame();
+    t_presentToken = nullptr;
+    t_vsyncPresent = false;
 }
 
 // No VBlankStart (thread do EE): o present daquele vsync entra na fila da thread do GS, na ordem dos comandos. O host
@@ -575,6 +598,25 @@ void ps2GsQueueVsyncPresent(GS &gs)
 void GS::latchHostPresentationFrame()
 {
     GSPresentationRequest request{};
+    // [GIF async] O present do vsync vai pela fila do GIF: o EE nao disputa o m_stateMutex com a thread do GIF (que o
+    // pega a cada pacote; a espera era ~7% do EE na luta a 120 fps). Os registradores privilegiados sao do EE e saem
+    // daqui; o resto (FRAME dos contextos, fonte preferida) a thread do GIF le na vez do token.
+    // PS2_PRESENT_VIA_GIF=0 volta ao caminho direto.
+    if (t_vsyncPresent && !t_presentToken && m_privRegs && presentViaGifOn() && ps2GifAsyncEnabled() && !ps2GifAsyncOnWorker())
+    {
+        GSPresentationRequest r{};
+        r.pmode = m_privRegs->pmode;
+        r.smode2 = m_privRegs->smode2;
+        r.dispfb1 = m_privRegs->dispfb1;
+        r.display1 = m_privRegs->display1;
+        r.dispfb2 = m_privRegs->dispfb2;
+        r.display2 = m_privRegs->display2;
+        r.bgcolor = m_privRegs->bgcolor;
+        r.vsyncTick = m_privRegs->vsyncTick.load(std::memory_order_acquire);
+        ps2GifAsyncSubmit(*this, reinterpret_cast<const uint8_t *>(&r), static_cast<uint32_t>(sizeof(r)), kGifPresentPath);
+        ps2GifAsyncKick();
+        return;
+    }
     {
         std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
         if (!m_backend || !m_privRegs)
@@ -586,6 +628,19 @@ void GS::latchHostPresentationFrame()
             return;
         }
         request = buildPresentationRequestUnlocked();
+        if (t_presentToken)
+        {
+            // registradores privilegiados do momento do vsync no EE
+            const GSFrameReg f0 = request.contextFrames[0], f1 = request.contextFrames[1], pref = request.preferredSource;
+            const uint32_t prefFbp = request.preferredDestFbp;
+            const bool hasPref = request.hasPreferredSource;
+            request = *t_presentToken;
+            request.contextFrames[0] = f0;
+            request.contextFrames[1] = f1;
+            request.preferredSource = pref;
+            request.preferredDestFbp = prefFbp;
+            request.hasPreferredSource = hasPref;
+        }
     }
 
     if (t_vsyncPresent)
