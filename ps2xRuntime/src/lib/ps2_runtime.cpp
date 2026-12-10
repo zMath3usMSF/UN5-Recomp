@@ -556,6 +556,11 @@ extern std::atomic<uint64_t> g_ps2EeIdleNs;      // EeScheduler.cpp
 extern std::atomic<uint64_t> g_ps2GsQueueFullNs; // gs_threaded_backend.cpp
 extern std::atomic<uint64_t> g_ps2GsCallWaitNs;
 
+// A janela mostrou o quadro da GPU (resolucao interna > 1x) na ultima atualizacao: o UploadFrame so pede o present e
+// nao copia/envia a imagem da CPU para a textura reserva. Esse glTexSubImage a cada atualizacao esperava o driver
+// (ocupado com a thread da GS) e a janela caia para ~14 atualizacoes/s na luta a 3x. PS2_HOST_CPUFRAME=1 volta.
+static bool g_hostGpuFrameActive = false;
+
 static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
 {
     static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
@@ -630,6 +635,13 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
         rt->gs().latchHostPresentationFrame();
         s_lastPresentationTick = currentTick;
         s_hasLatchedInitialFrame = true;
+    }
+    static const bool s_cpuFrameAlways = [] { const char *e = std::getenv("PS2_HOST_CPUFRAME"); return e && e[0] == '1'; }();
+    if (g_hostGpuFrameActive && !s_cpuFrameAlways && s_hasUploadedFrame)
+    {
+        outWidth = (s_lastWidth != 0u) ? s_lastWidth : FB_WIDTH;
+        outHeight = (s_lastHeight != 0u) ? s_lastHeight : DEFAULT_DISPLAY_HEIGHT;
+        return;
     }
     else if (s_hasUploadedFrame)
     {
@@ -1223,7 +1235,20 @@ bool PS2Runtime::initialize(const char *title)
             }
         }
 #endif
-        SetTargetFPS(60);
+        {
+            // Janela no ritmo do monitor (antes fixa em 60): com o jogo entre 80 e 100 fps a janela de 60/s mostrava
+            // 1 ou 2 quadros por atualizacao de forma irregular e a luta parecia travada. PS2_HOST_FPS=<n> forca.
+            int hostFps = 60;
+#if !defined(PLATFORM_VITA)
+            const int refresh = GetMonitorRefreshRate(GetCurrentMonitor());
+            if (refresh >= 30 && refresh <= 500)
+                hostFps = refresh;
+#endif
+            if (const char *e = std::getenv("PS2_HOST_FPS"); e && std::atoi(e) > 0)
+                hostFps = std::atoi(e);
+            std::fprintf(stderr, "[janela] %d atualizacoes por segundo\n", hostFps);
+            SetTargetFPS(hostFps);
+        }
         if (m_debugUiInitCallback)
         {
             m_debugUiInitCallback(*this, m_debugUiUserData);
@@ -3481,11 +3506,14 @@ void PS2Runtime::run()
             if (ps2GpuPresentAcquire(gpuTex, gpuW, gpuH))
             {
                 gpuFrame = true;
+                g_hostGpuFrameActive = true;
                 presentationTexture = Texture2D{gpuTex, gpuW, gpuH, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
                 presentWidth = static_cast<uint32_t>(gpuW);
                 presentHeight = static_cast<uint32_t>(gpuH);
             }
         }
+        if (!gpuFrame)
+            g_hostGpuFrameActive = false; // sem quadro da GPU (1x): a imagem da CPU volta na proxima atualizacao
         PollEeDumpKey(this);
         PollPauseKeys();
         PollFullscreenKey();

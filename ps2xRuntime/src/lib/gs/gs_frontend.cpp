@@ -588,8 +588,15 @@ void ps2GsRunGifPresentToken(GS &gs, const uint8_t *data)
 // No VBlankStart (thread do EE): o present daquele vsync entra na fila da thread do GS, na ordem dos comandos. O host
 // so pega o ultimo quadro pronto, a cada atualizacao da janela. Antes o host pedia o present no proprio relogio (60 Hz)
 // e os quadros chegavam em pares (um ficava 1 atualizacao, o outro 4).
+namespace
+{
+    // o EE ja poe um present na fila a cada vsync: a janela so busca o ultimo quadro pronto
+    std::atomic<bool> g_vsyncPresentSeen{false};
+}
+
 void ps2GsQueueVsyncPresent(GS &gs)
 {
+    g_vsyncPresentSeen.store(true, std::memory_order_relaxed);
     t_vsyncPresent = true;
     gs.latchHostPresentationFrame();
     t_vsyncPresent = false;
@@ -617,6 +624,17 @@ void GS::latchHostPresentationFrame()
         ps2GifAsyncKick();
         return;
     }
+    // Janela (sem ser o present do vsync) com os presents do vsync ja chegando: o backend devolve o ultimo quadro
+    // pronto e nao usa o pedido. Sem pegar o m_stateMutex: a thread do GIF o segura enquanto espera a fila do GS
+    // esvaziar, e com a GS a 3x a janela caia para ~14 atualizacoes/s na luta (parecia 20 fps). PS2_PRESENT_LOCK=1 volta.
+    static const bool s_presentLock = [] { const char *e = std::getenv("PS2_PRESENT_LOCK"); return e && e[0] == '1'; }();
+    const bool hostNoLock = !t_vsyncPresent && !s_presentLock && g_vsyncPresentSeen.load(std::memory_order_relaxed);
+    if (hostNoLock)
+    {
+        if (!m_privRegs)
+            return;
+    }
+    else
     {
         std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
         if (!m_backend || !m_privRegs)
@@ -653,7 +671,15 @@ void GS::latchHostPresentationFrame()
 
     PresentationFrame frame{};
     {
-        std::lock_guard<std::mutex> backendLock(m_backendLifetimeMutex);
+        // a janela nao espera quem estiver pondo um present na fila cheia: fica com o quadro que ja tem
+        std::unique_lock<std::mutex> backendLock(m_backendLifetimeMutex, std::defer_lock);
+        if (hostNoLock)
+        {
+            if (!backendLock.try_lock())
+                return;
+        }
+        else
+            backendLock.lock();
         if (m_backend)
         {
             m_backend->Flush();
@@ -681,8 +707,16 @@ void GS::latchHostPresentationFrame()
 
     if (hasFrame)
     {
-        std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
-        recordPresentDebugEventUnlocked(displayFbp, sourceFbp, width, height, usedPreferred);
+        if (hostNoLock)
+        {
+            // so o historico do painel de depuracao: fica de fora (ate o try_lock do recursive_mutex esperava no
+            // kernel com a thread do GIF segurando o estado)
+        }
+        else
+        {
+            std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
+            recordPresentDebugEventUnlocked(displayFbp, sourceFbp, width, height, usedPreferred);
+        }
     }
 }
 
