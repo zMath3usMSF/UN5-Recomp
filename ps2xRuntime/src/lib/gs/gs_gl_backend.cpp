@@ -65,6 +65,9 @@ namespace
     constexpr GLenum GL_PACK_ROW_LENGTH = 0x0D02;
     constexpr GLenum GL_PACK_ALIGNMENT = 0x0D05;
     constexpr GLenum GL_TEXTURE_2D = 0x0DE1;
+    constexpr GLenum GL_TIME_ELAPSED = 0x88BF;
+    constexpr GLenum GL_QUERY_RESULT = 0x8866;
+    constexpr GLenum GL_QUERY_RESULT_AVAILABLE = 0x8867;
     constexpr GLenum GL_UNSIGNED_BYTE = 0x1401;
     constexpr GLenum GL_FLOAT = 0x1406;
     constexpr GLenum GL_DEPTH_COMPONENT = 0x1902;
@@ -82,6 +85,7 @@ namespace
     constexpr GLenum GL_FUNC_SUBTRACT = 0x800A;
     constexpr GLenum GL_FUNC_REVERSE_SUBTRACT = 0x800B;
     constexpr GLenum GL_RGBA8 = 0x8058;
+    constexpr GLenum GL_REPEAT = 0x2901;
     constexpr GLenum GL_CLAMP_TO_EDGE = 0x812F;
     constexpr GLenum GL_TEXTURE_MAX_LEVEL = 0x813D;
     constexpr GLenum GL_TEXTURE0 = 0x84C0;
@@ -173,7 +177,7 @@ namespace
     X(void, glUniform1f, (GLint, GLfloat))                                                                               \
     X(void, glUniform2f, (GLint, GLfloat, GLfloat))                                                                      \
     X(void, glUniform3f, (GLint, GLfloat, GLfloat, GLfloat))                                                             \
-    X(void, glFlush, (void))
+    X(void, glGenSamplers, (GLsizei, GLuint *))                                                                              X(void, glBindSampler, (GLuint, GLuint))                                                                                 X(void, glSamplerParameteri, (GLuint, GLenum, GLint))                                                                    X(void, glGenQueries, (GLsizei, GLuint *))                                                                               X(void, glBeginQuery, (GLenum, GLuint))                                                                                  X(void, glEndQuery, (GLenum))                                                                                            X(void, glGetQueryObjectiv, (GLuint, GLenum, GLint *))                                                                   X(void, glGetQueryObjectui64v, (GLuint, GLenum, uint64_t *))                                                             X(void, glFlush, (void))
 
 #define PS2GL_DECLARE(ret, name, args) using PFN_##name = ret(PS2GL_APIENTRY *) args; PFN_##name name = nullptr;
     PS2GL_FUNCS(PS2GL_DECLARE)
@@ -386,6 +390,7 @@ uniform int u_tme;
 uniform int u_iip;
 uniform int u_coordMode;   // 0 = texel direto, 1 = s/q, t/q
 uniform int u_linear;
+uniform int u_hwFilter;    // 1: o desenho tem um sampler bilinear com a borda do CLAMP (ver sampleTex)
 uniform int u_tfx;
 uniform int u_tcc;
 uniform ivec2 u_texSize;
@@ -506,6 +511,19 @@ vec4 sampleTex()
             // (no PS2 o bilinear da reducao 2:1 mistura 2 texels; amostrar a alta num ponto so deixava degraus)
             if (u_linear == 0)
                 return texelAvg(int(floor(uf + 1.0 / 1024.0)), int(floor(vf + 1.0 / 1024.0)));
+            if (u_hwFilter != 0 && u_texaMode == 0 && u_texDepth == 0 && u_wrap.x == 1 && u_wrap.y == 1)
+            {
+                // reducao do bloom: bilinear das medias dos blocos S x S ~ media de 4 amostras filtradas pela placa em
+                // volta do ponto (16 leituras de antes viravam 36); corte no retangulo do alvo como no CLAMP
+                vec2 lo = vec2(u_texOrigin) * s + 0.5;
+                vec2 hi = vec2(u_texOrigin + u_texSize) * s - 0.5;
+                vec2 c0 = vec2(uf, vf) * s + vec2(u_texOrigin) * s;
+                vec2 ts = vec2(textureSize(u_tex, 0));
+                float q = s * 0.5;
+                vec4 acc = texture(u_tex, clamp(c0 + vec2(-q, -q), lo, hi) / ts) + texture(u_tex, clamp(c0 + vec2(q, -q), lo, hi) / ts) +
+                           texture(u_tex, clamp(c0 + vec2(-q, q), lo, hi) / ts) + texture(u_tex, clamp(c0 + vec2(q, q), lo, hi) / ts);
+                return floor(acc * (255.0 / 4.0) + 0.5);
+            }
             float su = uf - 0.5;
             float sv = vf - 0.5;
             int u0 = int(floor(su));
@@ -518,6 +536,15 @@ vec4 sampleTex()
         }
         if (u_linear == 0)
             return texelHi(int(floor(uf * s + s / 1024.0)), int(floor(vf * s + s / 1024.0)));
+        if (u_hwFilter != 0 && u_texaMode == 0 && u_texDepth == 0 && u_wrap.x == 1 && u_wrap.y == 1)
+        {
+            // alvo na resolucao interna com CLAMP: o CLAMP vira um corte da posicao no retangulo do alvo (meio texel
+            // para dentro), e a placa filtra
+            vec2 lo = vec2(u_texOrigin) * s + 0.5;
+            vec2 hi = vec2(u_texOrigin + u_texSize) * s - 0.5;
+            vec2 hp = clamp(vec2(uf, vf) * s + vec2(u_texOrigin) * s, lo, hi);
+            return floor(texture(u_tex, hp / vec2(textureSize(u_tex, 0))) * 255.0 + 0.5);
+        }
         float hu = uf * s - 0.5;
         float hv = vf * s - 0.5;
         int h0 = int(floor(hu));
@@ -528,6 +555,11 @@ vec4 sampleTex()
         vec4 hbot = texelHi(h0, k0 + 1) * (256.0 - hx) + texelHi(h0 + 1, k0 + 1) * hx;
         return floor((htop * (256.0 - hy) + hbot * hy) / 65536.0);
     }
+    // Filtro da placa (PS2_GL_HWFILTER, padrao): textura comum com REPEAT/CLAMP, sem TEXA nem regiao. Os pesos sao de 8
+    // bits como os da GS (a placa tambem); a diferenca e o arredondamento de +-1. O sampler do desenho tem a borda certa.
+    if (u_linear != 0 && u_hwFilter != 0 && u_texaMode == 0 && u_texDepth == 0 && u_texNative == 0 && u_wrap.x <= 1 &&
+        u_wrap.y <= 1 && u_texOrigin == ivec2(0) && textureSize(u_tex, 0) == u_texSize)
+        return floor(texture(u_tex, vec2(uf, vf) / vec2(u_texSize)) * 255.0 + 0.5);
     // Sem filtro a GS pega o texel floor(u). A interpolacao da GPU pode entregar n - 0.00001 num sprite 1:1 com u = n
     // exato (agora o u e avaliado no pixel inteiro), entao vai uma folga de 1/1024 de texel.
     if (u_linear == 0)
@@ -1119,6 +1151,8 @@ struct GSGLBackend::Impl
         GLint targetSize, tex, tme, iip, coordMode, linear, tfx, tcc, texSize, texOrigin, wrap, region, texaMode, texDepth, texa, ate, atst,
             aref, afailPass, fge, fogCol, fba, shaderBlend, blendFix, fix, pabe, fb16, pixOff, texScale, dst, dstRead, blendSel, texNative, dstNative;
     } u{};
+    bool hwFilter = false;
+    GLuint linearSamplers[4] = {}; // bilinear, borda REPEAT/CLAMP em s (bit 0) e t (bit 1)
     // Resolucao interna (janela do F1): cada pixel da GS vira S x S texels nas texturas dos alvos. A VRAM, as linhas
     // sujas, as mascaras e o resto da contabilidade continuam em pixels da GS; so o que toca as texturas multiplica.
     int S = 1;
@@ -1330,11 +1364,73 @@ struct GSGLBackend::Impl
         static const bool s_on = [] { const char *e = std::getenv("PS2_GL_STATS"); return e && e[0] == '1'; }();
         return s_on;
     }
+    // [diag] Com PS2_GL_STATS=1: tempo da GPU por tipo de trabalho (consultas GL_TIME_ELAPSED; abre uma nova a cada
+    // troca de tipo e le as prontas sem esperar). O tempo ocioso da GPU dentro de uma consulta conta para o tipo aberto.
+    enum GpuCat { GC_DRAW, GC_DRAWRT, GC_DSTREAD, GC_UPLOAD, GC_SCATTER, GC_XFER, GC_VIEW, GC_DOWN, GC_PRESENT, GC_N };
+    int gpuCur = -1;
+    GLuint gpuQ = 0;
+    std::vector<GLuint> gpuFree;
+    std::vector<std::pair<int, GLuint>> gpuPend;
+    size_t gpuPendHead = 0;
+    uint64_t gpuNs[GC_N]{};
+    uint64_t gpuCnt[GC_N]{};
+    double gpuPix[GC_N]{}; // area da caixa dos lotes na resolucao interna
+    // area dos desenhos com bilinear por motivo de ficar no shader: 0 placa, 1 TEXA, 2 regiao, 3 alvo, 4 Z, 5 origem
+    double linPix[6]{};
+    void gpuCat(int c)
+    {
+        if (!statsOn() || !glBeginQuery)
+            return;
+        if (c >= 0)
+            ++gpuCnt[c];
+        if (c == gpuCur)
+            return;
+        if (gpuCur >= 0)
+        {
+            glEndQuery(GL_TIME_ELAPSED);
+            gpuPend.push_back({gpuCur, gpuQ});
+        }
+        gpuCur = c;
+        if (c < 0)
+            return;
+        if (gpuFree.empty())
+        {
+            GLuint q[64];
+            glGenQueries(64, q);
+            gpuFree.insert(gpuFree.end(), q, q + 64);
+        }
+        gpuQ = gpuFree.back();
+        gpuFree.pop_back();
+        glBeginQuery(GL_TIME_ELAPSED, gpuQ);
+    }
+    void gpuPoll()
+    {
+        while (gpuPendHead < gpuPend.size())
+        {
+            const auto [cat, q] = gpuPend[gpuPendHead];
+            GLint av = 0;
+            glGetQueryObjectiv(q, GL_QUERY_RESULT_AVAILABLE, &av);
+            if (!av)
+                break;
+            uint64_t ns = 0;
+            glGetQueryObjectui64v(q, GL_QUERY_RESULT, &ns);
+            gpuNs[cat] += ns;
+            gpuFree.push_back(q);
+            ++gpuPendHead;
+        }
+        if (gpuPendHead == gpuPend.size())
+        {
+            gpuPend.clear();
+            gpuPendHead = 0;
+        }
+    }
     void statsTick()
     {
         checkGlErrors();
         if (!statsOn())
             return;
+        gpuCat(-1); // fecha a cada present: a espera pelo proximo quadro nao conta
+        gpuPoll();
         static auto s_t0 = std::chrono::steady_clock::now();
         const auto now = std::chrono::steady_clock::now();
         const double secs = std::chrono::duration<double>(now - s_t0).count();
@@ -1346,6 +1442,18 @@ struct GSGLBackend::Impl
                      gst.newTex / secs, gst.uploads / secs, gst.uploadBytes / secs / 1048576.0, gst.downloads / secs, gst.views / secs,
                      gst.blits / secs, gst.xfers / secs, gst.xferChunks / secs,
                      gst.scatters / secs, gst.scatterRects / secs);
+        static const char *kGcName[GC_N] = {"desenho", "desenho lendo alvo", "copia do destino", "subida", "espalha CPU",
+                                            "transferencia", "vista", "descida", "present"};
+        std::fprintf(stderr, "[GL gpu] ms de GPU por s:");
+        for (int c = 0; c < GC_N; ++c)
+            std::fprintf(stderr, " %s %.0f (%.0f/s, %.0f Mpx)%s", kGcName[c], gpuNs[c] / 1e6 / secs, gpuCnt[c] / secs,
+                         gpuPix[c] / 1e6 / secs, c + 1 < GC_N ? "," : "\n");
+        std::fill(std::begin(gpuPix), std::end(gpuPix), 0.0);
+        std::fprintf(stderr, "[GL bilinear] Mpx/s: placa %.0f, TEXA %.0f, regiao %.0f, alvo %.0f, Z %.0f, origem %.0f\n", linPix[0] / 1e6 / secs,
+                     linPix[1] / 1e6 / secs, linPix[2] / 1e6 / secs, linPix[3] / 1e6 / secs, linPix[4] / 1e6 / secs, linPix[5] / 1e6 / secs);
+        std::fill(std::begin(linPix), std::end(linPix), 0.0);
+        std::fill(std::begin(gpuNs), std::end(gpuNs), 0ull);
+        std::fill(std::begin(gpuCnt), std::end(gpuCnt), 0ull);
         gst = GlStats{};
         s_t0 = now;
     }
@@ -1393,8 +1501,46 @@ struct GSGLBackend::Impl
         }
         std::fprintf(stderr, "[GS gl] OpenGL %s | %s | %s\n", reinterpret_cast<const char *>(glGetString(GL_VERSION)),
                      reinterpret_cast<const char *>(glGetString(GL_RENDERER)), reinterpret_cast<const char *>(glGetString(GL_VENDOR)));
-        const GLuint vs = compileShader(GL_VERTEX_SHADER, kVertexShader);
-        const GLuint fs = compileShader(GL_FRAGMENT_SHADER, kFragmentShader);
+        // Padrao (PS2_GL_HWDEPTH=0 desliga): a profundidade sai da geometria (gl_Position.z, glClipControl 0..1) e o shader nao escreve
+        // gl_FragDepth: a placa volta a descartar pixels escondidos antes do shader (early-Z).
+        std::string vsSrc = kVertexShader, fsSrc = kFragmentShader;
+        {
+            const char *e = std::getenv("PS2_GL_HWDEPTH");
+            using ClipControlFn = void(PS2GL_APIENTRY *)(GLenum, GLenum);
+            auto clipControl = reinterpret_cast<ClipControlFn>(glProc("glClipControl"));
+            if (!(e && e[0] == '0') && clipControl)
+            {
+                clipControl(0x8CA1 /*GL_LOWER_LEFT*/, 0x935F /*GL_ZERO_TO_ONE*/);
+                const std::string vOld = "gl_Position = vec4(p, 0.0, 1.0);", fOld = "gl_FragDepth = v_z;";
+                const size_t vp = vsSrc.find(vOld), fp = fsSrc.find(fOld);
+                if (vp != std::string::npos && fp != std::string::npos)
+                {
+                    vsSrc.replace(vp, vOld.size(), "gl_Position = vec4(p, a_pos.z, 1.0);");
+                    fsSrc.replace(fp, fOld.size(), "");
+                    std::fprintf(stderr, "[GS gl] profundidade pela geometria (early-Z)\n");
+                }
+            }
+        }
+        // [diag] PS2_GL_EXP=nofilter (sem bilinear) | flat (so a cor do vertice): mede o custo por pixel do shader
+        if (const char *x = std::getenv("PS2_GL_EXP"))
+        {
+            const std::string mode = x;
+            if (mode == "nofilter")
+                for (size_t k = 0; (k = fsSrc.find("if (u_linear == 0)", k)) != std::string::npos;)
+                    fsSrc.replace(k, 18, "if (true)");
+            else if (mode == "flat")
+            {
+                const size_t m = fsSrc.find("void main()");
+                const size_t br = m == std::string::npos ? m : fsSrc.find('{', m);
+                if (br != std::string::npos)
+                    fsSrc.insert(br + 1, fsSrc.find("gl_FragDepth = v_z;") != std::string::npos
+                                             ? " o_col = v_col / 255.0; o_fac = vec4(1.0); gl_FragDepth = v_z; return;"
+                                             : " o_col = v_col / 255.0; o_fac = vec4(1.0); return;");
+            }
+            std::fprintf(stderr, "[GS gl] experimento do shader: %s\n", x);
+        }
+        const GLuint vs = compileShader(GL_VERTEX_SHADER, vsSrc.c_str());
+        const GLuint fs = compileShader(GL_FRAGMENT_SHADER, fsSrc.c_str());
         if (!vs || !fs)
             return ok = false;
         program = glCreateProgram();
@@ -1451,6 +1597,23 @@ struct GSGLBackend::Impl
 #undef PS2GL_UNIFORM
         glUniform1i(u.tex, 0);
         glUniform1i(u.dst, 1);
+        {
+            // PS2_GL_HWFILTER=0: bilinear sempre no shader (4 leituras + contas por pixel; em 5x era o maior custo)
+            const char *e = std::getenv("PS2_GL_HWFILTER");
+            hwFilter = !(e && e[0] == '0') && glGenSamplers && glBindSampler && glSamplerParameteri;
+            glUniform1i(glGetUniformLocation(program, "u_hwFilter"), hwFilter ? 1 : 0);
+            if (hwFilter)
+            {
+                glGenSamplers(4, linearSamplers);
+                for (int k = 0; k < 4; ++k)
+                {
+                    glSamplerParameteri(linearSamplers[k], GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                    glSamplerParameteri(linearSamplers[k], GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                    glSamplerParameteri(linearSamplers[k], GL_TEXTURE_WRAP_S, (k & 1) ? GL_CLAMP_TO_EDGE : GL_REPEAT);
+                    glSamplerParameteri(linearSamplers[k], GL_TEXTURE_WRAP_T, (k & 2) ? GL_CLAMP_TO_EDGE : GL_REPEAT);
+                }
+            }
+        }
         glUniform2f(u.targetSize, static_cast<float>(kTargetW), static_cast<float>(kTargetH));
         glUniform1f(u.pixOff, 0.5f);
         {
@@ -1971,6 +2134,7 @@ struct GSGLBackend::Impl
     // GPU -> VRAM
     void download(Target &t)
     {
+        gpuCat(GC_DOWN);
         uploadCpuRects(t); // o que a CPU escreveu por cima entra na textura antes: a descida nao pode desfaze-lo
         uint32_t y0 = t.dirtyY0, y1 = std::min<uint32_t>(t.dirtyY1, kTargetH);
         trimMaskedRows(t, y0, y1); // linhas que a CPU reescreveu inteiras depois do desenho: a VRAM ja vale
@@ -2075,6 +2239,7 @@ struct GSGLBackend::Impl
     // VRAM -> textura do alvo, um retangulo (pixels do alvo)
     void uploadRect(Target &t, uint32_t x0, uint32_t y0, uint32_t w, uint32_t h)
     {
+        gpuCat(GC_UPLOAD);
         scratch.resize(static_cast<size_t>(w) * h);
         // cor em Z24: a palavra inteira (o byte alto da VRAM fica no alfa, que um FRAME Z24 nao escreve), para a vista
         // CT32 da mesma memoria sair certa na copia pela GPU
@@ -2490,6 +2655,7 @@ struct GSGLBackend::Impl
     // Os retangulos de t.cpuRects num desenho so (ver kScatterFragmentShader).
     void scatterCpuRects(Target &t)
     {
+        gpuCat(GC_SCATTER);
         uint32_t bx0 = kTargetW, by0 = kTargetH, bx1 = 0u, by1 = 0u;
         for (const PixRect &r : t.cpuRects)
         {
@@ -2796,6 +2962,7 @@ struct GSGLBackend::Impl
     // Um pedaco de sizeBytes da transferencia chegou (o GSCpuBackend ja escreveu na VRAM).
     void xferChunk(uint32_t sizeBytes)
     {
+        gpuCat(GC_XFER);
         const uint32_t rrw = xferCmd.trxreg.rrw, rrh = xferCmd.trxreg.rrh;
         if (rrw == 0u || rrh == 0u)
             return;
@@ -2862,6 +3029,7 @@ struct GSGLBackend::Impl
     // com o desenho de src. false: nao sabe (o chamador desce src para a VRAM).
     bool copyView(Target &src, Target &dst, uint32_t dstRows)
     {
+        gpuCat(GC_VIEW);
         if (!precise || !viewProgram || layout32(src.psm) < 0 || layout32(dst.psm) < 0 || src.fbw == 0u || dst.fbw == 0u ||
             src.fbw * 64u > static_cast<uint32_t>(kTargetW) || dst.fbw * 64u > static_cast<uint32_t>(kTargetW))
             return false;
@@ -3664,6 +3832,7 @@ struct GSGLBackend::Impl
     // senao (ou sem como achar o alvo) a janela usa a imagem da CPU.
     void publishGpuFrame(const GSPresentationRequest &r, const PresentationFrame &f)
     {
+        gpuCat(GC_PRESENT);
         uint32_t page = 0, fbw = 0, psm = 0, ox = 0, oy = 0;
         if (!((S > 1 || directPresentOn()) && f && gpuSource(r, f, page, fbw, psm, ox, oy) && publishSource(page, fbw, psm, ox, oy, f.width, f.height)))
             unpublish();
@@ -3839,6 +4008,7 @@ struct GSGLBackend::Impl
     // Copia para dstTex a caixa do lote (recortada pelo scissor) do alvo de cor, nas mesmas coordenadas.
     void copyDst(const GlDrawState &s)
     {
+        gpuCat(GC_DSTREAD);
         uint32_t texW = 0;
         for (const auto &kv : targets)
             if (kv.second.tex == s.colorTex)
@@ -3900,6 +4070,18 @@ struct GSGLBackend::Impl
         const GlDrawState &s = cur;
         if (s.dstRead)
             copyDst(s);
+        gpuCat(s.texScale > 1 ? GC_DRAWRT : GC_DRAW);
+        if (statsOn())
+        {
+            const double area = std::max(0.0, double(bbX1 - bbX0)) * std::max(0.0, double(bbY1 - bbY0)) * S * S;
+            gpuPix[s.texScale > 1 ? GC_DRAWRT : GC_DRAW] += area;
+            if (s.tme && s.linear)
+            {
+                const int why = s.texScale > 1 || s.texNative ? 3 : s.texDepth ? 4 : s.texaMode != 0 ? 1
+                              : (s.wrapU > 1 || s.wrapV > 1) ? 2 : (s.texOx || s.texOy) ? 5 : 0;
+                linPix[why] += area;
+            }
+        }
         // PS2_GL_STATECACHE=0: manda tudo a cada lote, como antes (para comparar se aparecer erro de imagem)
         static const bool s_cache = [] { const char *e = std::getenv("PS2_GL_STATECACHE"); return !(e && e[0] == '0'); }();
         if (!s_cache)
@@ -4077,6 +4259,10 @@ struct GSGLBackend::Impl
         }
         ++gst.batches;
         gst.verts += static_cast<uint64_t>(count);
+        // sampler bilinear so durante este desenho (os outros programas e o texelFetch nao o usam)
+        const bool hwSampler = hwFilter && s.tme && s.linear && s.wrapU <= 1 && s.wrapV <= 1;
+        if (hwSampler)
+            glBindSampler(0, linearSamplers[(s.wrapU & 1) | ((s.wrapV & 1) << 1)]);
         auto pass = [&](int afailPass, bool r, bool g, bool b, bool a, bool z)
         {
             if (uAfail != afailPass)
@@ -4126,6 +4312,8 @@ struct GSGLBackend::Impl
                 break;
             }
         }
+        if (hwSampler)
+            glBindSampler(0, 0);
         if (!watchHit.empty())
         {
             if (std::FILE *wf = std::fopen("gl_watch.txt", "a"))
