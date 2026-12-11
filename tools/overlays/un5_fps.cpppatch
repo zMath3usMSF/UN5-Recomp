@@ -873,6 +873,13 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # golpe acaba (0x2c80fc -> 0x735110). Em 60/120 a janela durava 1/k e precisava apertar k vezes mais rapido: janela x k.
 @before 0x25553c
     SET_GPR_S32(ctx, 7, (int32_t)(GPR_U32(ctx, 7) << g_un5FpsShift));
+# Dash (X, X) e o duplo triangulo: o controle da luta (0x704500, por quadro do jogo) chama o detector de comandos 0x704d60,
+# que procura no historico de entrada (um registro por quadro do jogo) os passos das tabelas 0x8B3BA0 (cmd 0 = X X ->
+# bit 0x400 em controle+0xAC / personagem +0x338; cmd 1 = triangulo triangulo -> 0x800). Cada passo tem uma janela
+# (+0xA = 16 quadros) entre um aperto e o anterior. Em 60/120 a janela durava 1/k do tempo e o segundo X tinha que vir
+# k vezes mais rapido (parecia precisar apertar X varias vezes): janela x k.
+@after BTL:0x704e7c
+    SET_GPR_S32(ctx, 23, (int32_t)(GPR_U32(ctx, 23) << g_un5FpsShift));
 # Furacao do baixo-baixo-bola da Temari TS (ccSkillObjTMW001Tornade, vtable 0x5f57e0, criado em 0x866220 no comeco do
 # jutsu): o update 0x85bc40 e o contador 0x85c5f0 (+0x60 += 1) rodam por quadro exibido. O +0x60 dispara sons e eventos
 # em valores exatos e, passando de 25 sem o efeito +0xAF4, o objeto e resetado (slot +0x80 -> 0x797320); em 30 fps chega
