@@ -882,6 +882,43 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # saia o dash. Janela 7k: $a3 = 7k - 1.
 @after BTL:0x704c84
     SET_GPR_S32(ctx, 7, un5FpsCmdWindow(7) - 1);
+# Kawarimi (substituicao ao ser atingido): 0x230b60 aceita se o botao de defesa (slots 6/7 do controle) foi apertado nos
+# ultimos $s0 = 0..3 registros do historico de entrada (0x7041d0, $s0 do golpe recebido, um registro por quadro do jogo)
+# e se ele esta seguro ha menos de 16 quadros (+0x95C, +1 por quadro em 0x2563b8/0x22fd68). Em 60/120 as duas janelas
+# duravam 1/k do tempo: ($s0 + 1) x k registros e 16k quadros.
+@after 0x2310d0
+    SET_GPR_S32(ctx, 7, un5FpsCmdWindow((int32_t)GPR_U32(ctx, 16) + 1) - 1);
+@after 0x23110c
+    SET_GPR_S32(ctx, 7, un5FpsCmdWindow((int32_t)GPR_U32(ctx, 16) + 1) - 1);
+@replace 0x230f40
+    SET_GPR_U64(ctx, 2, (GPR_S64(ctx, 2) < (int64_t)un5FpsCmdWindow(16)) ? 1 : 0);
+# Direcao segurada (+0x98A, quadros do jogo com a direcao apertada, 0x21e710): andar -> correr/dash depois de 4 quadros
+# (0x2345b4 parado/andando, 0x2357a0 e 0x2358b8 ao pousar) e 3 quadros em 0x2382e0. Em 60/120 vinham em 1/k do tempo.
+@replace 0x2345b4
+    SET_GPR_U64(ctx, 1, (GPR_S64(ctx, 3) < (int64_t)un5FpsCmdWindow(4)) ? 1 : 0);
+@replace 0x2357a0
+    SET_GPR_U64(ctx, 1, (GPR_S64(ctx, 3) < (int64_t)un5FpsCmdWindow(4)) ? 1 : 0);
+@replace 0x2358b8
+    SET_GPR_U64(ctx, 1, (GPR_S64(ctx, 3) < (int64_t)un5FpsCmdWindow(4)) ? 1 : 0);
+@replace 0x238340
+    SET_GPR_U64(ctx, 1, (GPR_S64(ctx, 3) < (int64_t)un5FpsCmdWindow(3)) ? 1 : 0);
+@replace 0x2383a4
+    SET_GPR_U64(ctx, 1, (GPR_S64(ctx, 3) < (int64_t)un5FpsCmdWindow(3)) ? 1 : 0);
+@replace 0x2384cc
+    SET_GPR_U64(ctx, 1, (GPR_S64(ctx, 3) < (int64_t)un5FpsCmdWindow(3)) ? 1 : 0);
+# Golpes de segurar o botao 1 (bloco do personagem +0xB40, 0x2555f0 por quadro do jogo): +4 = quadros seguro (ate +6 para
+# comecar a carregar, bit 0x2000), +8 = carga (ate +0xA), +0xE = quadros carregando, +0 = timer (+/-1); soltar = 0x4000.
+# Em 60/120 carregava k vezes mais rapido: os contadores so andam num de cada k quadros do jogo.
+@replace 0x2556c4
+    SET_GPR_S32(ctx, 4, (int32_t)GPR_U32(ctx, 4) - un5FpsFrameStep());
+@replace 0x2557cc
+    SET_GPR_S32(ctx, 4, (int32_t)GPR_U32(ctx, 4) + un5FpsFrameStep());
+@replace 0x2557a8
+    SET_GPR_S32(ctx, 4, (int32_t)GPR_U32(ctx, 5) + un5FpsFrameStep());
+@replace 0x2557dc
+    SET_GPR_S32(ctx, 4, (int32_t)GPR_U32(ctx, 5) + un5FpsFrameStep());
+@replace 0x255704
+    SET_GPR_S32(ctx, 4, (int32_t)GPR_U32(ctx, 4) + un5FpsFrameStep());
 # Mesma coisa no detector de comandos 0x704d60 (tabelas 0x8B3BA0: duplo toque de direcao 0x4000 / 0x1000 do layout do
 # jogo -> bits 0x400 / 0x800): janela entre os toques (+0xA do passo = 16 quadros do historico) x k.
 @after BTL:0x704e7c
