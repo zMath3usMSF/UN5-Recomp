@@ -37,6 +37,7 @@
 #include <vector>
 
 extern std::atomic<bool> g_ps2ShowFps; // ps2_runtime.cpp
+extern std::atomic<bool> g_ps2HostVsync; // ps2_runtime.cpp
 extern std::atomic<bool> g_ps2Widescreen; // ps2_runtime.cpp
 extern std::atomic<bool> g_ps2Fullscreen; // ps2_runtime.cpp: tela cheia (F11)
 extern std::atomic<int> g_ps2DrawDist; // ps2_runtime.cpp: draw distance do RPG (1..10)
@@ -2517,6 +2518,12 @@ void PS2DebugPanel::drawSettings()
                 bool showFps = g_ps2ShowFps.load();
                 if (ImGui::Checkbox("Mostrar FPS na tela (F3)", &showFps))
                     g_ps2ShowFps = showFps;
+                bool vsync = g_ps2HostVsync.load();
+                if (ImGui::Checkbox("VSync", &vsync))
+                    g_ps2HostVsync = vsync;
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("A janela espera o monitor para trocar a imagem (sem rasgos na tela).\n"
+                                      "Com 120 fps num monitor de 60 Hz mostra 1 de cada 2 quadros do jogo.");
 
                 ImGui::SeparatorText("Resolucao interna");
                 // como no PCSX2: multiplos da nativa, com o tamanho de um quadro de 512x448 e a classe de tela

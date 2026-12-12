@@ -2635,10 +2635,27 @@ namespace
         ctx->pc = getRegU32(ctx, 31);
     }
 
+    // Disp_GetVsyncsPerFrame (0x105ee0, lbu v0, 1(a0)). Mov_Setup (0x1058f0) guarda por ela o Disp+1 antes de pedir 1
+    // vsync para o filme e o fim do filme (0x105460) restaura o guardado. O Disp+1 e o que o controle escreveu (1 em
+    // 60/120, 2 em 30): trocando o fps no F1 entre o guardar e o restaurar, a restauracao do valor velho deixava de
+    // parecer restauracao e virava pedido do jogo (g_requested = 1 -> 1 vsync, shift 0, F1 sem efeito) ate a proxima
+    // troca de cena pedir 2 de novo. A leitura do Mov_Setup (ra 0x105bb8) recebe o pedido do jogo, que volta certo.
+    PS2Runtime::RecompiledFunction g_dispGetOrig = nullptr;
+    void dispGetVsyncsHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t disp = getRegU32(ctx, 4) & 0x01FFFFFFu, ra = getRegU32(ctx, 31);
+        g_dispGetOrig(rdram, ctx, runtime);
+        if (ra == 0x00105BB8u && g_disp && disp == g_disp && g_written != 0u && g_requested != 0u)
+            SET_GPR_U32(ctx, 2, g_requested);
+    }
+
     void applyUn5Fps(PS2Runtime &runtime)
     {
         if (ps2ForcedVideoMode() != 2u)
             return;
+        g_dispGetOrig = runtime.lookupFunction(0x00105EE0u);
+        if (g_dispGetOrig)
+            runtime.replaceFunction(0x00105EE0u, &dispGetVsyncsHook);
         g_rdram = runtime.memory().getRDRAM();
         if (const char *e = std::getenv("PS2_UN5_FPS_ACTOR"); e && e[0] == '0')
             g_un5FpsActorDt = 0;

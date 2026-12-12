@@ -794,6 +794,7 @@ void ps2NoteGameFrame()
 }
 extern std::atomic<uint64_t> g_gsNewFramesTotal; // gs_cpu_backend.cpp
 extern std::atomic<uint32_t> g_ps2VBlankPeriodUs; // EeScheduler.cpp
+uint32_t ps2VBlankPeriodUs();                          // EeScheduler.cpp: com o periodo imposto pelo jogo (120 fps)
 
 // [pausa] P ou Pause/Break na janela congela o jogo: a thread do EE (todas as threads do jogo e o IOP) espera antes
 // do proximo vsync (EeScheduler::processDueDeadlines) e o audio sai mudo sem gastar o que ja estava na fila
@@ -867,6 +868,29 @@ static void DrawPauseOverlay()
 
 // Contador de FPS ligado: F3 ou a caixa "Mostrar FPS" no F1; gravado em ps2recomp_settings.ini (show_fps).
 std::atomic<bool> g_ps2ShowFps{true};
+// VSync da janela (F1 > Video): a troca de buffers espera o monitor (sem rasgos); desligado a janela segue o
+// SetTargetFPS com a taxa do monitor. Aplicado pela thread da janela (ApplyHostVsync); gravado como vsync.
+std::atomic<bool> g_ps2HostVsync{false};
+static int s_hostTargetFps = 60;
+static void ApplyHostVsync()
+{
+    static int s_applied = -1;
+    const int want = g_ps2HostVsync.load(std::memory_order_relaxed) ? 1 : 0;
+    if (want == s_applied)
+        return;
+    s_applied = want;
+    if (want)
+    {
+        SetWindowState(FLAG_VSYNC_HINT); // glfwSwapInterval(1)
+        SetTargetFPS(0);                 // o EndDrawing ja espera o monitor
+    }
+    else
+    {
+        ClearWindowState(FLAG_VSYNC_HINT); // glfwSwapInterval(0)
+        SetTargetFPS(s_hostTargetFps);
+    }
+    std::fprintf(stderr, "[janela] vsync %s\n", want ? "ligado" : "desligado");
+}
 // Widescreen 16:9 (camera do jogo, aplicado pelo override do UN5): F1 > Video; gravado como widescreen=1.
 std::atomic<bool> g_ps2Widescreen{false};
 // Tela cheia (F11 ou F1 > Video): janela sem borda do tamanho do monitor, sem trocar o modo de video; gravado como
@@ -916,7 +940,7 @@ static void DrawPerfOverlay(PS2Runtime *rt)
         const bool gameCounts = game != s_game0;
         const double fps = static_cast<double>(gameCounts ? game - s_game0 : gs - s_gs0) / secs;
         const double vps = static_cast<double>(vsync - s_vsync0) / secs;
-        const double hz = 1.0e6 / std::max<uint32_t>(1u, g_ps2VBlankPeriodUs.load(std::memory_order_relaxed));
+        const double hz = 1.0e6 / std::max<uint32_t>(1u, ps2VBlankPeriodUs());
         std::snprintf(s_text[0], sizeof(s_text[0]), "FPS %.1f", fps);
         std::snprintf(s_text[1], sizeof(s_text[1]), "VPS %.0f/%.0f (%.0f%%)  janela %.0f", vps, hz, vps * 100.0 / hz,
                       s_host / secs);
@@ -1247,6 +1271,7 @@ bool PS2Runtime::initialize(const char *title)
             if (const char *e = std::getenv("PS2_HOST_FPS"); e && std::atoi(e) > 0)
                 hostFps = std::atoi(e);
             std::fprintf(stderr, "[janela] %d atualizacoes por segundo\n", hostFps);
+            s_hostTargetFps = hostFps;
             SetTargetFPS(hostFps);
         }
         if (m_debugUiInitCallback)
@@ -1596,6 +1621,8 @@ namespace
                 s.renderScale = std::clamp(std::atoi(value.c_str()), 1, kPs2MaxRenderScale);
             else if (key == "show_fps")
                 g_ps2ShowFps = value != "0";
+            else if (key == "vsync")
+                g_ps2HostVsync = value != "0";
             else if (key == "widescreen")
                 g_ps2Widescreen = value != "0";
             else if (key == "fullscreen")
@@ -1657,6 +1684,7 @@ static std::string buildSettingsIni()
     out << "fps=" << s.fps.load() << "\n";
     out << "uj_interp=" << (s.ujInterp.load() ? 1 : 0) << "\n";
     out << "show_fps=" << (g_ps2ShowFps.load() ? 1 : 0) << "\n";
+    out << "vsync=" << (g_ps2HostVsync.load() ? 1 : 0) << "\n";
     out << "widescreen=" << (g_ps2Widescreen.load() ? 1 : 0) << "\n";
     out << "fullscreen=" << (g_ps2Fullscreen.load() ? 1 : 0) << "\n";
     out << "texture_replace=" << (ps2TexReplaceSettings().replace.load() ? 1 : 0) << "\n";
@@ -3517,6 +3545,7 @@ void PS2Runtime::run()
         PollEeDumpKey(this);
         PollPauseKeys();
         PollFullscreenKey();
+        ApplyHostVsync();
 
         BeginDrawing();
         ClearBackground(BLACK);
