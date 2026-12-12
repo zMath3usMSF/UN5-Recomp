@@ -38,6 +38,8 @@ float un5FpsLerpK(float f);                                              // 1 - 
 float un5FpsRetainK(float r);                                            // r^(1/k)
 uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested);
 int32_t un5EvFrames(int32_t v, int32_t div, int32_t rem, int perFrame); // src/runner/un5_fps.cpp: quadros do script das cutscenes
+int un5FpsCmdWindow(int w);                                              // src/runner/un5_fps.cpp: janelas do dash (0x704500/0x704d60)
+void un5DashLog(const uint8_t *rdram, uint32_t ch);                     // [diag] PS2_UN5_DASHLOG
 uint32_t un5EvSpeedBits(int perFrame);                                  // src/runner/un5_fps.cpp
 extern int g_un5FpsEv;                                                   // src/runner/un5_fps.cpp       // src/runner/un5_fps.cpp
 extern int g_un5FpsAnimFull;                                             // src/runner/un5_fps.cpp: sem o fator
@@ -873,13 +875,20 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # golpe acaba (0x2c80fc -> 0x735110). Em 60/120 a janela durava 1/k e precisava apertar k vezes mais rapido: janela x k.
 @before 0x25553c
     SET_GPR_S32(ctx, 7, (int32_t)(GPR_U32(ctx, 7) << g_un5FpsShift));
-# Dash (X, X) e o duplo triangulo: o controle da luta (0x704500, por quadro do jogo) chama o detector de comandos 0x704d60,
-# que procura no historico de entrada (um registro por quadro do jogo) os passos das tabelas 0x8B3BA0 (cmd 0 = X X ->
-# bit 0x400 em controle+0xAC / personagem +0x338; cmd 1 = triangulo triangulo -> 0x800). Cada passo tem uma janela
-# (+0xA = 16 quadros) entre um aperto e o anterior. Em 60/120 a janela durava 1/k do tempo e o segundo X tinha que vir
-# k vezes mais rapido (parecia precisar apertar X varias vezes): janela x k.
+# Dash (X, X; no ar = golpe 8/0x13): o controle da luta (0x704500, por quadro do jogo) liga o bit 0x10000 em controle+0xAC
+# (personagem +0x338) no X apertado e, se 0x7041d0 achar outro X nos 7 registros anteriores do historico de entrada
+# (um por quadro do jogo: pula o atual, $a3 = 6), tambem 0x20000 (dash; 0x40000 com a direcao 9). Em 60/120 os 7
+# quadros eram 1/k do tempo: o segundo X a 5-6 quadros de 30 virava pulo duplo (2/0x19) e so apertando X sem parar
+# saia o dash. Janela 7k: $a3 = 7k - 1.
+@after BTL:0x704c84
+    SET_GPR_S32(ctx, 7, un5FpsCmdWindow(7) - 1);
+# Mesma coisa no detector de comandos 0x704d60 (tabelas 0x8B3BA0: duplo toque de direcao 0x4000 / 0x1000 do layout do
+# jogo -> bits 0x400 / 0x800): janela entre os toques (+0xA do passo = 16 quadros do historico) x k.
 @after BTL:0x704e7c
-    SET_GPR_S32(ctx, 23, (int32_t)(GPR_U32(ctx, 23) << g_un5FpsShift));
+    SET_GPR_S32(ctx, 23, un5FpsCmdWindow((int32_t)GPR_U32(ctx, 23)));
+# [diag] PS2_UN5_DASHLOG: estado do P1 por quadro, no fim da copia da entrada (0x21e660, $a0 = personagem)
+@before 0x21e704
+    un5DashLog(rdram, GPR_U32(ctx, 4));
 # Furacao do baixo-baixo-bola da Temari TS (ccSkillObjTMW001Tornade, vtable 0x5f57e0, criado em 0x866220 no comeco do
 # jutsu): o update 0x85bc40 e o contador 0x85c5f0 (+0x60 += 1) rodam por quadro exibido. O +0x60 dispara sons e eventos
 # em valores exatos e, passando de 25 sem o efeito +0xAF4, o objeto e resetado (slot +0x80 -> 0x797320); em 30 fps chega

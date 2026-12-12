@@ -4220,3 +4220,43 @@ namespace
     }
 }
 PS2_REGISTER_GAME_OVERRIDE("UN5 CSR FIELD sem fence", "SLES_556.05", 0x00100008u, 0u, applyUn5CsrNoFence);
+
+// Janelas do historico de entrada da luta (quadros do jogo): dash X, X em 0x704500 (7) e duplo toque do detector de
+// comandos 0x704d60 (16). Padrao: x k em 60/120. [diag] PS2_UN5_DASHWIN=0 deixa as janelas do jogo.
+int un5FpsCmdWindow(int w)
+{
+    static const bool s_off = [] { const char *e = std::getenv("PS2_UN5_DASHWIN"); return e && e[0] == '0'; }();
+    return s_off ? w : (w << g_un5FpsShift);
+}
+
+// [diag] PS2_UN5_DASHLOG=1 (un5_dash.log): por quadro do jogo, o personagem do lado 1 depois de copiar a entrada
+// (0x256300 -> 0x21e660): tipo/indice do golpe (+0x18E/+0x190), botoes +0x338, +0x98A, registro atual do historico do
+// controle (+0 / +4 / +8). Grava quando algo muda.
+void un5DashLog(const uint8_t *rdram, uint32_t ch)
+{
+    static FILE *s_f = std::getenv("PS2_UN5_DASHLOG") ? std::fopen("un5_dash.log", "w") : nullptr;
+    if (!s_f || !rdram || !ch)
+        return;
+    auto r32 = [&](uint32_t a) { uint32_t v; std::memcpy(&v, rdram + (a & 0x01FFFFFFu), 4); return v; };
+    auto r16 = [&](uint32_t a) { int16_t v; std::memcpy(&v, rdram + (a & 0x01FFFFFFu), 2); return (int)v; };
+    if (rdram[(ch + 0x60u) & 0x01FFFFFFu] & 1u)
+        return;
+    const uint32_t ctl = r32(ch + 0x24u);
+    uint32_t h0 = 0, h4 = 0, h8 = 0, ac = 0;
+    if (ctl)
+    {
+        const uint32_t e = r32(ctl + 0x94u) + r32(ctl + 0x9Cu) * 0x18u;
+        h0 = r32(e), h4 = r32(e + 4u), h8 = r32(e + 8u), ac = r32(ctl + 0xACu);
+    }
+    const int t = r16(ch + 0x18Eu), i = r16(ch + 0x190u);
+    const uint32_t b = r32(ch + 0x338u);
+    static int s_t = -1, s_i = -1;
+    static uint32_t s_b = ~0u, s_h4 = ~0u;
+    if (t == s_t && i == s_i && b == s_b && h4 == s_h4)
+        return;
+    s_t = t, s_i = i, s_b = b, s_h4 = h4;
+    std::fprintf(s_f, "f=%llu sh=%d mv=%d/%02x btn=%08x ac=%08x 98a=%d h0=%08x h4=%08x h8=%08x\n",
+                 static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), g_un5FpsShift, t, i,
+                 b, ac, r16(ch + 0x98Au), h0, h4, h8);
+    std::fflush(s_f);
+}
