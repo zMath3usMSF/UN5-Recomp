@@ -1776,6 +1776,11 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # SetCastFaceAnm
 @replace ADV:0x80fcec
     SET_GPR_S32(ctx, 2, un5EvFrames((int32_t)GPR_U32(ctx, 2), (int32_t)GPR_U32(ctx, 21), (int32_t)GPR_U32(ctx, 18), 1));
+# SetCastFaceAnm (olhos R/L, boca M): a lista "F|..." da quanto tempo cada pose fica, gravada crua no +2 de cada chave
+# (0x80fd20, sem a conversao PAL) e contada por quadro do jogo no 0x80e090 (+0xC++ ate passar do +2: pose = d+1 quadros).
+# Em 60/120 as expressoes e a boca andavam k vezes mais rapido: (d+1)*k - 1, a mesma duracao em segundos.
+@replace ADV:0x80fd20
+    WRITE16(ADD32(GPR_U32(ctx, 4), 2), (uint16_t)(g_un5FpsEv ? ((int32_t)GPR_U32(ctx, 2) + 1) * (1 << g_un5FpsShift) - 1 : (int32_t)GPR_U32(ctx, 2)));
 # Se: o tocador 0x81a300 converte o atraso de novo (a3 = $s2; v1 = s2 - s2/6 + rem em 0x81a3cc): no NTSC fica o valor do
 # script x k (o Se acima ja passa sem os 5/6). Atraso negativo nao passa por aqui.
 @replace ADV:0x81a3cc
