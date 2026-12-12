@@ -3510,7 +3510,29 @@ namespace
             g_actObj[slot] = o;
             g_actObjTick[slot] = g_actTick;
         }
+        // [diag] PS2_UN5_UPDLOG=1 (un5_upd.log): cada update de personagem (0x254c70) com os timers de hit (+0x200 hit stop,
+        // +0x224 trava de re-hit, flags +0x226) e o hit atual (+0xE54/+0xE5C/+0xE3C), antes e depois
+        static std::FILE *s_upd = [] { return std::getenv("PS2_UN5_UPDLOG") ? std::fopen("un5_upd.log", "w") : nullptr; }();
+        static uint32_t s_updLines = 0;
+        if (s_upd && s_updLines < 200000u)
+        {
+            ++s_updLines;
+            std::fprintf(s_upd, "vs %llu gf %llu sh %d c 0x%x pre t200 %d/%.2f t224 %d/%.2f f %x E54 %x E5C %d E3C %x 1AC %.3f", static_cast<unsigned long long>(g_actTick),
+                         static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), g_un5FpsShift, o,
+                         static_cast<int32_t>(actRd(rdram, o + 0x20Cu)), actRf(rdram, o + 0x214u), static_cast<int32_t>(actRd(rdram, o + 0x230u)),
+                         actRf(rdram, o + 0x238u), actRd(rdram, o + 0x224u) >> 16, actRd(rdram, o + 0xE54u),
+                         static_cast<int>(static_cast<int16_t>(actRd(rdram, o + 0xE5Cu))), actRd(rdram, o + 0xE3Cu), actRf(rdram, o + 0x1ACu));
+        }
         g_actPlayerOrig(rdram, ctx, runtime);
+        if (s_upd && s_updLines < 200000u)
+        {
+            std::fprintf(s_upd, " | pos t200 %d/%.2f t224 %d/%.2f f %x E54 %x E5C %d E3C %x 1DC %d/%.2f\n", static_cast<int32_t>(actRd(rdram, o + 0x20Cu)),
+                         actRf(rdram, o + 0x214u), static_cast<int32_t>(actRd(rdram, o + 0x230u)), actRf(rdram, o + 0x238u), actRd(rdram, o + 0x224u) >> 16,
+                         actRd(rdram, o + 0xE54u), static_cast<int>(static_cast<int16_t>(actRd(rdram, o + 0xE5Cu))), actRd(rdram, o + 0xE3Cu),
+                         static_cast<int32_t>(actRd(rdram, o + 0x1E8u)), actRf(rdram, o + 0x1F0u));
+            if ((s_updLines & 255u) == 0u)
+                std::fflush(s_upd);
+        }
     }
 
     void actTauntHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -3589,12 +3611,14 @@ namespace
             if (!c || g_actObjTick[i] + 2u < tick)
                 continue;
             const uint32_t mo = actRd(rdram, c + 0xE70u) & 0x01FFFFFFu;
-            std::fprintf(g_actF, " | %s 0x%x 1AC %.3f 1B0 %.3f 1B4 %.3f x %.1f y %.1f z %.1f st %d B00 %x B08 %d a94 %d t224 %d/%.2f q1C4 %d", c == p0 ? "P0" : c == p1 ? "P1" : "PX", c,
+            std::fprintf(g_actF, " | %s 0x%x 1AC %.3f 1B0 %.3f 1B4 %.3f x %.1f y %.1f z %.1f st %d B00 %x B08 %d a94 %d t224 %d/%.2f t200 %d/%.2f E3C %x E54 %x E5C %d q1C4 %d", c == p0 ? "P0" : c == p1 ? "P1" : "PX", c,
                          actRf(rdram, c + 0x1ACu), actRf(rdram, c + 0x1B0u), actRf(rdram, c + 0x1B4u), actRf(rdram, c + 0x30u),
                          actRf(rdram, c + 0x34u), actRf(rdram, c + 0x38u), static_cast<int>(static_cast<int16_t>(actRd(rdram, c + 0x18Eu))),
                          actRd(rdram, c + 0xB00u), static_cast<int>(static_cast<int16_t>(actRd(rdram, c + 0xB08u))),
                          mo ? static_cast<int>(*reinterpret_cast<const uint16_t *>(rdram + mo + 0x94u)) : -1,
-                         static_cast<int32_t>(actRd(rdram, c + 0x230u)), actRf(rdram, c + 0x238u), static_cast<int32_t>(actRd(rdram, c + 0x1C4u)));
+                         static_cast<int32_t>(actRd(rdram, c + 0x230u)), actRf(rdram, c + 0x238u), static_cast<int32_t>(actRd(rdram, c + 0x20Cu)),
+                         actRf(rdram, c + 0x214u), actRd(rdram, c + 0xE3Cu), actRd(rdram, c + 0xE54u), static_cast<int>(static_cast<int16_t>(actRd(rdram, c + 0xE5Cu))),
+                         static_cast<int32_t>(actRd(rdram, c + 0x1C4u)));
         }
         std::fprintf(g_actF, "\n");
         std::fflush(g_actF);
@@ -3840,6 +3864,14 @@ namespace
     void applyUn5ActorLog(PS2Runtime &runtime)
     {
         applyUn5MoveLog(runtime);
+        if (std::getenv("PS2_UN5_UPDLOG") && !std::getenv("PS2_UN5_ACTORLOG"))
+        {
+            g_actPlayerOrig = runtime.lookupFunction(0x00254C70u);
+            if (g_actPlayerOrig)
+                runtime.replaceFunction(0x00254C70u, &actPlayerHook);
+            ps2_game_overrides::addVsyncHook([](PS2Runtime &, uint8_t *, uint64_t tick) { g_actTick = tick; });
+            return;
+        }
         if (!std::getenv("PS2_UN5_ACTORLOG"))
             return;
         g_actF = std::fopen("un5_atores.log", "w");

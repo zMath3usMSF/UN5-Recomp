@@ -259,6 +259,19 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @replace BTL:0x897324
     ctx->f[0] = ctx->f[1] - ctx->f[0] / (float)(1 << g_un5FpsShift);
 
+# Golpes do jogador (BTL, update 0x894c50 / desenho 0x894fa0): mesma rolagem (+0x36 +-20 ate +-100) e setas (+0x10 +-0.8,
+# contador +0x14 ate 11) da tela de comandos.
+@replace BTL:0x894cdc
+    ctx->f[0] = ctx->f[1] - ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x894ec8
+    ctx->f[0] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x895714
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
+@replace BTL:0x89575c
+    ctx->f[0] = ctx->f[1] + ctx->f[0] / (float)(1 << g_un5FpsShift);
+@replace BTL:0x895780
+    ctx->f[0] = ctx->f[1] - ctx->f[0] / (float)(1 << g_un5FpsShift);
+
 # Widescreen: a roda de modos (desenho 0x396460: escala 0.95, giro, translacao (-140, 50, 0) de 0x5b8a40) usa os valores
 # do mod do usuario (UN6 SLUS_556.06.ELF: 0x5b8a40 = -156, 0x5b8a44 = 24).
 @replace 0x396498
@@ -1823,8 +1836,15 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # $f12): em 0x254c70 os outros blocos andam 1AC por quadro, mas este anda 1.0 fixo ($f20), em tempo real. O Extra Hit
 # (0x24aa40) poe -49 nele antes do minigame e entre as rodadas e espera chegar a 0: em 60/120 a espera acabava k vezes
 # mais cedo. O passo vira 1/k.
+# Excecao: com o hit stop +0x200 pendente (-N com a flag 4 em +0x202; o 0x254c70 o troca para +N logo depois, no mesmo
+# update, e o +0x224 para de andar enquanto ele conta) o passo e o quadro inteiro, como em 30 fps, onde a trava de re-hit
+# +0x224 desconta o quadro todo antes do congelamento. Com 1/k a outra metade caia dentro do hit stop e a trava durava um
+# quadro a mais: os 17 hits do baixo-bola do Kisame TS (0x48) saiam a cada 3 quadros em vez de 2 (11 hits em vez de 19).
 @replace 0x255134
-    ctx->f[12] = g_un5FpsShift ? ctx->f[20] / static_cast<float>(1 << g_un5FpsShift) : FPU_MOV_S(ctx->f[20]);
+    if (g_un5FpsShift && (READ16(ADD32(GPR_U32(ctx, 17), 0x202)) & 4u) && (int32_t)READ32(ADD32(GPR_U32(ctx, 17), 0x20C)) < 0)
+        ctx->f[12] = FPU_MOV_S(ctx->f[20]);
+    else
+        ctx->f[12] = g_un5FpsShift ? ctx->f[20] / static_cast<float>(1 << g_un5FpsShift) : FPU_MOV_S(ctx->f[20]);
 
 # Decisao do Extra Hit (0x249d30): o quadro da animacao de dano do adversario (+0x1C4, em quadros de 30 fps) tem que
 # passar de 5 * 1AC (5 quadros do relogio). Com o 1AC ja 1/k o limite caia para 5/k quadros da animacao: x k.
@@ -1933,6 +1953,16 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @after 0x22c7a4
     ctx->f[20] *= un5FpsAdvScale();
 
+# Awakening: HP/chakra por quadro. O tick da lista de buffs do personagem (0x3102E0, uma chamada por quadro exibido) soma o
+# HPDrain (param +0x4C, 0x311850) e o ChakraDrain (param +0x54, 0x311970) dos buffs ativos e aplica o total inteiro a cada
+# chamada (0x3109E0 = HP, 0x310B80 = chakra, $f12 = quantidade). Em 60/120 fps drenava/recuperava k vezes mais rapido; vira 1/k.
+@before 0x310350
+    if (g_un5FpsShift)
+        ctx->f[12] /= static_cast<float>(1 << g_un5FpsShift);
+@before 0x310388
+    if (g_un5FpsShift)
+        ctx->f[12] /= static_cast<float>(1 << g_un5FpsShift);
+
 # Awakening (0x30f5a0, $a0 = bloco com +0x4 = tempo restante, +0x0 = estado): -1 por quadro (0x30f5d0) e o desconto extra
 # por contagem de bits (0x30f648). Em 60/120 fps so descontam num de cada k quadros do jogo, senao acaba mais rapido.
 @cond 0x30f5c8
@@ -1946,16 +1976,6 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # da funcao (antes do prologo) para valer nos dois chamadores.
 @before 0x355730
     if (!un5FpsFxStep(GPR_U32(ctx, 31))) {
-# Awakening: HP/chakra por quadro. O tick da lista de buffs do personagem (0x3102E0, uma chamada por quadro exibido) soma o
-# HPDrain (param +0x4C, 0x311850) e o ChakraDrain (param +0x54, 0x311970) dos buffs ativos e aplica o total inteiro a cada
-# chamada (0x3109E0 = HP, 0x310B80 = chakra, $f12 = quantidade). Em 60/120 fps drenava/recuperava k vezes mais rapido; vira 1/k.
-@before 0x310350
-    if (g_un5FpsShift)
-        ctx->f[12] /= static_cast<float>(1 << g_un5FpsShift);
-@before 0x310388
-    if (g_un5FpsShift)
-        ctx->f[12] /= static_cast<float>(1 << g_un5FpsShift);
-
         ctx->pc = GPR_U32(ctx, 31);
         return;
     }
@@ -2003,15 +2023,13 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @before 0x2ef644
     if (g_un5FpsShift)
         ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
-# IDs 0x41 (0x2C1714), 0x47 (0x2D4DE0), 0x48 (0x2D752C), 0x49 (0x2DB574), 0x4D (0x2E4624/0x2E497C/0x2E4A4C): criam um efeito
-# (0x342EC0 / 0x227880 / 0x355410) a cada chamada dentro da janela. So criam num de cada k quadros do jogo.
+# IDs 0x41 (0x2C1714), 0x47 (0x2D4DE0), 0x4D (0x2E4624/0x2E497C/0x2E4A4C): criam um efeito (0x342EC0 / 0x355410) a cada
+# chamada dentro da janela. So criam num de cada k quadros do jogo. Os 0x48 (0x2D752C, baixo-bola do Kisame TS) e 0x49
+# (0x2DB574) chamam 0x227880, que e hitbox (posicao/raio em +0xD30 + slot * 0x50, armado na colisao): ficam todo quadro
+# (com a trava o hitbox existia num de cada k quadros e o golpe dava 11 hits em vez de 19).
 @cond 0x2c171c
     GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
 @cond 0x2d4de8
-    GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
-@cond 0x2d7534
-    GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
-@cond 0x2db57c
     GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
 @cond 0x2e462c
     GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
