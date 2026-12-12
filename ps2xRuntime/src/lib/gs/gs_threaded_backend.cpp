@@ -1,4 +1,5 @@
 #include "runtime/gs/gs_threaded_backend.h"
+#include "../ps2_osd.h"
 #include "runtime/gs/gs_trace.h"
 
 #include <chrono>
@@ -638,6 +639,14 @@ void GSThreadedBackend::workerLoop()
     {
         std::unique_ptr<Block> block;
         {
+            // OSD: fila vazia = a thread vai esperar; a consulta de tempo da GPU fecha antes (ps2_osd.h)
+            bool empty;
+            {
+                std::lock_guard<std::mutex> lock(m_queueMutex);
+                empty = m_queue.empty();
+            }
+            if (empty)
+                ps2OsdGsIdle();
             std::unique_lock<std::mutex> lock(m_queueMutex);
             if (m_queue.empty())
                 m_workerIdle.store(true, std::memory_order_relaxed);

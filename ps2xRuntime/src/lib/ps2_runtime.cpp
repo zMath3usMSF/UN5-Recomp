@@ -20,6 +20,7 @@
 #include "ps2_video_settings.h"
 #include "runtime/gs/gs_texreplace.h"
 #include "ps2_pad_config.h"
+#include "ps2_osd.h"
 #include <mutex>
 
 #include <iostream>
@@ -791,6 +792,7 @@ std::atomic<uint64_t> g_ps2GameFrames{0};
 void ps2NoteGameFrame()
 {
     g_ps2GameFrames.fetch_add(1u, std::memory_order_relaxed);
+    ps2OsdNoteFrame(); // tempos de quadro do OSD
 }
 extern std::atomic<uint64_t> g_gsNewFramesTotal; // gs_cpu_backend.cpp
 extern std::atomic<uint32_t> g_ps2VBlankPeriodUs; // EeScheduler.cpp
@@ -907,58 +909,6 @@ static void PollFullscreenKey()
 // itens/baus/caixas e armadilhas, lido pelos patches do overlay ADV (un5_fps.cpppatch via un5DrawDistBits);
 // gravado como draw_distance.
 std::atomic<int> g_ps2DrawDist{1};
-
-static void DrawPerfOverlay(PS2Runtime *rt)
-{
-    static const bool s_init = []
-    {
-        const char *e = std::getenv("PS2_FPS_OVERLAY");
-        if (e && e[0] == '0')
-            g_ps2ShowFps = false;
-        return true;
-    }();
-    (void)s_init;
-    if (IsKeyPressed(KEY_F3))
-        g_ps2ShowFps = !g_ps2ShowFps.load();
-    const bool s_on = g_ps2ShowFps.load();
-
-    using clock = std::chrono::steady_clock;
-    static clock::time_point s_start = clock::now();
-    static uint64_t s_game0 = g_ps2GameFrames.load(std::memory_order_relaxed);
-    static uint64_t s_gs0 = g_gsNewFramesTotal.load(std::memory_order_relaxed);
-    static uint64_t s_vsync0 = rt->eeScheduler().currentVSyncTick();
-    static uint32_t s_host = 0u;
-    static char s_text[2][96] = {"FPS --", ""};
-    ++s_host;
-    const auto now = clock::now();
-    const double secs = std::chrono::duration<double>(now - s_start).count();
-    if (secs >= 0.5)
-    {
-        const uint64_t game = g_ps2GameFrames.load(std::memory_order_relaxed);
-        const uint64_t gs = g_gsNewFramesTotal.load(std::memory_order_relaxed);
-        const uint64_t vsync = rt->eeScheduler().currentVSyncTick();
-        const bool gameCounts = game != s_game0;
-        const double fps = static_cast<double>(gameCounts ? game - s_game0 : gs - s_gs0) / secs;
-        const double vps = static_cast<double>(vsync - s_vsync0) / secs;
-        const double hz = 1.0e6 / std::max<uint32_t>(1u, ps2VBlankPeriodUs());
-        std::snprintf(s_text[0], sizeof(s_text[0]), "FPS %.1f", fps);
-        std::snprintf(s_text[1], sizeof(s_text[1]), "VPS %.0f/%.0f (%.0f%%)  janela %.0f", vps, hz, vps * 100.0 / hz,
-                      s_host / secs);
-        s_start = now;
-        s_game0 = game;
-        s_gs0 = gs;
-        s_vsync0 = vsync;
-        s_host = 0u;
-    }
-    if (!s_on)
-        return;
-    const int big = std::max(16, GetScreenHeight() / 30);
-    const int small = std::max(12, big * 2 / 3);
-    const int w = std::max(MeasureText(s_text[0], big), MeasureText(s_text[1], small)) + 16;
-    DrawRectangle(6, 6, w, big + small + 16, Color{0, 0, 0, 150});
-    DrawText(s_text[0], 14, 10, big, Color{120, 255, 120, 255});
-    DrawText(s_text[1], 14, 14 + big, small, Color{230, 230, 230, 255});
-}
 
 PS2Runtime::PS2Runtime()
 {
@@ -1623,6 +1573,12 @@ namespace
                 g_ps2ShowFps = value != "0";
             else if (key == "vsync")
                 g_ps2HostVsync = value != "0";
+            else if (key.rfind("osd_", 0) == 0)
+            {
+                for (int i = 0; i < kOsdItemCount; ++i)
+                    if (key.compare(4, std::string::npos, ps2OsdItemKey(i)) == 0)
+                        g_ps2OsdItems[i] = value != "0";
+            }
             else if (key == "widescreen")
                 g_ps2Widescreen = value != "0";
             else if (key == "fullscreen")
@@ -1685,6 +1641,8 @@ static std::string buildSettingsIni()
     out << "uj_interp=" << (s.ujInterp.load() ? 1 : 0) << "\n";
     out << "show_fps=" << (g_ps2ShowFps.load() ? 1 : 0) << "\n";
     out << "vsync=" << (g_ps2HostVsync.load() ? 1 : 0) << "\n";
+    for (int i = 0; i < kOsdItemCount; ++i)
+        out << "osd_" << ps2OsdItemKey(i) << "=" << (g_ps2OsdItems[i].load() ? 1 : 0) << "\n";
     out << "widescreen=" << (g_ps2Widescreen.load() ? 1 : 0) << "\n";
     out << "fullscreen=" << (g_ps2Fullscreen.load() ? 1 : 0) << "\n";
     out << "texture_replace=" << (ps2TexReplaceSettings().replace.load() ? 1 : 0) << "\n";
@@ -3617,7 +3575,7 @@ void PS2Runtime::run()
                 }
             }
         }
-        DrawPerfOverlay(this);
+        ps2OsdDraw(this, static_cast<int>(presentWidth), static_cast<int>(presentHeight), g_ps2Paused.load(std::memory_order_relaxed));
         DrawPauseOverlay();
         if (m_debugUiInitialized && m_debugUiDrawCallback)
         {

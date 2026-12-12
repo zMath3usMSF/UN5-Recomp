@@ -38,6 +38,7 @@
 
 extern std::atomic<bool> g_ps2ShowFps; // ps2_runtime.cpp
 extern std::atomic<bool> g_ps2HostVsync; // ps2_runtime.cpp
+#include "ps2_osd.h"
 extern std::atomic<bool> g_ps2Widescreen; // ps2_runtime.cpp
 extern std::atomic<bool> g_ps2Fullscreen; // ps2_runtime.cpp: tela cheia (F11)
 extern std::atomic<int> g_ps2DrawDist; // ps2_runtime.cpp: draw distance do RPG (1..10)
@@ -2516,8 +2517,30 @@ void PS2DebugPanel::drawSettings()
                         g_ps2Widescreen = wide;
                 }
                 bool showFps = g_ps2ShowFps.load();
-                if (ImGui::Checkbox("Mostrar FPS na tela (F3)", &showFps))
+                if (ImGui::Checkbox("Mostrar estatisticas (F3)", &showFps))
                     g_ps2ShowFps = showFps;
+                if (showFps && ImGui::TreeNode("Itens das estatisticas"))
+                {
+                    // os grupos do PCSX2 (Interface > Exibicao na tela)
+                    static const int kPerf[] = {kOsdSpeed, kOsdFps, kOsdVps, kOsdResolution, kOsdGsStats, kOsdCpu, kOsdGpu,
+                                                kOsdIndicators, kOsdGpuDebug, kOsdGpuPipe, kOsdShaders};
+                    static const int kSys[] = {kOsdHardware, kOsdVersion};
+                    static const int kCfg[] = {kOsdSettings, kOsdFixes, kOsdInputs, kOsdTexReplace};
+                    auto group = [](const char *title, const int *items, int n)
+                    {
+                        ImGui::TextDisabled("%s", title);
+                        for (int i = 0; i < n; ++i)
+                        {
+                            bool v = g_ps2OsdItems[items[i]].load();
+                            if (ImGui::Checkbox(ps2OsdItemLabel(items[i]), &v))
+                                g_ps2OsdItems[items[i]] = v;
+                        }
+                    };
+                    group("Desempenho", kPerf, static_cast<int>(std::size(kPerf)));
+                    group("Sistema", kSys, static_cast<int>(std::size(kSys)));
+                    group("Configuracoes e entradas", kCfg, static_cast<int>(std::size(kCfg)));
+                    ImGui::TreePop();
+                }
                 bool vsync = g_ps2HostVsync.load();
                 if (ImGui::Checkbox("VSync", &vsync))
                     g_ps2HostVsync = vsync;
@@ -2650,7 +2673,7 @@ void PS2DebugPanel::drawSettings()
             ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "nao consegui gravar o arquivo de configuracoes");
         else
             ImGui::TextDisabled("As configuracoes sao salvas sozinhas%s%s", m_settingsSaved ? " em " : "", m_settingsSaved ? m_settingsSaved : "");
-        ImGui::TextDisabled("F1 fecha   |   F11 tela cheia   |   F3 FPS");
+        ImGui::TextDisabled("F1 fecha   |   F11 tela cheia   |   F3 estatisticas");
     }
     ImGui::End();
 #endif

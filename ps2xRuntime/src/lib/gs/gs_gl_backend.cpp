@@ -3,6 +3,7 @@
 #include "runtime/gs/gs_trace.h"
 #include "runtime/gs/gs_texreplace.h"
 #include "../ps2_video_settings.h"
+#include "../ps2_osd.h"
 
 #include <algorithm>
 #include <array>
@@ -782,6 +783,7 @@ void main()
     GLuint compileShader(GLenum type, const char *src)
     {
         const GLuint s = glCreateShader(type);
+        ps2OsdGs().shaderCompiles.fetch_add(1u, std::memory_order_relaxed); // aviso no OSD
         glShaderSource(s, 1, &src, nullptr);
         glCompileShader(s);
         GLint ok = 0;
@@ -1377,8 +1379,157 @@ struct GSGLBackend::Impl
     double gpuPix[GC_N]{}; // area da caixa dos lotes na resolucao interna
     // area dos desenhos com bilinear por motivo de ficar no shader: 0 placa, 1 TEXA, 2 regiao, 3 alvo, 4 Z, 5 origem
     double linPix[6]{};
+    // OSD (ps2_osd.cpp): uma consulta GL_TIME_ELAPSED (e as de invocacoes de shader) do primeiro trabalho da GPU depois
+    // de um present ate o proximo present; o tempo ocioso entre quadros fica de fora. Desligado com PS2_GL_STATS=1
+    // (as consultas por tipo de trabalho acima usam o mesmo alvo GL_TIME_ELAPSED).
+    static constexpr GLenum GL_VERTEX_SHADER_INVOCATIONS = 0x82F0, GL_FRAGMENT_SHADER_INVOCATIONS = 0x82F4;
+    struct OsdQ
+    {
+        GLuint time, vs, ps;
+        bool timed, pipe;
+    };
+    bool osdOpen = false;
+    OsdQ osdCur{};
+    std::vector<OsdQ> osdPend, osdFree;
+    int osdPipeOk = -1; // GL 4.6 (ARB_pipeline_statistics_query no core)
+    void osdGpuOpen()
+    {
+        if (osdOpen || !glBeginQuery || !ps2OsdWantGpu())
+            return;
+        if (osdPipeOk < 0)
+        {
+            GLint major = 0, minor = 0;
+            glGetIntegerv(0x821B /* GL_MAJOR_VERSION */, &major);
+            glGetIntegerv(0x821C /* GL_MINOR_VERSION */, &minor);
+            osdPipeOk = major > 4 || (major == 4 && minor >= 6) ? 1 : 0;
+            // contexto 3.3 core: a extensao tem os mesmos alvos
+            using GetStringiFn = const unsigned char *(WINAPI *)(GLenum, GLuint);
+            if (!osdPipeOk)
+                if (auto getStringi = reinterpret_cast<GetStringiFn>(wglGetProcAddress("glGetStringi")))
+                {
+                    GLint n = 0;
+                    glGetIntegerv(0x821D /* GL_NUM_EXTENSIONS */, &n);
+                    for (GLint i = 0; i < n && !osdPipeOk; ++i)
+                        if (const unsigned char *e = getStringi(0x1F03 /* GL_EXTENSIONS */, static_cast<GLuint>(i)))
+                            osdPipeOk = std::strcmp(reinterpret_cast<const char *>(e), "GL_ARB_pipeline_statistics_query") == 0 ? 1 : 0;
+                }
+            ps2OsdGs().pipeStats = osdPipeOk == 1;
+        }
+        if (osdFree.empty())
+        {
+            GLuint q[48];
+            glGenQueries(48, q);
+            for (int i = 0; i < 48; i += 3)
+                osdFree.push_back({q[i], q[i + 1], q[i + 2], false, false});
+        }
+        s_osdImpl = this;
+        osdCur = osdFree.back();
+        osdFree.pop_back();
+        osdCur.pipe = osdPipeOk == 1 && ps2OsdWantPipe();
+        osdCur.timed = false; // o uso da GPU do OSD vem do Windows (ps2_osd_win.cpp); aqui so as invocacoes de shader
+        if (osdCur.timed)
+            glBeginQuery(GL_TIME_ELAPSED, osdCur.time);
+        if (osdCur.pipe)
+        {
+            glBeginQuery(GL_VERTEX_SHADER_INVOCATIONS, osdCur.vs);
+            glBeginQuery(GL_FRAGMENT_SHADER_INVOCATIONS, osdCur.ps);
+        }
+        osdOpen = true;
+    }
+    // fecha a consulta aberta: no present e quando a thread da GS vai esperar por trabalho (osdGsIdle), para a GPU
+    // parada entre os blocos de comandos nao contar como ocupada. Varias consultas por quadro; o OSD divide a soma
+    // pelos presents.
+    static inline thread_local Impl *s_osdImpl = nullptr;
+    static void osdGsIdle()
+    {
+        if (s_osdImpl)
+            s_osdImpl->osdGpuEnd();
+    }
+    void osdGpuEnd()
+    {
+        if (osdOpen)
+        {
+            if (osdCur.timed)
+                glEndQuery(GL_TIME_ELAPSED);
+            if (osdCur.pipe)
+            {
+                glEndQuery(GL_VERTEX_SHADER_INVOCATIONS);
+                glEndQuery(GL_FRAGMENT_SHADER_INVOCATIONS);
+            }
+            osdPend.push_back(osdCur);
+            osdOpen = false;
+        }
+    }
+    void osdGpuClose()
+    {
+        osdGpuEnd();
+        if (!g_ps2OsdGsIdleFn.load(std::memory_order_relaxed))
+            g_ps2OsdGsIdleFn = &Impl::osdGsIdle;
+        Ps2OsdGsCounters &o = ps2OsdGs();
+        size_t done = 0;
+        for (; done < osdPend.size(); ++done)
+        {
+            const OsdQ &q = osdPend[done];
+            GLint av = 0;
+            glGetQueryObjectiv(q.timed ? q.time : q.ps, GL_QUERY_RESULT_AVAILABLE, &av);
+            if (!av && (q.timed || q.pipe))
+                break;
+            uint64_t ns = 0, vs = 0, ps = 0;
+            if (q.timed)
+                glGetQueryObjectui64v(q.time, GL_QUERY_RESULT, &ns);
+            if (q.pipe)
+            {
+                glGetQueryObjectui64v(q.vs, GL_QUERY_RESULT, &vs);
+                glGetQueryObjectui64v(q.ps, GL_QUERY_RESULT, &ps);
+                o.vsInv.fetch_add(vs, std::memory_order_relaxed);
+                o.psInv.fetch_add(ps, std::memory_order_relaxed);
+            }
+            if (q.timed)
+            {
+                o.gpuNs.fetch_add(ns, std::memory_order_relaxed);
+                o.gpuTiming = true;
+            }
+            osdFree.push_back(q);
+        }
+        osdPend.erase(osdPend.begin(), osdPend.begin() + static_cast<std::ptrdiff_t>(done));
+        if (osdPend.size() > 4096u) // a GPU nao respondeu: descarta (nao cresce sem limite)
+        {
+            osdFree.insert(osdFree.end(), osdPend.begin(), osdPend.end());
+            osdPend.clear();
+        }
+    }
+    // contadores do gst somados no OSD (o gst so zera com PS2_GL_STATS=1, a cada 5 s)
+    GlStats osdLast{};
+    uint32_t osdMemTick = 0;
+    void osdPublish()
+    {
+        Ps2OsdGsCounters &o = ps2OsdGs();
+        auto add = [](std::atomic<uint64_t> &a, uint64_t now, uint64_t last) { if (now > last) a.fetch_add(now - last, std::memory_order_relaxed); };
+        add(o.batches, gst.batches, osdLast.batches);
+        add(o.draws, gst.draws, osdLast.draws);
+        add(o.verts, gst.verts, osdLast.verts);
+        add(o.uploads, gst.uploads, osdLast.uploads);
+        add(o.uploadBytes, gst.uploadBytes, osdLast.uploadBytes);
+        add(o.newTex, gst.newTex, osdLast.newTex);
+        add(o.downloads, gst.downloads, osdLast.downloads);
+        add(o.copies, gst.blits + gst.views, osdLast.blits + osdLast.views);
+        osdLast = gst;
+        o.presents.fetch_add(1u, std::memory_order_relaxed);
+        if ((osdMemTick++ & 15u) == 0u)
+        {
+            size_t targetBytes = 0;
+            for (const auto &kv : targets)
+                targetBytes += static_cast<size_t>(kv.second.texW) * S * kTargetH * S * 4u;
+            o.texBytes = texBytes;
+            o.texCount = texByContent.size();
+            o.targetBytes = targetBytes;
+            o.targetCount = targets.size();
+        }
+    }
     void gpuCat(int c)
     {
+        if (c >= 0)
+            osdGpuOpen();
         if (!statsOn() || !glBeginQuery)
             return;
         if (c >= 0)
@@ -1415,6 +1566,7 @@ struct GSGLBackend::Impl
             uint64_t ns = 0;
             glGetQueryObjectui64v(q, GL_QUERY_RESULT, &ns);
             gpuNs[cat] += ns;
+            ps2OsdGs().gpuNs.fetch_add(ns, std::memory_order_relaxed); // OSD com PS2_GL_STATS=1
             gpuFree.push_back(q);
             ++gpuPendHead;
         }
@@ -1427,10 +1579,15 @@ struct GSGLBackend::Impl
     void statsTick()
     {
         checkGlErrors();
+        osdGpuClose();
+        osdPublish();
+        if (ps2OsdWantGpu())
+            ps2OsdGs().gpuFrames.fetch_add(1u, std::memory_order_relaxed); // presents medidos (divisor do OSD)
         if (!statsOn())
             return;
         gpuCat(-1); // fecha a cada present: a espera pelo proximo quadro nao conta
         gpuPoll();
+        ps2OsdGs().gpuTiming = true;
         static auto s_t0 = std::chrono::steady_clock::now();
         const auto now = std::chrono::steady_clock::now();
         const double secs = std::chrono::duration<double>(now - s_t0).count();
@@ -1455,6 +1612,7 @@ struct GSGLBackend::Impl
         std::fill(std::begin(gpuNs), std::end(gpuNs), 0ull);
         std::fill(std::begin(gpuCnt), std::end(gpuCnt), 0ull);
         gst = GlStats{};
+        osdLast = GlStats{};
         s_t0 = now;
     }
 
