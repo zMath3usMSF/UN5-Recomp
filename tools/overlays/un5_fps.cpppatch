@@ -3598,6 +3598,19 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
 @replace ADV:0x723d28
     { uint32_t bits = GPR_U32(ctx, 3); float v; std::memcpy(&v, &bits, 4); ctx->f[0] = v / (float)(1 << g_un5FpsShift); }
+# Camera do RPG (0x722d50) com o analogico direito: 0x723700 (altura +0x20) e 0x723840 (giro +0x28) andam
+# 0.06 * intensidade por quadro -> /k. Recentrar (L1, 0x7232e8): +0x90 = 20 quadros de lerp 0.4 (0x723bb0) para o
+# giro +0x94 -> 20k quadros com fator LerpK.
+@replace ADV:0x72371c
+    ctx->f[1] = (ctx->f[0] * ctx->f[12]) / (float)(1 << g_un5FpsShift);
+@replace ADV:0x723850
+    ctx->f[1] = (ctx->f[0] * ctx->f[12]) / (float)(1 << g_un5FpsShift);
+@replace ADV:0x7232e8
+    SET_GPR_S32(ctx, 2, (int32_t)(20 << g_un5FpsShift));
+@replace ADV:0x723bc8
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[13] = un5FpsLerpK(v); }
+@replace ADV:0x723bf0
+    { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[13] = un5FpsLerpK(v); }
 # Menu de itens do RPG (0x7a7ab0, aberto pelo menu principal; mesma estrutura da loja): fases +0x14/+0x18 0.05 por
 # quadro -> 0.05/k.
 @replace ADV:0x7a7ad8
