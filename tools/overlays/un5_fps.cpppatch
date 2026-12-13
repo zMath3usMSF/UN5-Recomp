@@ -21,6 +21,9 @@ void un5WideCamScaleSet(uint32_t obj);
 void un5WideDiag(uint32_t func, const uint8_t *rdram, R5900Context *ctx);       // [diag] PS2_WIDE_LOG: un5_wide_rects.txt
 void un5WideSpriteFull(uint8_t *rdram, uint32_t obj);                          // src/runner/un5_overrides.cpp: sprites de tela cheia
 void un5WideSpriteRestore(uint8_t *rdram);
+void un5WideIconScaleY(uint8_t *rdram, R5900Context *ctx);                       // src/runner/un5_overrides.cpp: matriz de tela dos icones
+void un5WideIconCenterY(uint8_t *rdram, R5900Context *ctx);
+void un5WideIconDiag(const uint8_t *rdram, R5900Context *ctx);
 void un5WideCharselPanels(uint8_t *rdram);                                      // src/runner/un5_overrides.cpp: fundo dos icones da selecao
 void un5WideCamKeepBegin(const uint8_t *rdram, uint32_t cam);                   // src/runner/un5_overrides.cpp: Extra Hit mantem a camera wide
 void un5WideCamKeepEnd(uint8_t *rdram);
@@ -2244,12 +2247,20 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # Widescreen do mod do usuario (UN6) sem a memoria extra dele: a escala X da HUD (0.75) fica em 0x10ee48 acima e
 # no objeto de tela (un5_overrides.cpp); aqui o resto, do ELF e dos overlays BTL (luta) e ADV (aventura).
 
-# Motor: 0x10deb0 largura 512 -> 688, 0x10e110 2.0 -> 2.3125, 0x10f08c 512 -> 672 (projecao), 0x10f5f8 escala X 0.75
+# Motor: 0x10deb0 largura 512 -> 688, 0x10f08c 512 -> 672 (projecao), 0x10f5f8 escala X 0.75
 # do primeiro objeto de tela; o blur do passe de 0x1a4374 (jal 0x10a6b0 -> nop no mod) fica desligado.
+# Matriz de tela da camera (cam+0x100, usada por 0x10e480/0x3837b0 para por icones/barras sobre objetos 3D): o
+# 688 do mod vale para X e Y, e o mod empurrava o centro Y para cima (0x10e110 2.0 -> 2.3125) para compensar;
+# isso so acerta numa distancia (longe = icone alto demais). Aqui so o X usa 688: o Y volta a 512 (0x10e0a0) e o
+# centro Y fica 2.0, como no 4:3 -- os icones ficam presos ao objeto em qualquer angulo.
 @replace 0x10deb0
     un5WideHit(0, 0x10DEB0u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x442Cu : 0x4400u) << 16)); // 512 -> 688
-@replace 0x10e110
-    un5WideHit(1, 0x10E110u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4014u : 0x4000u) << 16)); // 2 -> 2.3125
+@after 0x10e0a0
+    un5WideHit(1, 0x10E0A0u); un5WideIconScaleY(rdram, ctx); // escala Y da matriz de tela: 688 -> 512 (un5_overrides.cpp)
+@after 0x10e120
+    un5WideIconCenterY(rdram, ctx); // centro Y da matriz de tela (un5_overrides.cpp)
+@before 0x10e3dc
+    un5WideIconDiag(rdram, ctx); // [diag] PS2_UN5_ICONLOG
 @replace 0x10f08c
     un5WideHit(2, 0x10F08Cu); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x4428u : 0x4400u) << 16)); // 512 -> 672
 @replace 0x10f5f8
@@ -3476,6 +3487,34 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     un5WideHit(591, 0x207B63B4u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949980: -2048
 @replace ADV:0x7b6408
     un5WideHit(592, 0x207B6408u); WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u); // j 0x949990: -2048
+
+# Itens da luta (icones de drop etc.): 0x3837b0 projeta na tela 4:3 e o objeto so e desenhado com x em -40..552;
+# no widescreen a tela vai de -85.33 a 597.33 nesse espaco, entao o limite X cresce 85.33 de cada lado (o Y,
+# que divide o mesmo f1 = -40, fica igual). Nao e do mod: la o item sumia na borda tambem.
+@before BTL:0x71ff0c
+    un5WideHit(593, 0x1071FF0Cu); if (un5WideOn()) ctx->f[1] = -40.0f - 256.0f / 3.0f; // x min -40 -> -125.33
+@replace BTL:0x71ff18
+    un5WideHit(594, 0x1071FF18u); { float v = un5WideOn() ? 552.0f + 256.0f / 3.0f : 552.0f; uint32_t bits; std::memcpy(&bits, &v, sizeof(bits)); SET_GPR_S32(ctx, 3, (int32_t)bits); } // x max 552 -> 637.33
+@before BTL:0x71ff30
+    un5WideHit(595, 0x1071FF30u); ctx->f[1] = -40.0f; // y min continua -40
+@before BTL:0x721d4c
+    un5WideHit(596, 0x10721D4Cu); if (un5WideOn()) ctx->f[1] = -40.0f - 256.0f / 3.0f; // x min -40 -> -125.33
+@replace BTL:0x721d58
+    un5WideHit(597, 0x10721D58u); { float v = un5WideOn() ? 552.0f + 256.0f / 3.0f : 552.0f; uint32_t bits; std::memcpy(&bits, &v, sizeof(bits)); SET_GPR_S32(ctx, 3, (int32_t)bits); } // x max 552 -> 637.33
+@before BTL:0x721d70
+    un5WideHit(598, 0x10721D70u); ctx->f[1] = -40.0f; // y min continua -40
+@before BTL:0x721f20
+    un5WideHit(599, 0x10721F20u); if (un5WideOn()) ctx->f[1] = -40.0f - 256.0f / 3.0f; // x min -40 -> -125.33
+@replace BTL:0x721f2c
+    un5WideHit(600, 0x10721F2Cu); { float v = un5WideOn() ? 552.0f + 256.0f / 3.0f : 552.0f; uint32_t bits; std::memcpy(&bits, &v, sizeof(bits)); SET_GPR_S32(ctx, 3, (int32_t)bits); } // x max 552 -> 637.33
+@before BTL:0x721f44
+    un5WideHit(601, 0x10721F44u); ctx->f[1] = -40.0f; // y min continua -40
+@before BTL:0x722148
+    un5WideHit(602, 0x10722148u); if (un5WideOn()) ctx->f[1] = -40.0f - 256.0f / 3.0f; // x min -40 -> -125.33
+@replace BTL:0x722154
+    un5WideHit(603, 0x10722154u); { float v = un5WideOn() ? 552.0f + 256.0f / 3.0f : 552.0f; uint32_t bits; std::memcpy(&bits, &v, sizeof(bits)); SET_GPR_S32(ctx, 3, (int32_t)bits); } // x max 552 -> 637.33
+@before BTL:0x72216c
+    un5WideHit(604, 0x1072216Cu); ctx->f[1] = -40.0f; // y min continua -40
 # ==== /WIDESCREEN ====
 
 # Draw distance do RPG (overlay ADV, F1 > Game): as distancias carregadas com lui (+ ori) e comparadas com a distancia

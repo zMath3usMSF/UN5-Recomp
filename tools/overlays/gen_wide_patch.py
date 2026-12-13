@@ -231,9 +231,19 @@ def build(g, linker):
            "# Widescreen do mod do usuario (UN6) sem a memoria extra dele: a escala X da HUD (0.75) fica em 0x10ee48 acima e",
            "# no objeto de tela (un5_overrides.cpp); aqui o resto, do ELF e dos overlays BTL (luta) e ADV (aventura).",
            "",
-           "# Motor: 0x10deb0 largura 512 -> 688, 0x10e110 2.0 -> 2.3125, 0x10f08c 512 -> 672 (projecao), 0x10f5f8 escala X 0.75",
-           "# do primeiro objeto de tela; o blur do passe de 0x1a4374 (jal 0x10a6b0 -> nop no mod) fica desligado.")
-    for a in (0x10DEB0, 0x10E110, 0x10F08C, 0x10F5F8):
+           "# Motor: 0x10deb0 largura 512 -> 688, 0x10f08c 512 -> 672 (projecao), 0x10f5f8 escala X 0.75",
+           "# do primeiro objeto de tela; o blur do passe de 0x1a4374 (jal 0x10a6b0 -> nop no mod) fica desligado.",
+           "# Matriz de tela da camera (cam+0x100, usada por 0x10e480/0x3837b0 para por icones/barras sobre objetos 3D): o",
+           "# 688 do mod vale para X e Y, e o mod empurrava o centro Y para cima (0x10e110 2.0 -> 2.3125) para compensar;",
+           "# isso so acerta numa distancia (longe = icone alto demais). Aqui so o X usa 688: o Y volta a 512 (0x10e0a0) e o",
+           "# centro Y fica 2.0, como no 4:3 -- os icones ficam presos ao objeto em qualquer angulo.")
+    g.lui("ELF", 0x10DEB0)
+    g.check("ELF", 0x10E110, orig=0x3C024000, mod=0x3C024014)   # lui 2.0 -> 2.3125 do mod: nao aplicado
+    g.check("ELF", 0x10E0A0, orig=0xE60000D4)   # swc1 f0, 0xd4(s0)
+    g.emit("after", "ELF", 0x10E0A0, "un5WideIconScaleY(rdram, ctx);", "escala Y da matriz de tela: 688 -> 512 (un5_overrides.cpp)")
+    g.text("@after 0x10e120", "    un5WideIconCenterY(rdram, ctx); // centro Y da matriz de tela (un5_overrides.cpp)",
+           "@before 0x10e3dc", "    un5WideIconDiag(rdram, ctx); // [diag] PS2_UN5_ICONLOG")
+    for a in (0x10F08C, 0x10F5F8):
         g.lui("ELF", a)
     g.check("ELF", 0x1A4374, orig=0x0C0429AC, mod=0)
     g.emit("before", "ELF", 0x10A6B0, "if (un5WideOn() && GPR_U32(ctx, 31) == 0x1A437Cu) { ctx->pc = GPR_U32(ctx, 31); return; }")
@@ -444,6 +454,19 @@ def build(g, linker):
         if not j_to(m["ADV"].w(a), tgt):
             sys.exit("ADV 0x%x: hook inesperado" % a)
         g.emit("replace", "ADV", a, "WRITE32(ADD32(GPR_U32(ctx, 2), 0xE0), un5WideOn() ? 0xC5000000u : 0u);", "j 0x%x: -2048" % tgt)
+    g.text("",
+           "# Itens da luta (icones de drop etc.): 0x3837b0 projeta na tela 4:3 e o objeto so e desenhado com x em -40..552;",
+           "# no widescreen a tela vai de -85.33 a 597.33 nesse espaco, entao o limite X cresce 85.33 de cada lado (o Y,",
+           "# que divide o mesmo f1 = -40, fica igual). Nao e do mod: la o item sumia na borda tambem.")
+    for lo, hi, ylo in ((0x71FF0C, 0x71FF18, 0x71FF30), (0x721D4C, 0x721D58, 0x721D70),
+                        (0x721F20, 0x721F2C, 0x721F44), (0x722148, 0x722154, 0x72216C)):
+        g.check("BTL", lo, orig=0x46011834)      # c.olt.s f3, f1  (x < -40)
+        g.check("BTL", hi, orig=0x3C03440A)      # lui v1, 552
+        g.check("BTL", ylo, orig=0x46011034)     # c.olt.s f2, f1  (y < -40)
+        g.emit("before", "BTL", lo, "if (un5WideOn()) ctx->f[1] = -40.0f - 256.0f / 3.0f;", "x min -40 -> -125.33")
+        g.emit("replace", "BTL", hi, "{ float v = un5WideOn() ? 552.0f + 256.0f / 3.0f : 552.0f; uint32_t bits; std::memcpy(&bits, &v, sizeof(bits)); SET_GPR_S32(ctx, 3, (int32_t)bits); }",
+               "x max 552 -> 637.33")
+        g.emit("before", "BTL", ylo, "ctx->f[1] = -40.0f;", "y min continua -40")
     g.text(END)
 
 
@@ -475,6 +498,9 @@ def main():
             "extern float g_un5AdvBandX;                                                     // src/runner/un5_overrides.cpp: x das faixas do ADV (o f28 do mod)\n"
             "void un5WideScreenSetupBegin(R5900Context *ctx);                                // src/runner/un5_overrides.cpp: guarda as chamadas de Cam_ScreenSetup\n"
             "void un5WideScreenSetupEnd(const uint8_t *rdram);\n"
+            "void un5WideIconScaleY(uint8_t *rdram, R5900Context *ctx);                       // src/runner/un5_overrides.cpp: matriz de tela dos icones\n"
+            "void un5WideIconCenterY(uint8_t *rdram, R5900Context *ctx);\n"
+            "void un5WideIconDiag(const uint8_t *rdram, R5900Context *ctx);\n"
             "extern int g_un5CamWideScale;                                                   // src/runner/un5_overrides.cpp: cameras com a escala 0.75\n"
             "void un5WideCamScaleSet(uint32_t obj);\n"
             "void un5WideDiag(uint32_t func, const uint8_t *rdram, R5900Context *ctx);       // [diag] PS2_WIDE_LOG: un5_wide_rects.txt\n"

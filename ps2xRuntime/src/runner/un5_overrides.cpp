@@ -38,6 +38,76 @@ extern std::atomic<uint32_t> g_ps2VBlankPeriodUs; // EeScheduler.cpp
 extern std::atomic<bool> g_ps2Widescreen;     // ps2_runtime.cpp (F1 > Video)
 uint32_t g_un5ScreenObj = 0;                 // objeto de tela registrado pelo setter 0x10eed0 (patch em un5_fps.cpppatch)
 int un5WideOn() { return g_ps2Widescreen.load(std::memory_order_relaxed) ? 1 : 0; } // patches de widescreen (un5_fps.cpppatch)
+// Matriz de tela da camera (cam+0x100, montada em 0x10dd00; icones/barras sobre objetos 3D via 0x10e480/0x3837b0):
+// escala Y (+0xd4 do temporario, gravada em 0x10e0a0) e centro Y (+0x34, gravado em 0x10e120) no widescreen.
+// PS2_UN5_ICONSY / PS2_UN5_ICONCY trocam os fatores para teste; PS2_UN5_ICONLOG=1 loga as matrizes (stderr).
+namespace
+{
+    PS2Runtime *g_un5IconRt = nullptr; // applyUn5Overrides: para escrever no scratchpad (o s0 de 0x10dd00 e 0x70000000+)
+    void un5IconStore(uint8_t *rdram, uint32_t addr, float v)
+    {
+        if ((addr & 0xF0000000u) == 0x70000000u)
+        {
+            if (g_un5IconRt)
+                std::memcpy(g_un5IconRt->memory().getScratchpad() + (addr & 0x3FFCu), &v, 4);
+        }
+        else
+            std::memcpy(rdram + (addr & PS2_RAM_MASK), &v, 4);
+    }
+    float un5EnvF(const char *name, float def)
+    {
+        const char *v = std::getenv(name);
+        return (v && *v) ? (float)std::atof(v) : def;
+    }
+}
+void un5WideIconScaleY(uint8_t *rdram, R5900Context *ctx)
+{
+    if (!un5WideOn())
+        return;
+    static const float k = un5EnvF("PS2_UN5_ICONSY", 512.0f / 688.0f);
+    float v = ctx->f[0] * k;
+    un5IconStore(rdram, GPR_U32(ctx, 16) + 0xD4u, v);
+}
+void un5WideIconCenterY(uint8_t *rdram, R5900Context *ctx)
+{
+    if (!un5WideOn())
+        return;
+    static const float k = un5EnvF("PS2_UN5_ICONCY", 1.0f); // multiplica o centro Y (0x290/2)
+    float v = ctx->f[0] * k;
+    un5IconStore(rdram, GPR_U32(ctx, 16) + 0x34u, v);
+}
+void un5WideIconDiag(const uint8_t *rdram, R5900Context *ctx)
+{
+    static const bool on = std::getenv("PS2_UN5_ICONLOG") != nullptr;
+    static unsigned n = 0;
+    if (!on || (n++ % 120u) != 0u)
+        return;
+    uint32_t obj;
+    std::memcpy(&obj, rdram + ((GPR_U32(ctx, 29) + 0x60u) & PS2_RAM_MASK), 4);
+    uint32_t disp;
+    std::memcpy(&disp, rdram + ((GPR_U32(ctx, 28) - 0x3F4u) & PS2_RAM_MASK), 4);
+    uint16_t dw, dh;
+    float d10, f[16];
+    std::memcpy(&dw, rdram + ((disp + 8u) & PS2_RAM_MASK), 2);
+    std::memcpy(&dh, rdram + ((disp + 10u) & PS2_RAM_MASK), 2);
+    std::memcpy(&d10, rdram + ((disp + 0x10u) & PS2_RAM_MASK), 4);
+    std::fprintf(stderr, "[UN5 icon] cam=0x%x wide=%d disp w=%u h=%u +10=%g", obj, un5WideOn(), dw, dh, d10);
+    const uint32_t offs[] = {0x268u, 0x26cu, 0x270u, 0x274u, 0x278u, 0x284u, 0x288u, 0x28cu, 0x290u, 0x294u, 0x298u, 0x29cu, 0x2a0u};
+    for (uint32_t o : offs)
+    {
+        float v;
+        std::memcpy(&v, rdram + ((obj + o) & PS2_RAM_MASK), 4);
+        std::fprintf(stderr, " +%x=%g", o, v);
+    }
+    for (uint32_t m : {0x40u, 0xc0u, 0x100u, 0x180u})
+    {
+        std::memcpy(f, rdram + ((obj + m) & PS2_RAM_MASK), 64);
+        std::fprintf(stderr, "\n  M%x:", m);
+        for (int i = 0; i < 16; ++i)
+            std::fprintf(stderr, " %g", f[i]);
+    }
+    std::fprintf(stderr, "\n");
+}
 extern std::atomic<int> g_ps2DrawDist;       // ps2_runtime.cpp (F1 > Game)
 // draw distance do RPG (un5_fps.cpppatch): os bits do float base * multiplicador
 uint32_t un5DrawDistBits(float base)
@@ -3208,6 +3278,7 @@ namespace
     void applyUn5Overrides(PS2Runtime &runtime)
     {
         g_un5DiagLog = [](const char *line) { un5SomTxt("%s", line); };
+        g_un5IconRt = &runtime;
         // 0x1733c0 veio com o nome sceCdLayerSearchFile (match de outro jogo), mas faz o papel de
         // sceCdSearchFile: faz bind no RPC 0x80000597 do cdvdfsv, que o IOP emulado nao tem,
         // e fica num loop infinito de espera + retry. Usa o handler do runtime.
