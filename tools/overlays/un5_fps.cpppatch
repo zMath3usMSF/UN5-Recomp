@@ -3678,6 +3678,16 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @before ADV:0x723524
     ctx->f[13] = un5FpsLerpK(ctx->f[13]);
 
+# Icones sobre a cabeca dos NPCs do RPG (gerenciador ccAdvRequest de 70 listas, vtable 0x60ECF0, tick 0x7bc220,
+# desenho 0x7bc320 com TEX_irai01): a pulsacao e escala 1 + 0.2*sin(pi*fase) com a fase +0x470 somando 0.05 por
+# quadro (0x7bc2b4), e o fade de cada icone (+0x4) sobe 0.2 / desce 0.1 por quadro (0x7bbbbc/0x7bbbfc). Passos /k.
+@before ADV:0x7bc2b4
+    ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+@before ADV:0x7bbbbc
+    ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+@before ADV:0x7bbbfc
+    ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+
 # Menu de itens do RPG (0x7a7ab0, aberto pelo menu principal; mesma estrutura da loja): fases +0x14/+0x18 0.05 por
 # quadro -> 0.05/k.
 @replace ADV:0x7a7ad8
