@@ -3611,6 +3611,12 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[13] = un5FpsLerpK(v); }
 @replace ADV:0x723bf0
     { uint32_t bits = GPR_U32(ctx, 2); float v; std::memcpy(&v, &bits, 4); ctx->f[13] = un5FpsLerpK(v); }
+# Scripts de evento do RPG (executor 0x7f4150, tipo 0x30 = 0x7f5ff0): Wait (op 0x11a) grava os quadros em evento+0x1C
+# (0x7f62b0) e o update do evento (0x7f3d44) tira 1 por quadro -> x k. Sem isso a 120 o Wait 30 depois de um fade
+# (op 0xcd, ja x k no 0x184e60) seguia com o fade na metade. Achado com PS2_UN5_NPCLOG (linhas C).
+@before ADV:0x7f62b0
+    { const int32_t w = static_cast<int32_t>(GPR_U32(ctx, 2)); if (w > 0) SET_GPR_S32(ctx, 2, w << g_un5FpsShift); }
+
 # Menu de itens do RPG (0x7a7ab0, aberto pelo menu principal; mesma estrutura da loja): fases +0x14/+0x18 0.05 por
 # quadro -> 0.05/k.
 @replace ADV:0x7a7ad8

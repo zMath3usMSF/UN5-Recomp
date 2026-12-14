@@ -318,6 +318,33 @@ def main():
         odir = os.path.join(bo.REPO, "ps2xRuntime", "src", "overlays", ovl)
         spans = sorted(funcs.values())
         added = 0
+        # Mesmo caso com tabela de saltos (switch: sltiu n / lui+addiu tabela / jr): o executor de eventos 0x7f5ff0 salta
+        # para 0x7f62ac, no meio de 0x7f6288. Sem a funcao do switch a recompilacao nao ve a tabela e a funcao com patch
+        # fica sem a entrada 0x7f62ac (o Wait dos scripts caia na copia sem patch).
+        jt_data = open(os.path.join(bo.DEFAULT_GAME_DIR, "PRG", ovl + ".BIN"), "rb").read()
+        jt_base = struct.unpack_from("<I", jt_data, 8)[0]
+        asm_re = re.compile(r"// 0x([0-9a-f]+): 0x[0-9a-f]+\s+(\w+(?:\.\w+)?)\s+(.*)")
+
+        def jump_table_targets(src):
+            out, n, hi, tbl = [], None, {}, None
+            for am2 in asm_re.finditer(src):
+                op, args = am2.group(2), [a.strip() for a in am2.group(3).split(",")]
+                try:
+                    if op == "sltiu" and len(args) == 3:
+                        n = int(args[2], 16)
+                    elif op == "lui" and len(args) == 2:
+                        hi[args[0]] = int(args[1], 16) << 16
+                    elif op == "addiu" and len(args) == 3 and args[1] in hi:
+                        tbl = (hi[args[1]] + int(args[2], 16)) & 0xFFFFFFFF
+                    elif op == "jr" and args[0] != "$ra" and n and tbl:
+                        o = tbl - jt_base
+                        if 0 <= o and o + 4 * n <= len(jt_data):
+                            out.extend(struct.unpack_from("<%dI" % n, jt_data, o))
+                        n, tbl = None, None
+                except ValueError:
+                    pass
+            return out
+
         if os.path.isdir(odir):
             for fn in os.listdir(odir):
                 fm = re.match(r"(FUN_[0-9a-f]+)_0x([0-9a-f]+)\.cpp$", fn)
@@ -327,8 +354,9 @@ def main():
                 am = re.search(r"// Address: 0x([0-9a-fA-F]+) - 0x([0-9a-fA-F]+)", src)
                 if not am:
                     continue
-                for tm in re.finditer(r"ctx->pc = 0x([0-9A-Fa-f]+)u;\s*return;", src):
-                    t = int(tm.group(1), 16)
+                targets = [int(tm.group(1), 16) for tm in re.finditer(r"ctx->pc = 0x([0-9A-Fa-f]+)u;\s*return;", src)]
+                targets += jump_table_targets(src)
+                for t in targets:
                     if any(s0 < t < e0 for s0, e0, _ in spans):
                         s1, e1 = int(am.group(1), 16), int(am.group(2), 16)
                         funcs[s1] = (s1, e1, "%s_0x%x" % (fm.group(1), s1))

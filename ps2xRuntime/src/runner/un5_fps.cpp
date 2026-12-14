@@ -4177,6 +4177,7 @@ extern std::atomic<uint32_t> *g_ps2CallHist; // ps2_runtime.cpp (PS2_CALL_HIST=1
 namespace ps2ovl_ADV
 {
     void FUN_00729510_0x729510(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+    void FUN_007f4150_0x7f4150(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
 }
 namespace
 {
@@ -4202,6 +4203,37 @@ namespace
                          static_cast<int32_t>(t2), t3, ra, getRegU32(ctx, 2));
             ++g_npcLines;
         }
+    }
+
+    // C: comando de evento executado (0x7f4150, a0 = evento; registro de 0x2C em [+0x24] + PC*0x2C): loga quando o
+    // (evento, PC) muda, com kind/op/args, para medir quanto tempo cada comando fica rodando
+    uint32_t g_cmdLast[64][2] = {};
+    void evCmdHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t ev = getRegU32(ctx, 4) & 0x01FFFFFFu;
+        if (g_npcF && g_npcLines < 300000u && ev)
+        {
+            const uint32_t pc = actRd(rdram, ev + 0x14u);
+            uint32_t slot = 0;
+            while (slot < 64u && g_cmdLast[slot][0] && g_cmdLast[slot][0] != ev)
+                ++slot;
+            if (slot < 64u && (g_cmdLast[slot][0] != ev || g_cmdLast[slot][1] != pc))
+            {
+                g_cmdLast[slot][0] = ev;
+                g_cmdLast[slot][1] = pc;
+                const uint32_t r = (actRd(rdram, ev + 0x24u) & 0x01FFFFFFu) + pc * 0x2Cu;
+                auto h = [&](uint32_t o) { return static_cast<int16_t>(rdram[r + o] | (rdram[r + o + 1u] << 8)); };
+                std::fprintf(g_npcF, "vs %llu f %llu C ev 0x%x id %d pc %u cond %d kind 0x%x op 0x%x args %d %d %d %d %d %d\n",
+                             static_cast<unsigned long long>(g_un5FpsVsyncTick),
+                             static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), ev,
+                             static_cast<int32_t>(actRd(rdram, ev + 0x10u)), pc, h(0), h(2) & 0xFFFF, h(4) & 0xFFFF,
+                             static_cast<int32_t>(actRd(rdram, r + 0x8u)), static_cast<int32_t>(actRd(rdram, r + 0xCu)),
+                             static_cast<int32_t>(actRd(rdram, r + 0x10u)), static_cast<int32_t>(actRd(rdram, r + 0x14u)),
+                             static_cast<int32_t>(actRd(rdram, r + 0x18u)), static_cast<int32_t>(actRd(rdram, r + 0x1Cu)));
+                ++g_npcLines;
+            }
+        }
+        ps2ovl_ADV::FUN_007f4150_0x7f4150(rdram, ctx, runtime);
     }
 
     // leitura de arquivo da engine (0x1c2d80 abre, 0x1c2eb0 le esperando com DelayThread, 0x1c2e90 fecha): entradas
@@ -4384,6 +4416,8 @@ namespace
             return;
         if (!ps2_game_overrides::replaceOverlayFunction("ADV", 0x00729510u, &npcSpawnHook))
             std::fprintf(stderr, "[UN5 npc] sem 0x729510 no overlay ADV\n");
+        if (!ps2_game_overrides::replaceOverlayFunction("ADV", 0x007F4150u, &evCmdHook))
+            std::fprintf(stderr, "[UN5 npc] sem 0x7f4150 no overlay ADV\n");
         struct { uint32_t a; PS2Runtime::RecompiledFunction *orig; PS2Runtime::RecompiledFunction hook; } io[] = {
             {0x001C2D80u, &g_npcOpenOrig, &npcOpenHook}, {0x001C2EB0u, &g_npcReadOrig, &npcReadHook},
             {0x001C2E90u, &g_npcCloseOrig, &npcCloseHook}, {0x0015FB18u, &g_npcDelayOrig, &npcDelayHook}};
@@ -4406,17 +4440,43 @@ PS2_REGISTER_GAME_OVERRIDE("UN5 npc log", "SLES_556.05", 0x00100008u, 0u, applyU
 // roda 4x por segundo e come todo o tempo ocioso do EE - e e nesse tempo que rodam as threads de leitura da engine
 // (0x1d41e0 le, 0x1d4390 monta o CCS; prioridades 126/127). Os NPCs de um mapa (adv/char/*.ccs) levavam ~600 quadros
 // para aparecer em vez de ~25, e os scripts que esperam por eles paravam junto. Os gatilhos so comparam estado
-// guardado (fase, flags, NPC da conversa), nao o controle: em 60/120 o CheckBoot roda num de cada k quadros, no ritmo
-// de 30 do original. PS2_UN5_FPS_BOOT=0 desliga.
+// guardado, mas a conversa com NPCs depende dele todo quadro (pulando quadros a conversa nem abria): em 60/120 o
+// CheckBoot so roda num de cada k quadros ENQUANTO algum NPC da fase esta carregando (+0x69 = 1/2), no ritmo de 30
+// do original; fora disso roda todo quadro. PS2_UN5_FPS_BOOT=0 desliga.
 namespace ps2ovl_ADV
 {
     void FUN_007f0d90_0x7f0d90(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
 }
 namespace
 {
+    uint32_t g_bootGateRun = 0; // chamadas seguidas com o gate ligado (trava contra NPC preso em carga)
+
+    // Algum NPC da fase carregando (+0x69 = 1 pedindo o CCS, 2 montado e ainda nao ativo; 3 = ativo, 5 = conversa)
+    bool npcLoadPending(uint8_t *rdram)
+    {
+        const uint32_t nm = actRd(rdram, 0x617EF0u + 0x1A4u) & 0x01FFFFFFu;
+        bool pend = false;
+        for (uint32_t st = 0; nm && !pend && st < 16u; ++st)
+        {
+            uint32_t p = actRd(rdram, nm + 0xD20u + st * 16u) & 0x01FFFFFFu;
+            for (int i = 0; p && i < 64; ++i, p = actRd(rdram, p + 0x280u) & 0x01FFFFFFu)
+                if (rdram[p + 0x69u] == 1u || rdram[p + 0x69u] == 2u)
+                {
+                    pend = true;
+                    break;
+                }
+        }
+        if (!pend)
+        {
+            g_bootGateRun = 0;
+            return false;
+        }
+        return ++g_bootGateRun < (1200u << g_un5FpsShift);
+    }
+
     void checkBootGateHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        if (g_un5FpsShift && ctx->pc == 0x007F0D90u && !un5FpsFrameStep())
+        if (g_un5FpsShift && ctx->pc == 0x007F0D90u && npcLoadPending(rdram) && !un5FpsFrameStep())
         {
             ctx->pc = getRegU32(ctx, 31);
             return;
