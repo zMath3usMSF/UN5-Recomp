@@ -3858,3 +3858,28 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
 @replace BTL:0x6ca9e0
     SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) + (20 >> g_un5FpsShift));
+
+# BTL 0x6c9d70: update do contador de combo (TEX_xcombo/ANM_xcombo_ht, criado em 0x6c9b30). Tudo por chamada: espera +0x10
+# (+1 ate 30 depois do ultimo hit, entao some com +0x14 -= 0.05), tremor +0x20 (-1) e o pulo do numero (+0x28 += 0.1,
+# +0x2C += 0.15). Em 60/120 sumia k vezes mais cedo: no teleporte do Orochimaru (0x59, baixo-bola) o contador zerava entre
+# os 11 e os 9 hits em 120. Contadores num de cada k quadros, passos /k.
+@before BTL:0x6c9dc8
+    if (g_un5FpsShift)
+        ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+@replace BTL:0x6c9df0
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 3) + un5FpsFrameStep());
+@replace BTL:0x6c9e78
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@before BTL:0x6c9f28
+    if (g_un5FpsShift)
+        ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+@before BTL:0x6c9f60
+    if (g_un5FpsShift)
+        ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+
+# Combo (0x213460, um por lado): cada hit poe o bloco +0x10 em 75 quadros (0x213518) e a contagem +0x34 so zera (0x6c9c50)
+# com o bloco em 0. O bloco desconta 1.0 por quadro do jogo (0x2139d0): em 60/120 a tolerancia durava 75/k quadros de 30 e
+# o teleporte do Orochimaru (0x59, baixo-bola: 21 quadros sem hit) zerava o contador entre os 11 e os 9 hits em 120. 1/k.
+@before 0x2139d0
+    if (g_un5FpsShift)
+        ctx->f[12] /= static_cast<float>(1 << g_un5FpsShift);

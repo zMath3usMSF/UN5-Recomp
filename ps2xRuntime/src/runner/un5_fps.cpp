@@ -2502,6 +2502,52 @@ namespace
     // primeiro hit: com a vitima ja atingida pela acao atual de quem bate (+0xE54 == +0xA4C) agora ha pouco, fica como o
     // jogo (re-hits na grade de 30).
     PS2Runtime::RecompiledFunction g_hbFpsOrig = nullptr;
+    // Pose do hitbox (posicao em +0xCA0 + slot * 0x50, gravada pelo 0x227240 so quando liga): o osso usa a pose do motion,
+    // que anda antes do bloco do golpe no mesmo update. Em 30 a pose fica um quadro inteiro a frente do bloco; em 60/120 so
+    // 1/k de quadro, e o hitbox chega no adversario ate um quadro depois (espada do Orochimaru 0x59 depois do teleporte: o
+    // 2o hit 2 quadros atrasado em 120, 8 hits em vez de 9). Com uma posicao ligada ha ate k vsyncs no mesmo slot, a posicao
+    // (relativa ao personagem) anda mais k - 1 vsyncs na mesma velocidade. PS2_UN5_FPS_HBLEAD=0 desliga.
+    void hbLead(uint8_t *rdram, uint32_t c, uint32_t slot, const float (&before)[3])
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_FPS_HBLEAD"); return !(e && e[0] == '0'); }();
+        if (!s_on || !g_un5FpsShift || g_ps2GuestUnwinding)
+            return;
+        struct Prev { uint32_t c, slot; uint64_t tick; float rel[3]; };
+        static Prev s_prev[16] = {};
+        const uint32_t hs = c + 0xC98u + (slot & 7u) * 0x50u;
+        float pos[3], root[3];
+        std::memcpy(pos, rdram + hs + 8u, 12);
+        std::memcpy(root, rdram + c + 0x30u, 12);
+        if (pos[0] == before[0] && pos[1] == before[1] && pos[2] == before[2])
+            return; // desligado neste vsync (posicao nao regravada)
+        const float rel[3] = {pos[0] - root[0], pos[1] - root[1], pos[2] - root[2]};
+        Prev *e = nullptr, *freeE = nullptr;
+        for (Prev &x : s_prev)
+        {
+            if (x.c == c && x.slot == slot)
+                e = &x;
+            else if (!freeE && (!x.c || g_un5FpsVsyncTick - x.tick > 600u))
+                freeE = &x;
+        }
+        const int k = 1 << g_un5FpsShift;
+        if (e && g_un5FpsVsyncTick > e->tick && g_un5FpsVsyncTick - e->tick <= static_cast<uint64_t>(k))
+        {
+            const float f = static_cast<float>(k - 1) / static_cast<float>(g_un5FpsVsyncTick - e->tick);
+            float out[3];
+            for (int i = 0; i < 3; ++i)
+                out[i] = pos[i] + (rel[i] - e->rel[i]) * f;
+            std::memcpy(rdram + hs + 8u, out, 12);
+        }
+        if (!e)
+            e = freeE;
+        if (e)
+        {
+            e->c = c;
+            e->slot = slot;
+            e->tick = g_un5FpsVsyncTick;
+            std::memcpy(e->rel, rel, sizeof(rel));
+        }
+    }
     void hbFpsHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const uint32_t c = getRegU32(ctx, 4) & 0x01FFFFFFu, e = getRegU32(ctx, 5) & 0x01FFFFFFu, b = getRegU32(ctx, 9) & 0x01FFFFFFu;
@@ -2599,9 +2645,13 @@ namespace
                     if (g_lastHitChar[i] == v && g_un5FpsVsyncTick - g_lastHitTick[i] < 90u)
                         extend = false;
         }
+        const uint32_t hslot = getRegU32(ctx, 6);
+        float before[3];
+        std::memcpy(before, rdram + c + 0xC98u + (hslot & 7u) * 0x50u + 8u, 12);
         if (!extend)
         {
             g_hbFpsOrig(rdram, ctx, runtime);
+            hbLead(rdram, c, hslot, before);
             return;
         }
         const int32_t a2 = a < bp ? a : bp;
@@ -2610,6 +2660,7 @@ namespace
         g_hbFpsOrig(rdram, ctx, runtime);
         std::memcpy(rdram + b + 8u, &a, 4);
         std::memcpy(rdram + b + 0xCu, &bi, 4);
+        hbLead(rdram, c, hslot, before);
     }
 
     void jkpCharHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x24fb00(personagem)
@@ -3544,10 +3595,11 @@ namespace
         g_actPlayerOrig(rdram, ctx, runtime);
         if (s_upd && s_updLines < 200000u)
         {
-            std::fprintf(s_upd, " | pos t200 %d/%.2f t224 %d/%.2f f %x E54 %x E5C %d E3C %x 1DC %d/%.2f\n", static_cast<int32_t>(actRd(rdram, o + 0x20Cu)),
+            std::fprintf(s_upd, " | pos t200 %d/%.2f t224 %d/%.2f f %x E54 %x E5C %d E3C %x 1DC %d/%.2f w60 %08x st %x/%x\n", static_cast<int32_t>(actRd(rdram, o + 0x20Cu)),
                          actRf(rdram, o + 0x214u), static_cast<int32_t>(actRd(rdram, o + 0x230u)), actRf(rdram, o + 0x238u), actRd(rdram, o + 0x224u) >> 16,
                          actRd(rdram, o + 0xE54u), static_cast<int>(static_cast<int16_t>(actRd(rdram, o + 0xE5Cu))), actRd(rdram, o + 0xE3Cu),
-                         static_cast<int32_t>(actRd(rdram, o + 0x1E8u)), actRf(rdram, o + 0x1F0u));
+                         static_cast<int32_t>(actRd(rdram, o + 0x1E8u)), actRf(rdram, o + 0x1F0u), actRd(rdram, o + 0x60u),
+                         actRd(rdram, o + 0x18Cu) >> 16, actRd(rdram, o + 0x190u) & 0xFFFFu);
             if ((s_updLines & 255u) == 0u)
                 std::fflush(s_upd);
         }
