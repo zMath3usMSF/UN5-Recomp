@@ -55,7 +55,7 @@ int un5FpsEtcShift();                                                    // src/
 int un5FpsEtcStep();
 int un5FpsMapSw(int bit);                                                // 0x236600: PS2_UN5_FPS_MAPSW (bits 1 contadores, 2 deslocamento, 4 interpolacao)
 int un5FpsFxStep(uint32_t ra);                                           // src/runner/un5_fps.cpp: gerenciador de efeitos anda agora
-int un5FpsHitGate(uint32_t victim);                                      // src/runner/un5_fps.cpp: 1 = pode aceitar hit
+int un5FpsHitStep();                                                     // src/runner/un5_fps.cpp: 1 = pipeline de hit anda neste vsync
 extern int g_un5FpsSkill;                                                // src/runner/un5_fps.cpp: jutsus (ccSkill) no acumulador 1/k
 int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t skill, int full); // src/runner/un5_fps.cpp: 1 = desenrolando
 void un5FpsSkillDiag(uint8_t *rdram, int tag, uint32_t skill, uint32_t a1, uint32_t a2, uint32_t a3); // [diag] PS2_UN5_SKILLLOG
@@ -692,15 +692,20 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     if (g_un5FpsShift)
         ctx->f[0] = ctx->f[0] / static_cast<float>(1 << g_un5FpsShift);
 
-# Timers do personagem (blocos de estado avancados em 0x254c70 por 0x218ff0): +0x200 e +0x224 andam um passo fixo por
-# quadro (1.0), em tempo real; +0x248/+0x26C/+0x290 andam 1AC (ja 1/k). Os setters gravam -N quadros: hit delay de quem
-# bate (+0x224, hit+0x32, 0x22bf50), da vitima (+0x200, hit+0x30, 0x22bbe0), Extra Hit (-49), guarda, etc. -- uns 25
-# lugares. Os codigos do usuario dobravam N em tres deles (0x22bf6c, 0x22bc28, 0x23c81c): os outros acabavam k vezes
-# mais cedo e, com o +0x224 ja 1/k (0x255134), o hit delay do 0x22bf6c ficava 2k. Agora os dois timers andam 1/k e os N
-# ficam como o jogo grava. O +0x30 do 0x23c81c vai para o stun no +0x248 (1AC): tambem sem dobrar.
+# Timers de hit do personagem em 0x254c70 (blocos de estado avancados por 0x218ff0): +0x200 (hit stop) e +0x224 (trava de
+# re-hit) andam 1.0 fixo por quadro ($f20), em tempo real; +0x248/+0x26C/+0x290 andam 1AC (ja 1/k). Os setters gravam -N
+# pendente (flag 4 em +0x202/+0x226: hit delay 0x22bbe0/0x22bf50, Extra Hit -49, guarda, etc.) e o update troca para +N.
+# Fazem parte do pipeline de hit (ver g_un5FpsHit em un5_fps.cpp): em 60/120 andam 1.0 e trocam o pendente so nos
+# quadros de 30 fps (un5FpsHitStep); nos outros vsyncs ficam parados. Os N ficam como o jogo grava.
 @after 0x25529c
     if (g_un5FpsShift)
-        ctx->f[12] /= static_cast<float>(1 << g_un5FpsShift);
+        ctx->f[12] = un5FpsHitStep() ? ctx->f[12] : 0.0f;
+@cond 0x255290
+    GPR_U64(ctx, 2) != GPR_U64(ctx, 0) && un5FpsHitStep()
+@cond 0x255128
+    GPR_U64(ctx, 2) != GPR_U64(ctx, 0) && un5FpsHitStep()
+@cond 0x2551e8
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 2) || !un5FpsHitStep()
 
 # 0x254fc0: travas em quadros do personagem, -1 por quadro se != 0: +0x954 (49 quadros, 0x251554) e +0xB72 (da tabela
 # do estado, 0x23ffa4). Em 60/120 so descontam num de cada k quadros do jogo.
@@ -709,13 +714,30 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @cond 0x254fd8
     GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
 
-# Contatos de hit na vitima (0x225c70, $s5 = vitima): o contato aceito grava quem bateu (+0xE58/+0xC74) e registra o
-# hit; o recusado segue sem hit neste vsync. Em 60/120 so aceita a uma distancia multipla de k vsyncs do hit anterior
-# nela (un5FpsHitGate, ver un5_fps.cpp): sem isso cada intervalo entre hits de um golpe encolhia 1 vsync.
-@cond 0x225fb0
-    GPR_U64(ctx, 4) != GPR_U64(ctx, 3) && un5FpsHitGate(GPR_U32(ctx, 21))
-@cond 0x226120
-    GPR_U64(ctx, 4) != GPR_U64(ctx, 3) || !un5FpsHitGate(GPR_U32(ctx, 21))
+# Pipeline de hit da luta (0x258690, um por quadro do jogo; ver g_un5FpsHit em un5_fps.cpp): depois dos updates dos
+# personagens, leitura da colisao em contatos (0x225c70 -> +0xE3C), resolucao (0x2262b0), lados de quem bate (0x227c50,
+# 0x227f80 com modo 0/1/2) e 0x228c10. Em 60/120 so nos quadros de 30 fps: os contatos ficam na colisao ate la.
+@before 0x258a74
+    if (!un5FpsHitStep())
+        goto label_258a7c;
+@before 0x258a90
+    if (!un5FpsHitStep())
+        goto label_258a98;
+@before 0x258aa4
+    if (!un5FpsHitStep())
+        goto label_258aac;
+@before 0x258ac0
+    if (!un5FpsHitStep())
+        goto label_258ac8;
+@before 0x258ad8
+    if (!un5FpsHitStep())
+        goto label_258ae0;
+@before 0x258af0
+    if (!un5FpsHitStep())
+        goto label_258af8;
+@before 0x258b08
+    if (!un5FpsHitStep())
+        goto label_258b10;
 
 # Reacao ao hit (0x23c4a0): o hit delay e quadros (+0x16) x um fator que trata 1AC != 1.0 (vitima $s1, quem bate $s0)
 # como camara lenta (1 + (1 - 1AC)...). Em 60/120 o 1AC normal ja e 1/k: o fator alongava todo hit delay. Os 1AC lidos
@@ -1840,19 +1862,10 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @cond 0x3355f0
     GPR_S64(ctx, 4) < 0 || !g_un5FpsWidgetNow
 
-# Timer do personagem em +0x224 (bloco de estado como o +0x1B8: inteiro +0xC, fracao +0x1C; 0x218ff0 avanca o passo
-# $f12): em 0x254c70 os outros blocos andam 1AC por quadro, mas este anda 1.0 fixo ($f20), em tempo real. O Extra Hit
-# (0x24aa40) poe -49 nele antes do minigame e entre as rodadas e espera chegar a 0: em 60/120 a espera acabava k vezes
-# mais cedo. O passo vira 1/k.
-# Excecao: com o hit stop +0x200 pendente (-N com a flag 4 em +0x202; o 0x254c70 o troca para +N logo depois, no mesmo
-# update, e o +0x224 para de andar enquanto ele conta) o passo e o quadro inteiro, como em 30 fps, onde a trava de re-hit
-# +0x224 desconta o quadro todo antes do congelamento. Com 1/k a outra metade caia dentro do hit stop e a trava durava um
-# quadro a mais: os 17 hits do baixo-bola do Kisame TS (0x48) saiam a cada 3 quadros em vez de 2 (11 hits em vez de 19).
+# Trava de re-hit +0x224 (0x255134, passo $f20 = 1.0; o Extra Hit 0x24aa40 tambem espera -49 nela chegar a 0): 1.0 so
+# nos quadros de 30 fps, como o +0x200 (ver acima).
 @replace 0x255134
-    if (g_un5FpsShift && (READ16(ADD32(GPR_U32(ctx, 17), 0x202)) & 4u) && (int32_t)READ32(ADD32(GPR_U32(ctx, 17), 0x20C)) < 0)
-        ctx->f[12] = FPU_MOV_S(ctx->f[20]);
-    else
-        ctx->f[12] = g_un5FpsShift ? ctx->f[20] / static_cast<float>(1 << g_un5FpsShift) : FPU_MOV_S(ctx->f[20]);
+    ctx->f[12] = un5FpsHitStep() ? FPU_MOV_S(ctx->f[20]) : 0.0f;
 
 # Decisao do Extra Hit (0x249d30): o quadro da animacao de dano do adversario (+0x1C4, em quadros de 30 fps) tem que
 # passar de 5 * 1AC (5 quadros do relogio). Com o 1AC ja 1/k o limite caia para 5/k quadros da animacao: x k.

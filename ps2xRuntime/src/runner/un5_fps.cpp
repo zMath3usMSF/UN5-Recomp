@@ -204,14 +204,14 @@ int g_un5FpsAnimFull = 0; // 0x1bf9dc/0x1bfd88 sem o fator (funcao que roda numa
 // Empurrao dos golpes (0x221b30, modo reserva $s0 = 1): aceita o quadro N quando anterior <= N < atual no bloco de
 // animacao (o bloco no meio quadro em 60/120). PS2_UN5_FPS_MOVE=0 desliga.
 int g_un5FpsMove = 1;
-// Hits em 60/120 (PS2_UN5_FPS_HIT=0 desliga): em 30 fps o jogo so atualiza nos vsyncs pares; em 60 tambem nos impares, e
-// dois prazos que caem no mesmo quadro de 30 (a janela do hitbox fechar, a vitima poder levar outro hit) podiam inverter.
-// (1) o hit delay de quem bate (timer +0x200 positivo, 0x22bbe0 com a2 = 1) fica como o jogo grava: com o passo 1/k o
-// corpo e o bloco do golpe congelam o mesmo tempo que em 30 (medido na Tenten TS: +2.5 quadros por ciclo nos dois).
-// Adiantar o timer ou dar um passo extra ao bloco do golpe depois do hit delay encurtava o golpe e tirava o ultimo hit dos
-// golpes longos (17 -> 16). (2) a vitima so aceita um contato (0x225c70) a uma distancia multipla de k
-// vsyncs do hit anterior nela (a grade de 30 fps): o contato visto num quadro so vira hit no seguinte, 2 vsyncs em 30 e 1
-// em 60, e cada intervalo entre hits de um golpe encolhia 1 vsync (golpes longos davam hits a mais).
+// Hits em 60/120 (PS2_UN5_FPS_HIT=0 desliga): o pipeline de hit da luta foi feito para um passo por quadro de 30 fps. A
+// cada quadro 0x258690 atualiza os personagens (0x254c70: hit stop +0x200 e trava de re-hit +0x224) e depois le a colisao
+// (0x225c70 monta os contatos em +0xE3C) e resolve os hits (0x2262b0, 0x227c50/0x227f80, 0x228c10); os hitboxes sao
+// postos no update e a colisao do quadro e lida no seguinte. Rodando tudo a cada vsync o contato virava hit 1 vsync depois
+// (nao 1 quadro), os intervalos entre hits encolhiam e o fim da trava da vitima caia em vsyncs sem contato de quem bate (o
+// hit saia so na vitima: sem hit stop nem contagem no combo). Em 60/120 a leitura e a resolucao (un5FpsHitStep, cpppatch
+// em 0x258690) e os timers +0x200/+0x224 (1 quadro inteiro, troca do pendente -N) andam so nos quadros de 30 fps; os
+// hitboxes e a animacao continuam a cada vsync.
 int g_un5FpsHit = 1;
 void ps2WatchArm(uint8_t *rdram, uint32_t guestAddr); // lib/Kernel/ee_watchpoint.cpp
 int un5WideOn(); // un5_overrides.cpp
@@ -793,7 +793,7 @@ int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint
     return 0;
 }
 int un5FpsObjTracked(uint32_t obj); // acima: objeto de jutsu na grade de 30 fps
-int un5FpsHitGate(uint32_t victim); // abaixo: 1 = a vitima pode aceitar um contato agora
+int un5FpsHitStep(); // abaixo: 1 = o pipeline de hit anda neste vsync
 int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n)
 {
     if (!g_un5FpsMove || !g_un5FpsShift || !fallback || !rdram)
@@ -2473,196 +2473,6 @@ namespace
         return (f & ((1u << g_un5FpsShift) - 1u)) == 0u;
     }
 
-    // hits (g_un5FpsHit): ultimo vsync em que cada personagem levou hit (0x22bbe0 com a2 = 0)
-    PS2Runtime::RecompiledFunction g_hitDelayOrig = nullptr;
-    uint32_t g_lastHitChar[8] = {};
-    uint64_t g_lastHitTick[8] = {};
-    void hitDelayFpsHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x22bbe0(personagem, hit, a2)
-    {
-        const uint32_t c = getRegU32(ctx, 4) & 0x01FFFFFFu, mode = getRegU32(ctx, 6) & 0xFFu;
-        g_hitDelayOrig(rdram, ctx, runtime);
-        if (!g_un5FpsShift || !g_un5FpsHit || !(getRegU32(ctx, 2) & 0xFFu))
-            return;
-        if (mode == 0u)
-        {
-            uint32_t i = 0;
-            while (i < 7u && g_lastHitChar[i] && g_lastHitChar[i] != c)
-                ++i;
-            g_lastHitChar[i] = c;
-            g_lastHitTick[i] = g_un5FpsVsyncTick;
-            return;
-        }
-    }
-
-    // Janela do hitbox (0x227240(personagem, entrada, slot, motion, t0, bloco t1)): a janela (+4/+6 da entrada) e no
-    // relogio do bloco, mas a pose usada na posicao do hitbox (o osso) ja esta um passo a frente (o motion avancou antes).
-    // Em 30 o passo e um quadro e a ultima conferencia dentro da janela usa a pose do quadro seguinte; em 60 a pose fica
-    // meio quadro antes e o fim do golpe (onde o braco do Choji alcanca mais longe) nunca vira hitbox. Em 60/120 a janela
-    // dura mais k - 1 vsyncs no fim (o bloco no quadro end + 1 enquanto cur - (k - 1) * passo ainda esta nela), so para o
-    // primeiro hit: com a vitima ja atingida pela acao atual de quem bate (+0xE54 == +0xA4C) agora ha pouco, fica como o
-    // jogo (re-hits na grade de 30).
-    PS2Runtime::RecompiledFunction g_hbFpsOrig = nullptr;
-    // Pose do hitbox (posicao em +0xCA0 + slot * 0x50, gravada pelo 0x227240 so quando liga): o osso usa a pose do motion,
-    // que anda antes do bloco do golpe no mesmo update. Em 30 a pose fica um quadro inteiro a frente do bloco; em 60/120 so
-    // 1/k de quadro, e o hitbox chega no adversario ate um quadro depois (espada do Orochimaru 0x59 depois do teleporte: o
-    // 2o hit 2 quadros atrasado em 120, 8 hits em vez de 9). Com uma posicao ligada ha ate k vsyncs no mesmo slot, a posicao
-    // (relativa ao personagem) anda mais k - 1 vsyncs na mesma velocidade. PS2_UN5_FPS_HBLEAD=0 desliga.
-    void hbLead(uint8_t *rdram, uint32_t c, uint32_t slot, const float (&before)[3])
-    {
-        static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_FPS_HBLEAD"); return !(e && e[0] == '0'); }();
-        if (!s_on || !g_un5FpsShift || g_ps2GuestUnwinding)
-            return;
-        struct Prev { uint32_t c, slot; uint64_t tick; float rel[3]; };
-        static Prev s_prev[16] = {};
-        const uint32_t hs = c + 0xC98u + (slot & 7u) * 0x50u;
-        float pos[3], root[3];
-        std::memcpy(pos, rdram + hs + 8u, 12);
-        std::memcpy(root, rdram + c + 0x30u, 12);
-        if (pos[0] == before[0] && pos[1] == before[1] && pos[2] == before[2])
-            return; // desligado neste vsync (posicao nao regravada)
-        const float rel[3] = {pos[0] - root[0], pos[1] - root[1], pos[2] - root[2]};
-        Prev *e = nullptr, *freeE = nullptr;
-        for (Prev &x : s_prev)
-        {
-            if (x.c == c && x.slot == slot)
-                e = &x;
-            else if (!freeE && (!x.c || g_un5FpsVsyncTick - x.tick > 600u))
-                freeE = &x;
-        }
-        const int k = 1 << g_un5FpsShift;
-        if (e && g_un5FpsVsyncTick > e->tick && g_un5FpsVsyncTick - e->tick <= static_cast<uint64_t>(k))
-        {
-            const float f = static_cast<float>(k - 1) / static_cast<float>(g_un5FpsVsyncTick - e->tick);
-            float out[3];
-            for (int i = 0; i < 3; ++i)
-                out[i] = pos[i] + (rel[i] - e->rel[i]) * f;
-            std::memcpy(rdram + hs + 8u, out, 12);
-        }
-        if (!e)
-            e = freeE;
-        if (e)
-        {
-            e->c = c;
-            e->slot = slot;
-            e->tick = g_un5FpsVsyncTick;
-            std::memcpy(e->rel, rel, sizeof(rel));
-        }
-    }
-    void hbFpsHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
-    {
-        const uint32_t c = getRegU32(ctx, 4) & 0x01FFFFFFu, e = getRegU32(ctx, 5) & 0x01FFFFFFu, b = getRegU32(ctx, 9) & 0x01FFFFFFu;
-        // objetos de jutsu na grade de 30 fps (furacao da Temari) ja testam o hitbox so nos quadros deles: fora da trava
-        if (!g_un5FpsShift || !g_un5FpsHit || !e || !b || un5FpsObjTracked(c))
-        {
-            g_hbFpsOrig(rdram, ctx, runtime);
-            return;
-        }
-        int16_t ini, fim;
-        std::memcpy(&ini, rdram + e + 4u, 2);
-        std::memcpy(&fim, rdram + e + 6u, 2);
-        int32_t a, bi;
-        float prev, cur, next;
-        std::memcpy(&a, rdram + b + 8u, 4);
-        std::memcpy(&bi, rdram + b + 0xCu, 4);
-        std::memcpy(&prev, rdram + b + 0x10u, 4);
-        std::memcpy(&cur, rdram + b + 0x14u, 4);
-        std::memcpy(&next, rdram + b + 0x18u, 4);
-        const float step = next - cur;
-        const int k = 1 << g_un5FpsShift;
-        // vsync em que a janela deste hitbox (personagem, slot) comecou: janela que comecou depois do ultimo hit na vitima e
-        // um golpe novo (2o hit dos chutes duplos do Lee TS desperto, slot 1 so no fim da animacao) e nao fica na grade
-        uint64_t winStart = 0;
-        {
-            struct Win { uint32_t c, slot; uint64_t start; bool on; };
-            static Win s_win[16] = {};
-            const uint32_t slot = getRegU32(ctx, 6);
-            const bool on = ini >= 0 && fim >= ini && fim < 0x7FFF && next >= static_cast<float>(ini) && prev <= static_cast<float>(fim) + 1.0f;
-            Win *w = nullptr, *freeW = nullptr;
-            for (Win &x : s_win)
-            {
-                if (x.c == c && x.slot == slot)
-                    w = &x;
-                else if (!freeW && (!x.c || g_un5FpsVsyncTick - x.start > 600u))
-                    freeW = &x;
-            }
-            if (!w && freeW)
-            {
-                *freeW = Win{c, slot, 0, false};
-                w = freeW;
-            }
-            if (w)
-            {
-                if (on && !w->on)
-                    w->start = g_un5FpsVsyncTick;
-                w->on = on;
-                if (!on)
-                    w->start = g_un5FpsVsyncTick; // mantem a entrada viva
-                winStart = on ? w->start : 0;
-            }
-        }
-        // logo depois de um hit na vitima, o hit seguinte so na grade de 30 fps (distancia multipla de k). O contato visto
-        // num vsync so vira hit no seguinte, entao o hitbox so fica ligado quando a distancia e k - 1 (mod k); nos outros
-        // vsyncs fica desligado (sem contato; o 0x2262b0 resolve os contatos sem passar pelas travas do 0x225c70)
-        {
-            uint32_t v;
-            std::memcpy(&v, rdram + c + 0x20u, 4);
-            v &= 0x01FFFFFFu;
-            for (uint32_t i = 0; v && i < 8u && g_lastHitChar[i]; ++i)
-                if (g_lastHitChar[i] == v)
-                {
-                    const uint64_t d = g_un5FpsVsyncTick - g_lastHitTick[i];
-                    if (d < 90u && (d & static_cast<uint64_t>(k - 1)) != static_cast<uint64_t>(k - 1) && !(winStart > g_lastHitTick[i]))
-                    {
-                        const int32_t off = -1000;
-                        std::memcpy(rdram + b + 8u, &off, 4);
-                        std::memcpy(rdram + b + 0xCu, &off, 4);
-                        g_hbFpsOrig(rdram, ctx, runtime);
-                        std::memcpy(rdram + b + 8u, &a, 4);
-                        std::memcpy(rdram + b + 0xCu, &bi, 4);
-                        return;
-                    }
-                    break;
-                }
-        }
-        bool extend = ini >= 0 && fim >= ini && fim < 0x7FFF && bi == fim + 1 && cur > prev && step > 0.0f;
-        int32_t bp = 0;
-        if (extend)
-        {
-            bp = static_cast<int32_t>(std::floor(cur - static_cast<float>(k - 1) * step));
-            extend = bp >= ini && bp <= fim;
-        }
-        if (extend)
-        {
-            uint32_t v, ve = 0, act;
-            std::memcpy(&v, rdram + c + 0x20u, 4);
-            std::memcpy(&act, rdram + c + 0xA4Cu, 4);
-            v &= 0x01FFFFFFu;
-            act &= 0x01FFFFFFu;
-            if (v)
-                std::memcpy(&ve, rdram + v + 0xE54u, 4);
-            if (v && act && (ve & 0x01FFFFFFu) == act)
-                for (uint32_t i = 0; i < 8u && g_lastHitChar[i]; ++i)
-                    if (g_lastHitChar[i] == v && g_un5FpsVsyncTick - g_lastHitTick[i] < 90u)
-                        extend = false;
-        }
-        const uint32_t hslot = getRegU32(ctx, 6);
-        float before[3];
-        std::memcpy(before, rdram + c + 0xC98u + (hslot & 7u) * 0x50u + 8u, 12);
-        if (!extend)
-        {
-            g_hbFpsOrig(rdram, ctx, runtime);
-            hbLead(rdram, c, hslot, before);
-            return;
-        }
-        const int32_t a2 = a < bp ? a : bp;
-        std::memcpy(rdram + b + 8u, &a2, 4);
-        std::memcpy(rdram + b + 0xCu, &bp, 4);
-        g_hbFpsOrig(rdram, ctx, runtime);
-        std::memcpy(rdram + b + 8u, &a, 4);
-        std::memcpy(rdram + b + 0xCu, &bi, 4);
-        hbLead(rdram, c, hslot, before);
-    }
-
     void jkpCharHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x24fb00(personagem)
     {
         if (!g_un5FpsShift || jkpStepNow())
@@ -2787,12 +2597,6 @@ namespace
         g_wideSprDrawOrig = runtime.lookupFunction(0x001D1480u);
         if (g_wideSprDrawOrig)
             runtime.replaceFunction(0x001D1480u, &wideBgSpriteHook);
-        g_hitDelayOrig = runtime.lookupFunction(0x0022BBE0u);
-        if (g_hitDelayOrig)
-            runtime.replaceFunction(0x0022BBE0u, &hitDelayFpsHook);
-        g_hbFpsOrig = runtime.lookupFunction(0x00227240u);
-        if (g_hbFpsOrig)
-            runtime.replaceFunction(0x00227240u, &hbFpsHook);
 
         if (g_un5FpsJkp)
         {
@@ -2888,18 +2692,10 @@ int un5FpsFxStep(uint32_t ra)
     return step;
 }
 
-int un5FpsHitGate(uint32_t victim)
+// 1 = o pipeline de hit da luta (leitura da colisao, resolucao dos hits e timers +0x200/+0x224) anda neste vsync
+int un5FpsHitStep()
 {
-    if (!g_un5FpsShift || !g_un5FpsHit)
-        return 1;
-    victim &= 0x01FFFFFFu;
-    for (uint32_t i = 0; i < 8u && g_lastHitChar[i]; ++i)
-        if (g_lastHitChar[i] == victim)
-        {
-            const uint64_t d = g_un5FpsVsyncTick - g_lastHitTick[i];
-            return d >= 90u || (d & ((1u << g_un5FpsShift) - 1u)) == 0u ? 1 : 0;
-        }
-    return 1;
+    return !g_un5FpsShift || !g_un5FpsHit || un5FpsFrameStep() ? 1 : 0;
 }
 
 // ---------------------------------------------------------------- [diag] ADX/AHX (audio que para de tocar)
@@ -3586,8 +3382,8 @@ namespace
         if (s_upd && s_updLines < 200000u)
         {
             ++s_updLines;
-            std::fprintf(s_upd, "vs %llu gf %llu sh %d c 0x%x pre t200 %d/%.2f t224 %d/%.2f f %x E54 %x E5C %d E3C %x 1AC %.3f", static_cast<unsigned long long>(g_actTick),
-                         static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), g_un5FpsShift, o,
+            std::fprintf(s_upd, "vs %llu gf %llu sh %d c 0x%x preA40 %08x pre t200 %d/%.2f t224 %d/%.2f f %x E54 %x E5C %d E3C %x 1AC %.3f", static_cast<unsigned long long>(g_actTick),
+                         static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), g_un5FpsShift, o, actRd(rdram, o + 0xA40u),
                          static_cast<int32_t>(actRd(rdram, o + 0x20Cu)), actRf(rdram, o + 0x214u), static_cast<int32_t>(actRd(rdram, o + 0x230u)),
                          actRf(rdram, o + 0x238u), actRd(rdram, o + 0x224u) >> 16, actRd(rdram, o + 0xE54u),
                          static_cast<int>(static_cast<int16_t>(actRd(rdram, o + 0xE5Cu))), actRd(rdram, o + 0xE3Cu), actRf(rdram, o + 0x1ACu));
@@ -3595,11 +3391,11 @@ namespace
         g_actPlayerOrig(rdram, ctx, runtime);
         if (s_upd && s_updLines < 200000u)
         {
-            std::fprintf(s_upd, " | pos t200 %d/%.2f t224 %d/%.2f f %x E54 %x E5C %d E3C %x 1DC %d/%.2f w60 %08x st %x/%x\n", static_cast<int32_t>(actRd(rdram, o + 0x20Cu)),
+            std::fprintf(s_upd, " | pos t200 %d/%.2f t224 %d/%.2f f %x E54 %x E5C %d E3C %x 1DC %d/%.2f w60 %08x st %x/%x A40 %08x\n", static_cast<int32_t>(actRd(rdram, o + 0x20Cu)),
                          actRf(rdram, o + 0x214u), static_cast<int32_t>(actRd(rdram, o + 0x230u)), actRf(rdram, o + 0x238u), actRd(rdram, o + 0x224u) >> 16,
                          actRd(rdram, o + 0xE54u), static_cast<int>(static_cast<int16_t>(actRd(rdram, o + 0xE5Cu))), actRd(rdram, o + 0xE3Cu),
                          static_cast<int32_t>(actRd(rdram, o + 0x1E8u)), actRf(rdram, o + 0x1F0u), actRd(rdram, o + 0x60u),
-                         actRd(rdram, o + 0x18Cu) >> 16, actRd(rdram, o + 0x190u) & 0xFFFFu);
+                         actRd(rdram, o + 0x18Cu) >> 16, actRd(rdram, o + 0x190u) & 0xFFFFu, actRd(rdram, o + 0xA40u));
             if ((s_updLines & 255u) == 0u)
                 std::fflush(s_upd);
         }
