@@ -25,6 +25,7 @@ extern "C" __declspec(dllimport) short __stdcall GetAsyncKeyState(int vKey); // 
 #include <atomic>
 #include <unordered_map>
 #include <vector>
+#include <string>
 
 void sceVu0RotMatrix_0x153368(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
 void sceVu0TransMatrix_0x153028(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
@@ -4161,6 +4162,280 @@ namespace
 }
 
 PS2_REGISTER_GAME_OVERRIDE("UN5 event log", "SLES_556.05", 0x00100008u, 0u, applyUn5EvLog);
+
+// ---------------------------------------------------------------- [diag] eventos do RPG e NPCs (ADV)
+extern std::atomic<uint64_t> g_ps2EeIdleNs;      // EeScheduler.cpp
+extern std::atomic<uint64_t> g_ps2GsQueueFullNs; // gs_threaded_backend.cpp
+extern std::atomic<uint64_t> g_ps2GsCallWaitNs;
+extern std::atomic<uint32_t> *g_ps2CallHist; // ps2_runtime.cpp (PS2_CALL_HIST=1)
+// PS2_UN5_NPCLOG=1 (un5_npc.log na pasta de trabalho): a cada vsync com o ADV carregado, quando algo muda:
+// - E: eventos ativos (lista [[gp+0x198]+0xC], proximo +0xBC): id +0x10, PC +0x14 e a instrucao no PC (registros de
+//   0x2C em +0x24: cond h+0, kind h+2, op h+4, args i32 de +0x8)
+// - N: NPCs da fase (gerenciador *(gp+0x1A4), lista +0xD20 + fase*16, proximo +0x280): id +0x130, fase +0x67,
+//   estado +0x69, carga +0x6B/+0x6C, modelo +0x8C, alfa +0x180/+0x184
+// - S: chamadas da fabrica de NPC 0x729510 (args e resultado)
+namespace ps2ovl_ADV
+{
+    void FUN_00729510_0x729510(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+}
+namespace
+{
+    std::FILE *g_npcF = nullptr;
+    uint32_t g_npcLines = 0;
+    std::string g_npcLastE, g_npcLastN;
+
+    bool npcAdvLoaded(const uint8_t *rdram)
+    {
+        return actRd(rdram, 0x6C6D00u) == 0x336F574Du && actRd(rdram, 0x6C6D04u) == 2u;
+    }
+
+    void npcSpawnHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t a1 = getRegU32(ctx, 5), a2 = getRegU32(ctx, 6), a3 = getRegU32(ctx, 7), t0 = getRegU32(ctx, 8),
+                       t1 = getRegU32(ctx, 9), t2 = getRegU32(ctx, 10), t3 = getRegU32(ctx, 11), ra = getRegU32(ctx, 31);
+        ps2ovl_ADV::FUN_00729510_0x729510(rdram, ctx, runtime);
+        if (g_npcF && g_npcLines < 300000u)
+        {
+            std::fprintf(g_npcF, "vs %llu k %d S spawn id %d a2 %d stage %d mode %d t1 %d t2 %d ev 0x%x ra 0x%x -> 0x%x\n",
+                         static_cast<unsigned long long>(g_un5FpsVsyncTick), 1 << g_un5FpsShift, static_cast<int32_t>(a1),
+                         static_cast<int32_t>(a2), static_cast<int32_t>(a3), static_cast<int32_t>(t0), static_cast<int32_t>(t1),
+                         static_cast<int32_t>(t2), t3, ra, getRegU32(ctx, 2));
+            ++g_npcLines;
+        }
+    }
+
+    // leitura de arquivo da engine (0x1c2d80 abre, 0x1c2eb0 le esperando com DelayThread, 0x1c2e90 fecha): entradas
+    // com o vsync; DelayThread chamado de dentro da leitura (ra 0x1c2e00..0x1c3300) contado por vsync
+    PS2Runtime::RecompiledFunction g_npcOpenOrig = nullptr, g_npcReadOrig = nullptr, g_npcCloseOrig = nullptr,
+                                   g_npcDelayOrig = nullptr;
+    uint32_t g_npcDelays = 0, g_npcDelayUs = 0, g_npcDelayOther = 0;
+    void npcIo(const char *what, uint8_t *rdram, R5900Context *ctx)
+    {
+        if (!g_npcF || g_npcLines >= 300000u || !npcAdvLoaded(rdram))
+            return;
+        char name[64] = "";
+        if (what[0] == 'o')
+            evStr(rdram, getRegU32(ctx, 4), name, sizeof(name));
+        std::fprintf(g_npcF, "vs %llu f %llu IO %s a0 0x%x a1 0x%x a2 0x%x ra 0x%x %s\n", static_cast<unsigned long long>(g_un5FpsVsyncTick),
+                     static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), what, getRegU32(ctx, 4),
+                     getRegU32(ctx, 5), getRegU32(ctx, 6), getRegU32(ctx, 31), name);
+        ++g_npcLines;
+    }
+    // com PS2_CALL_HIST=1: histograma de chamadas da janela antes do 1o arquivo adv/char aberto (un5_npc_hist_pre.txt) e
+    // de la ate o fechamento dele (un5_npc_hist_load.txt); fora disso zera a cada 240 vsyncs
+    int g_npcHistState = 0; // 0 antes, 1 carregando, 2 feito
+    uint64_t g_npcHistFrames = 0, g_npcHistVs = 0;
+    void npcHistDump(const char *file)
+    {
+        if (!g_ps2CallHist)
+            return;
+        const uint64_t f = g_ps2GameFrames.load(std::memory_order_relaxed);
+        std::FILE *o = std::fopen(file, "w");
+        if (o)
+            std::fprintf(o, "# flips %llu vsyncs %llu\n", static_cast<unsigned long long>(f - g_npcHistFrames),
+                         static_cast<unsigned long long>(g_un5FpsVsyncTick - g_npcHistVs));
+        for (uint32_t i = 0; i < (0x2000000u >> 2); ++i)
+        {
+            const uint32_t c = g_ps2CallHist[i].exchange(0, std::memory_order_relaxed);
+            if (c && o)
+                std::fprintf(o, "%08x\t%u\n", i << 2, c);
+        }
+        if (o)
+            std::fclose(o);
+        g_npcHistFrames = f;
+        g_npcHistVs = g_un5FpsVsyncTick;
+    }
+    void npcOpenHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        npcIo("open", rdram, ctx);
+        if (g_npcF && g_npcHistState == 0 && npcAdvLoaded(rdram))
+        {
+            char name[64] = "";
+            evStr(rdram, getRegU32(ctx, 4), name, sizeof(name));
+            if (std::strstr(name, "adv/char/"))
+            {
+                npcHistDump("un5_npc_hist_pre.txt");
+                g_npcHistState = 1;
+            }
+        }
+        g_npcOpenOrig(rdram, ctx, runtime);
+    }
+    void npcReadHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) { npcIo("read", rdram, ctx); g_npcReadOrig(rdram, ctx, runtime); }
+    void npcCloseHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        npcIo("close", rdram, ctx);
+        if (g_npcHistState == 1)
+        {
+            npcHistDump("un5_npc_hist_load.txt");
+            g_npcHistState = 2;
+        }
+        g_npcCloseOrig(rdram, ctx, runtime);
+    }
+    void npcDelayHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t ra = getRegU32(ctx, 31);
+        if (ra >= 0x1C2E00u && ra < 0x1C3300u)
+            ++g_npcDelays, g_npcDelayUs += getRegU32(ctx, 4);
+        else
+            ++g_npcDelayOther;
+        g_npcDelayOrig(rdram, ctx, runtime);
+    }
+
+    void npcVsync(PS2Runtime &, uint8_t *rdram, uint64_t tick)
+    {
+        // a cada 60 vsyncs: tempo do EE ocioso (sem thread pronta), esperando a fila da GS e chamadas da GS, em ms
+        // (contadores sem zerar: diferenca com a leitura anterior)
+        if (g_npcF && g_npcHistState == 0 && (tick % 240u) == 0u)
+            npcHistDump(nullptr == g_npcF ? "" : "un5_npc_hist_tmp.txt");
+        static uint64_t s_idle0 = 0, s_q0 = 0, s_c0 = 0;
+        static auto s_t0 = std::chrono::steady_clock::now();
+        if (g_npcF && (tick % 60u) == 0u && g_npcLines < 300000u)
+        {
+            const uint64_t idle = g_ps2EeIdleNs.load(std::memory_order_relaxed), q = g_ps2GsQueueFullNs.load(std::memory_order_relaxed),
+                           c = g_ps2GsCallWaitNs.load(std::memory_order_relaxed);
+            const auto now = std::chrono::steady_clock::now();
+            std::fprintf(g_npcF, "vs %llu T host %.0f ms ocioso %.1f fila GS %.1f chamadas GS %.1f\n", static_cast<unsigned long long>(tick),
+                         std::chrono::duration<double, std::milli>(now - s_t0).count(), (idle - s_idle0) / 1e6, (q - s_q0) / 1e6,
+                         (c - s_c0) / 1e6);
+            s_idle0 = idle, s_q0 = q, s_c0 = c, s_t0 = now;
+            ++g_npcLines;
+        }
+        if (g_npcF && (g_npcDelays || g_npcDelayOther) && g_npcLines < 300000u)
+        {
+            std::fprintf(g_npcF, "vs %llu D leitura %u (%u us) outros %u\n", static_cast<unsigned long long>(tick), g_npcDelays,
+                         g_npcDelayUs, g_npcDelayOther);
+            ++g_npcLines;
+            g_npcDelays = g_npcDelayUs = g_npcDelayOther = 0;
+        }
+        if (!g_npcF || g_npcLines >= 300000u || !npcAdvLoaded(rdram))
+            return;
+        char buf[256];
+        std::string e, n;
+        const uint32_t m = actRd(rdram, 0x617EF0u + 0x198u) & 0x01FFFFFFu;
+        uint32_t ev = m ? actRd(rdram, m + 0xCu) & 0x01FFFFFFu : 0u;
+        for (int i = 0; ev && i < 48; ++i, ev = actRd(rdram, ev + 0xBCu) & 0x01FFFFFFu)
+        {
+            const uint32_t id = actRd(rdram, ev + 0x10u), pc = actRd(rdram, ev + 0x14u);
+            const uint32_t recs = actRd(rdram, ev + 0x24u) & 0x01FFFFFFu;
+            if (recs && pc < 4096u)
+            {
+                const uint32_t r = recs + pc * 0x2Cu;
+                std::snprintf(buf, sizeof(buf), " | ev %u pc %u %u %X:%X (%d %d %d %d %d %d)", id, pc, actRd(rdram, r) & 0xFFFFu,
+                              actRd(rdram, r) >> 16, actRd(rdram, r + 4u) & 0xFFFFu, static_cast<int32_t>(actRd(rdram, r + 8u)),
+                              static_cast<int32_t>(actRd(rdram, r + 0xCu)), static_cast<int32_t>(actRd(rdram, r + 0x10u)),
+                              static_cast<int32_t>(actRd(rdram, r + 0x14u)), static_cast<int32_t>(actRd(rdram, r + 0x18u)),
+                              static_cast<int32_t>(actRd(rdram, r + 0x20u)));
+            }
+            else
+                std::snprintf(buf, sizeof(buf), " | ev %u pc %u", id, pc);
+            e += buf;
+        }
+        const uint32_t nm = actRd(rdram, 0x617EF0u + 0x1A4u) & 0x01FFFFFFu;
+        for (uint32_t st = 0; nm && st < 16u; ++st)
+        {
+            uint32_t p = actRd(rdram, nm + 0xD20u + st * 16u) & 0x01FFFFFFu;
+            for (int i = 0; p && i < 64; ++i, p = actRd(rdram, p + 0x280u) & 0x01FFFFFFu)
+            {
+                std::snprintf(buf, sizeof(buf), " | 0x%x vt 0x%x id %d st %u/%u s69 %u ld %u/%u mdl 0x%x a %.2f/%.2f", p, actRd(rdram, p),
+                              static_cast<int32_t>(actRd(rdram, p + 0x130u)), rdram[p + 0x64u], rdram[p + 0x67u], rdram[p + 0x69u],
+                              rdram[p + 0x6Bu], rdram[p + 0x6Cu], actRd(rdram, p + 0x8Cu), actRf(rdram, p + 0x180u),
+                              actRf(rdram, p + 0x184u));
+                n += buf;
+            }
+        }
+        const unsigned long long vs = static_cast<unsigned long long>(tick);
+        const unsigned long long gf = static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed));
+        if (e != g_npcLastE)
+        {
+            std::fprintf(g_npcF, "vs %llu f %llu k %d E%s\n", vs, gf, 1 << g_un5FpsShift, e.c_str());
+            g_npcLastE = e;
+            ++g_npcLines;
+        }
+        // alfa muda todo quadro durante o fade: so compara sem ele (string sem os " a ")
+        std::string nKey;
+        for (size_t i = 0; i < n.size();)
+        {
+            const size_t a = n.find(" a ", i);
+            const size_t b = n.find(" | ", a == std::string::npos ? n.size() : a);
+            if (a == std::string::npos)
+            {
+                nKey.append(n, i, std::string::npos);
+                break;
+            }
+            nKey.append(n, i, a - i);
+            i = b == std::string::npos ? n.size() : b;
+        }
+        if (nKey != g_npcLastN)
+        {
+            std::fprintf(g_npcF, "vs %llu f %llu k %d N%s\n", vs, gf, 1 << g_un5FpsShift, n.c_str());
+            g_npcLastN = nKey;
+            ++g_npcLines;
+        }
+        if ((g_npcLines & 15u) == 0u)
+            std::fflush(g_npcF);
+    }
+
+    void applyUn5NpcLog(PS2Runtime &runtime)
+    {
+        if (!std::getenv("PS2_UN5_NPCLOG"))
+            return;
+        g_npcF = std::fopen("un5_npc.log", "w");
+        if (!g_npcF)
+            return;
+        if (!ps2_game_overrides::replaceOverlayFunction("ADV", 0x00729510u, &npcSpawnHook))
+            std::fprintf(stderr, "[UN5 npc] sem 0x729510 no overlay ADV\n");
+        struct { uint32_t a; PS2Runtime::RecompiledFunction *orig; PS2Runtime::RecompiledFunction hook; } io[] = {
+            {0x001C2D80u, &g_npcOpenOrig, &npcOpenHook}, {0x001C2EB0u, &g_npcReadOrig, &npcReadHook},
+            {0x001C2E90u, &g_npcCloseOrig, &npcCloseHook}, {0x0015FB18u, &g_npcDelayOrig, &npcDelayHook}};
+        for (auto &h : io)
+        {
+            *h.orig = runtime.lookupFunction(h.a);
+            if (*h.orig)
+                runtime.replaceFunction(h.a, h.hook);
+        }
+        ps2_game_overrides::addVsyncHook(&npcVsync);
+        std::fprintf(stderr, "[UN5 npc] log de eventos/NPCs do RPG em un5_npc.log\n");
+    }
+}
+
+PS2_REGISTER_GAME_OVERRIDE("UN5 npc log", "SLES_556.05", 0x00100008u, 0u, applyUn5NpcLog);
+
+// ---------------------------------------------------------------- gatilhos dos eventos do RPG (ADV) em 60/120
+// O gerenciador de eventos (0x7f2bd0, todo quadro do mundo) chama o CheckBoot 0x7f0d90: confere os gatilhos (boot*) de
+// todos os ~795 eventos (strcmp, listas, pre-carregadores dos que passam). E um custo fixo por quadro: a 120 fps ele
+// roda 4x por segundo e come todo o tempo ocioso do EE - e e nesse tempo que rodam as threads de leitura da engine
+// (0x1d41e0 le, 0x1d4390 monta o CCS; prioridades 126/127). Os NPCs de um mapa (adv/char/*.ccs) levavam ~600 quadros
+// para aparecer em vez de ~25, e os scripts que esperam por eles paravam junto. Os gatilhos so comparam estado
+// guardado (fase, flags, NPC da conversa), nao o controle: em 60/120 o CheckBoot roda num de cada k quadros, no ritmo
+// de 30 do original. PS2_UN5_FPS_BOOT=0 desliga.
+namespace ps2ovl_ADV
+{
+    void FUN_007f0d90_0x7f0d90(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+}
+namespace
+{
+    void checkBootGateHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (g_un5FpsShift && ctx->pc == 0x007F0D90u && !un5FpsFrameStep())
+        {
+            ctx->pc = getRegU32(ctx, 31);
+            return;
+        }
+        ps2ovl_ADV::FUN_007f0d90_0x7f0d90(rdram, ctx, runtime);
+    }
+
+    void applyUn5BootGate(PS2Runtime &)
+    {
+        if (ps2ForcedVideoMode() != 2u)
+            return;
+        if (const char *e = std::getenv("PS2_UN5_FPS_BOOT"); e && e[0] == '0')
+            return;
+        if (!ps2_game_overrides::replaceOverlayFunction("ADV", 0x007F0D90u, &checkBootGateHook))
+            std::fprintf(stderr, "[UN5 fps] sem 0x7f0d90 no overlay ADV\n");
+    }
+}
+
+PS2_REGISTER_GAME_OVERRIDE("UN5 boot gate", "SLES_556.05", 0x00100008u, 0u, applyUn5BootGate);
 
 // [teste] 0x236600 (troca de mapa do RPG): PS2_UN5_FPS_MAPSW = mascara das correcoes (1 contadores, 2 deslocamento, 4 interpolacao); padrao 7
 int un5FpsMapSw(int bit)
