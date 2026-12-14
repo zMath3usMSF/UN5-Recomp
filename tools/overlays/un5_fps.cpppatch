@@ -3617,6 +3617,67 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @before ADV:0x7f62b0
     { const int32_t w = static_cast<int32_t>(GPR_U32(ctx, 2)); if (w > 0) SET_GPR_S32(ctx, 2, w << g_un5FpsShift); }
 
+# Dialogo do RPG (scripts de evento op 0xbe -> janela [[gp+0x1A8]+4], update 0x75a100): o texto sai pelo impressor da
+# engine 0x387990 -> 0x387260 -> 0x386590, que soma 1 em +0x4 por quadro e solta a proxima letra quando passa do atraso
+# +0x2 (0 = uma letra por quadro). Atraso (d + 1) * k - 1: mesma velocidade de 30. So o ADV usa esse impressor
+# (0x387990 pelo dialogo, 0x393da0 por 0x7834d0); as cutscenes usam 0x3892f0.
+@replace 0x38660c
+    { const int32_t d = (int16_t)READ16(ADD32(GPR_U32(ctx, 18), 2)); SET_GPR_S32(ctx, 2, d >= 0 ? ((d + 1) << g_un5FpsShift) - 1 : d); }
+# Icone de "proximo" das janelas do dialogo (+0xC ate 15 liga/desliga +0xD, 0x75a2a0) e da tela de mensagem (+0x21 mod 15,
+# 0x75b3f0): contam por quadro -> so num de cada k.
+@replace ADV:0x75a2a0
+    SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 3) + un5FpsFrameStep());
+@replace ADV:0x75b3f0
+    SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 2) + un5FpsFrameStep());
+# Janelas de mensagem/dialogo do RPG (classe 0x758000-0x75e000): abrir/fechar anda o alfa 0.4 / 0.3 por quadro ate 1 / 0
+# (3 quadros) -> passo / k. (O log de mensagens 0x75beb0 ja e tratado abaixo.)
+@before ADV:0x75a0b4
+    ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+@before ADV:0x75a604
+    ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+@before ADV:0x75a9f4
+    ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+@before ADV:0x75ab84
+    ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+@before ADV:0x75b0ac
+    ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+@before ADV:0x75b194
+    ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+@before ADV:0x75baa4
+    ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+@before ADV:0x75bc24
+    ctx->f[0] /= static_cast<float>(1 << g_un5FpsShift);
+# Camera do RPG (0x722d50): segue os alvos (posicao, giro, altura, foco; ao falar com um NPC ela vira e centraliza) com
+# 0x181b30 / 0x1817f0 (v += (alvo - v) * f13 por quadro, f13 = 0.1 .. 0.5) -> fator LerpK. Delay slots sao nop.
+@before ADV:0x722e10
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x722e34
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x723234
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x723250
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x72326c
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x723288
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x723420
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x723440
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x723468
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x723488
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x7234b0
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x7234d4
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x723500
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+@before ADV:0x723524
+    ctx->f[13] = un5FpsLerpK(ctx->f[13]);
+
 # Menu de itens do RPG (0x7a7ab0, aberto pelo menu principal; mesma estrutura da loja): fases +0x14/+0x18 0.05 por
 # quadro -> 0.05/k.
 @replace ADV:0x7a7ad8
