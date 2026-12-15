@@ -637,14 +637,17 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
         s_lastPresentationTick = currentTick;
         s_hasLatchedInitialFrame = true;
     }
-    static const bool s_cpuFrameAlways = [] { const char *e = std::getenv("PS2_HOST_CPUFRAME"); return e && e[0] == '1'; }();
-    if (g_hostGpuFrameActive && !s_cpuFrameAlways && s_hasUploadedFrame)
+    else if (s_hasUploadedFrame)
     {
         outWidth = (s_lastWidth != 0u) ? s_lastWidth : FB_WIDTH;
         outHeight = (s_lastHeight != 0u) ? s_lastHeight : DEFAULT_DISPLAY_HEIGHT;
         return;
     }
-    else if (s_hasUploadedFrame)
+
+    // (o pulo fica depois do else do latch: antes ele pegava o else e a imagem da CPU nunca mais era atualizada - na
+    // troca para PSS/telas sem quadro da GPU aparecia a imagem velha do boot, rosa)
+    static const bool s_cpuFrameAlways = [] { const char *e = std::getenv("PS2_HOST_CPUFRAME"); return e && e[0] == '1'; }();
+    if (g_hostGpuFrameActive && !s_cpuFrameAlways && s_hasUploadedFrame)
     {
         outWidth = (s_lastWidth != 0u) ? s_lastWidth : FB_WIDTH;
         outHeight = (s_lastHeight != 0u) ? s_lastHeight : DEFAULT_DISPLAY_HEIGHT;
@@ -3498,8 +3501,16 @@ void PS2Runtime::run()
                 presentHeight = static_cast<uint32_t>(gpuH);
             }
         }
-        if (!gpuFrame)
-            g_hostGpuFrameActive = false; // sem quadro da GPU (1x): a imagem da CPU volta na proxima atualizacao
+        if (!gpuFrame && g_hostGpuFrameActive)
+        {
+            // a GPU parou de entregar quadro (PSS, troca de modo de tela): a imagem da CPU estava parada desde a
+            // ultima vez - envia a atual agora, senao a janela mostra um quadro velho (piscada rosa)
+            g_hostGpuFrameActive = false;
+#ifdef PS2X_GS_PARALLEL
+            if (!s_parallelGs)
+#endif
+                UploadFrame(frameTex, this, presentWidth, presentHeight);
+        }
         PollEeDumpKey(this);
         PollPauseKeys();
         PollFullscreenKey();
