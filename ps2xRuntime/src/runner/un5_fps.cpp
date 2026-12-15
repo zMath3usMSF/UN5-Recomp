@@ -4582,3 +4582,171 @@ void un5DashLog(const uint8_t *rdram, uint32_t ch)
                  b, ac, r16(ch + 0x98Au), h0, h4, h8);
     std::fflush(s_f);
 }
+
+// Animacoes dos mapas (objetos do script BIN_bgdata*, docs/UN5_BGDATA.md) em 60/120: o Update() de cada objeto roda uma
+// vez por quadro do jogo e a maioria anda um passo fixo por chamada, entao tudo girava/balancava/rolava k vezes mais
+// rapido. Os objetos com ANM_ (AnimObject etc.) ja estavam certos: passam pelo avanco central 0x1bf9a0 (/ k). Por classe:
+//   - dt do cenario (bg+8, normalmente 1.0) / k so durante a chamada: Sway 0x3ab9c0, UV scroll 0x3adbc0 e 0x3b66f0,
+//     bandeira 0x3a95b0 (o pano ja tem o caminho de passo parcial), copa de arvore 0x3a9090, EffectB 0x3a8c80 (Draw);
+//     nao da para deixar bg+8 em 1/k o tempo todo: as classes com ANM_ (inclusive as dos overlays) multiplicam a
+//     velocidade da animacao por ele e ficariam / k duas vezes;
+//   - passo guardado no objeto / k so durante a chamada: RotatingObject 0x3aa680 (+0x50), SwingObject 0x3b4110 (+0x94),
+//     LeafSway 0x3b33c0 (+0x38/+0x3C/+0x40), rotacao de 0x3b5380 (ops 85/114, +0x68/+0x6C/+0x70), GlobalLeaves
+//     0x3acb60 (+0x28);
+//   - simulacoes com contadores inteiros / sorteios (grama 0x3a9fb0 e 0x3b2bb0, par pendurado 0x3ae460, LightGlow
+//     0x3b4b90, ops 56/96, sequencia 0x3bde70): andam num de cada k quadros do jogo (un5FpsFrameStep).
+// PS2_UN5_FPS_BG=0 desliga. [diag] PS2_UN5_BGLOG=1 conta as chamadas por funcao a cada 10 s.
+namespace
+{
+    struct BgFix
+    {
+        uint32_t addr;
+        uint8_t gate;   // 1 = roda num de cada k quadros
+        uint8_t bgDt;   // 1 = escala bg+8 (bg = *(obj+4))
+        uint16_t off[3]; // campos float do objeto escalados (0 = fim)
+        PS2Runtime::RecompiledFunction orig;
+        bool pending;   // valores trocados ainda nao devolvidos (a chamada foi desenrolada por uma troca de thread)
+        int n;
+        uint32_t at[4], bits[4];
+        uint32_t calls, skips;
+    };
+    BgFix g_bgFix[] = {
+        {0x003AB9C0u, 0, 1, {0, 0, 0}},
+        {0x003ADBC0u, 0, 1, {0, 0, 0}},
+        {0x003B66F0u, 0, 1, {0, 0, 0}},
+        {0x003A95B0u, 0, 1, {0, 0, 0}},
+        {0x003A9090u, 0, 1, {0, 0, 0}},
+        {0x003A8C80u, 0, 1, {0, 0, 0}},
+        {0x003AA680u, 0, 0, {0x50, 0, 0}},
+        {0x003B4110u, 0, 0, {0x94, 0, 0}},
+        {0x003B33C0u, 0, 0, {0x38, 0x3C, 0x40}},
+        {0x003B5380u, 0, 0, {0x68, 0x6C, 0x70}},
+        {0x003ACB60u, 0, 0, {0x28, 0, 0}},
+        {0x003A9FB0u, 1, 0, {0, 0, 0}},
+        {0x003B2BB0u, 1, 0, {0, 0, 0}},
+        {0x003AE460u, 1, 0, {0, 0, 0}},
+        {0x003B4B90u, 1, 0, {0, 0, 0}},
+        {0x003AFEC0u, 1, 0, {0, 0, 0}},
+        {0x003B96E0u, 1, 0, {0, 0, 0}},
+        {0x003BDE70u, 1, 0, {0, 0, 0}},
+    };
+    constexpr int kBgFixCount = static_cast<int>(sizeof(g_bgFix) / sizeof(g_bgFix[0]));
+    bool g_bgLog = false;
+
+    void bgFixRestore(uint8_t *rdram, BgFix &f)
+    {
+        for (int i = 0; i < f.n; ++i)
+            std::memcpy(rdram + f.at[i], &f.bits[i], 4);
+        f.n = 0;
+        f.pending = false;
+    }
+
+    void bgFixRun(BgFix &f, uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (ctx->pc != f.addr)
+        {
+            // volta de uma chamada desenrolada: termina e devolve os valores
+            f.orig(rdram, ctx, runtime);
+            if (f.pending && !g_ps2GuestUnwinding)
+                bgFixRestore(rdram, f);
+            return;
+        }
+        if (f.pending)
+            bgFixRestore(rdram, f);
+        if (g_bgLog)
+        {
+            ++f.calls;
+            static auto s_t0 = std::chrono::steady_clock::now();
+            if (std::chrono::steady_clock::now() - s_t0 > std::chrono::seconds(10))
+            {
+                s_t0 = std::chrono::steady_clock::now();
+                std::fprintf(stderr, "[UN5 bg] shift %d:", g_un5FpsShift);
+                for (BgFix &g : g_bgFix)
+                {
+                    if (g.calls)
+                        std::fprintf(stderr, " %x=%u/%u", g.addr, g.calls, g.skips);
+                    g.calls = g.skips = 0;
+                }
+                std::fprintf(stderr, "\n");
+            }
+        }
+        if (!g_un5FpsShift)
+        {
+            f.orig(rdram, ctx, runtime);
+            return;
+        }
+        if (f.gate)
+        {
+            if (!un5FpsFrameStep())
+            {
+                ++f.skips;
+                setReturnU32(ctx, 0u);
+                ctx->pc = getRegU32(ctx, 31);
+                return;
+            }
+            f.orig(rdram, ctx, runtime);
+            return;
+        }
+        const uint32_t obj = getRegU32(ctx, 4) & 0x01FFFFFFu;
+        const float inv = 1.0f / static_cast<float>(1 << g_un5FpsShift);
+        auto scale = [&](uint32_t a) {
+            a &= 0x01FFFFFFu;
+            if (a < 0x00100000u || a > 0x01FFFFF8u || f.n >= 4)
+                return;
+            float v;
+            std::memcpy(&f.bits[f.n], rdram + a, 4);
+            std::memcpy(&v, rdram + a, 4);
+            v *= inv;
+            std::memcpy(rdram + a, &v, 4);
+            f.at[f.n++] = a;
+        };
+        f.n = 0;
+        if (obj >= 0x00100000u && obj < 0x01FFFF00u)
+        {
+            if (f.bgDt)
+            {
+                uint32_t bg;
+                std::memcpy(&bg, rdram + obj + 4u, 4);
+                if (bg)
+                    scale(bg + 8u);
+            }
+            for (uint16_t o : f.off)
+                if (o)
+                    scale(obj + o);
+        }
+        f.pending = f.n != 0;
+        f.orig(rdram, ctx, runtime);
+        if (f.pending && !g_ps2GuestUnwinding)
+            bgFixRestore(rdram, f);
+    }
+
+    template <int I>
+    void bgFixHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        bgFixRun(g_bgFix[I], rdram, ctx, runtime);
+    }
+    template <int... I>
+    constexpr std::array<PS2Runtime::RecompiledFunction, sizeof...(I)> bgFixHooks(std::integer_sequence<int, I...>)
+    {
+        return {{&bgFixHook<I>...}};
+    }
+
+    void applyUn5BgAnim(PS2Runtime &runtime)
+    {
+        if (ps2ForcedVideoMode() != 2u)
+            return;
+        if (const char *e = std::getenv("PS2_UN5_FPS_BG"); e && e[0] == '0')
+            return;
+        g_bgLog = std::getenv("PS2_UN5_BGLOG") != nullptr;
+        static const auto s_hooks = bgFixHooks(std::make_integer_sequence<int, kBgFixCount>{});
+        for (int i = 0; i < kBgFixCount; ++i)
+        {
+            g_bgFix[i].orig = runtime.lookupFunction(g_bgFix[i].addr);
+            if (g_bgFix[i].orig)
+                runtime.replaceFunction(g_bgFix[i].addr, s_hooks[i]);
+            else
+                std::fprintf(stderr, "[UN5 fps] sem 0x%x (animacao de mapa)\n", g_bgFix[i].addr);
+        }
+    }
+}
+PS2_REGISTER_GAME_OVERRIDE("UN5 bg anim", "SLES_556.05", 0x00100008u, 0u, applyUn5BgAnim);
