@@ -4750,3 +4750,168 @@ namespace
     }
 }
 PS2_REGISTER_GAME_OVERRIDE("UN5 bg anim", "SLES_556.05", 0x00100008u, 0u, applyUn5BgAnim);
+
+// Minimapa do RPG (ccAdvMapCtrl, update 0x755900 uma vez por quadro do jogo; desenho 0x755a20 / pontos 0x755f20): o
+// pulso das bolinhas (NPCs e missao) e o par alpha +0x3C (desce 0.02 por quadro) e escala +0x40 (sobe 0.1 por quadro),
+// que recomeca em 0.5 / 1.0 quando o alpha passa de zero (25 quadros). Em 60/120 piscava k vezes mais rapido: os dois
+// passos viram / k (refeitos depois da chamada a partir dos valores de antes). PS2_UN5_FPS_MINIMAP=0 desliga.
+namespace ps2ovl_ADV
+{
+    void FUN_00755900_0x755900(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+}
+namespace
+{
+    void miniMapPulseHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static uint32_t s_obj = 0;
+        static float s_a = 0.0f, s_s = 0.0f;
+        if (ctx->pc == 0x00755900u)
+        {
+            s_obj = g_un5FpsShift ? (getRegU32(ctx, 4) & 0x01FFFFFFu) : 0u;
+            if (s_obj < 0x00100000u || s_obj > 0x01FFFF00u)
+                s_obj = 0u;
+            if (s_obj)
+            {
+                std::memcpy(&s_a, rdram + s_obj + 0x3Cu, 4);
+                std::memcpy(&s_s, rdram + s_obj + 0x40u, 4);
+            }
+        }
+        ps2ovl_ADV::FUN_00755900_0x755900(rdram, ctx, runtime);
+        if (!s_obj || g_ps2GuestUnwinding)
+            return;
+        const float inv = 1.0f / static_cast<float>(1 << g_un5FpsShift);
+        float a = s_a - 0.02f * inv, s = s_s + 0.1f * inv;
+        if (a < 0.0f)
+        {
+            a = 0.5f;
+            s = 1.0f;
+        }
+        std::memcpy(rdram + s_obj + 0x3Cu, &a, 4);
+        std::memcpy(rdram + s_obj + 0x40u, &s, 4);
+        s_obj = 0u;
+    }
+
+    void applyUn5MiniMap(PS2Runtime &)
+    {
+        if (ps2ForcedVideoMode() != 2u)
+            return;
+        if (const char *e = std::getenv("PS2_UN5_FPS_MINIMAP"); e && e[0] == '0')
+            return;
+        if (!ps2_game_overrides::replaceOverlayFunction("ADV", 0x00755900u, &miniMapPulseHook))
+            std::fprintf(stderr, "[UN5 fps] sem 0x755900 no overlay ADV\n");
+    }
+}
+PS2_REGISTER_GAME_OVERRIDE("UN5 minimapa", "SLES_556.05", 0x00100008u, 0u, applyUn5MiniMap);
+
+// Engrenagens da HUD do RPG (ADVGAUGE.CCS, ccAdvPlayerGauge; 0x6d4180 chamada por 0x6d3ca0 uma vez por quadro do
+// jogo): com o valor +0x234 do jogador em 100 o angulo +0x10 do objeto *(gauge+4) anda 10 graus por quadro (volta em
+// 360). Em 60/120 girava k vezes mais rapido: o avanco vira / k (refeito depois da chamada). PS2_UN5_FPS_ADVGEAR=0
+// desliga.
+namespace ps2ovl_ADV
+{
+    void FUN_006d4180_0x6d4180(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+}
+namespace
+{
+    void advGearHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static uint32_t s_obj = 0;
+        static float s_ang = 0.0f;
+        if (ctx->pc == 0x006D4180u)
+        {
+            s_obj = 0u;
+            const uint32_t g = getRegU32(ctx, 4) & 0x01FFFFFFu;
+            if (g_un5FpsShift && g >= 0x00100000u && g < 0x01FFFF00u)
+            {
+                std::memcpy(&s_obj, rdram + g + 4u, 4);
+                s_obj &= 0x01FFFFFFu;
+                if (s_obj < 0x00100000u || s_obj > 0x01FFFF00u)
+                    s_obj = 0u;
+                else
+                    std::memcpy(&s_ang, rdram + s_obj + 0x10u, 4);
+            }
+        }
+        ps2ovl_ADV::FUN_006d4180_0x6d4180(rdram, ctx, runtime);
+        if (!s_obj || g_ps2GuestUnwinding)
+            return;
+        float now;
+        std::memcpy(&now, rdram + s_obj + 0x10u, 4);
+        if (now != s_ang)
+        {
+            float a = s_ang + 10.0f / static_cast<float>(1 << g_un5FpsShift);
+            if (a > 360.0f)
+                a -= 360.0f;
+            std::memcpy(rdram + s_obj + 0x10u, &a, 4);
+        }
+        s_obj = 0u;
+    }
+
+    void applyUn5AdvGear(PS2Runtime &)
+    {
+        if (ps2ForcedVideoMode() != 2u)
+            return;
+        if (const char *e = std::getenv("PS2_UN5_FPS_ADVGEAR"); e && e[0] == '0')
+            return;
+        if (!ps2_game_overrides::replaceOverlayFunction("ADV", 0x006D4180u, &advGearHook))
+            std::fprintf(stderr, "[UN5 fps] sem 0x6d4180 no overlay ADV\n");
+    }
+}
+PS2_REGISTER_GAME_OVERRIDE("UN5 adv gear", "SLES_556.05", 0x00100008u, 0u, applyUn5AdvGear);
+
+// Engrenagens da HUD do RPG fora da luta (ccAdvGauge, update 0x7bab00 uma vez por quadro do jogo; desenho 0x7b9d20 ->
+// 0x7b9af0 com o angulo): a fase +0x54 anda (1/300) * velocidade +0x58 por quadro (volta em 1.0) e a velocidade desce
+// 0.2 por quadro ate 1.0; o passo linear 0x78f2f0 leva +0x4C a 0 de 0.2 em 0.2. Em 60/120 tudo isso andava k vezes
+// mais rapido: os tres passos viram / k (refeitos depois da chamada a partir dos valores de antes).
+// PS2_UN5_FPS_ADVGEAR=0 desliga (junto com 0x6d4180).
+namespace ps2ovl_ADV
+{
+    void FUN_007bab00_0x7bab00(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+}
+namespace
+{
+    void advGaugeHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static uint32_t s_obj = 0;
+        static float s_ph = 0.0f, s_sp = 0.0f, s_4c = 0.0f;
+        if (ctx->pc == 0x007BAB00u)
+        {
+            s_obj = g_un5FpsShift ? (getRegU32(ctx, 4) & 0x01FFFFFFu) : 0u;
+            if (s_obj < 0x00100000u || s_obj > 0x01FFFF00u)
+                s_obj = 0u;
+            if (s_obj)
+            {
+                std::memcpy(&s_4c, rdram + s_obj + 0x4Cu, 4);
+                std::memcpy(&s_ph, rdram + s_obj + 0x54u, 4);
+                std::memcpy(&s_sp, rdram + s_obj + 0x58u, 4);
+            }
+        }
+        ps2ovl_ADV::FUN_007bab00_0x7bab00(rdram, ctx, runtime);
+        if (!s_obj || g_ps2GuestUnwinding)
+            return;
+        const float inv = 1.0f / static_cast<float>(1 << g_un5FpsShift);
+        float ph = s_ph + (1.0f / 300.0f) * s_sp * inv;
+        if (ph > 1.0f)
+            ph -= 1.0f;
+        float sp = s_sp - 0.2f * inv;
+        if (sp < 1.0f)
+            sp = 1.0f;
+        float n4c;
+        std::memcpy(&n4c, rdram + s_obj + 0x4Cu, 4);
+        n4c = s_4c + (n4c - s_4c) * inv;
+        std::memcpy(rdram + s_obj + 0x4Cu, &n4c, 4);
+        std::memcpy(rdram + s_obj + 0x54u, &ph, 4);
+        std::memcpy(rdram + s_obj + 0x58u, &sp, 4);
+        s_obj = 0u;
+    }
+
+    void applyUn5AdvGauge(PS2Runtime &)
+    {
+        if (ps2ForcedVideoMode() != 2u)
+            return;
+        if (const char *e = std::getenv("PS2_UN5_FPS_ADVGEAR"); e && e[0] == '0')
+            return;
+        if (!ps2_game_overrides::replaceOverlayFunction("ADV", 0x007BAB00u, &advGaugeHook))
+            std::fprintf(stderr, "[UN5 fps] sem 0x7bab00 no overlay ADV\n");
+    }
+}
+PS2_REGISTER_GAME_OVERRIDE("UN5 adv gauge", "SLES_556.05", 0x00100008u, 0u, applyUn5AdvGauge);
