@@ -5036,3 +5036,179 @@ namespace
     }
 }
 PS2_REGISTER_GAME_OVERRIDE("UN5 shuriken", "SLES_556.05", 0x00100008u, 0u, applyUn5Shuriken);
+
+// HUD da luta (BATTLEGAUGE.CCS, gerenciador criado em 0x730790) em 60/120. Tres updates rodam uma vez por quadro do
+// jogo e por lado, e andavam k vezes mais rapido:
+// - engrenagens 0x7314e0: angulos +0x10/+0x14/+0x18 += velocidade +0xC * tabela 0x8dc6d8 (a velocidade vai a 8 ou 1 pelo
+//   passo linear 0x6d4760, que ja e / k) -> avanco / k;
+// - icone do ajudante 0x732a90 (estado +0xB = 1/2: pronto): anel +0x24 += 0.02 e alpha +0x28 -= 0.03 por quadro, volta
+//   em 0.5 para 0 / 0.6 -> passos / k;
+// - barra de chakra 0x734190 (0x7337e0 + 0x733970 + 0x733b00): velocidade das chamas +0x38 (lerp 0.1), fase +0x68 +=
+//   (1/90) * +0x38, pulso +0x3C += 3 graus (com o nivel +0x20 < 4 rebate em pi/2), trecho piscando +0x30 sobe 0.5 por
+//   quadro e pisca +0x40 a cada 2 quadros (contador +0x41), contador +0x18 (0..11), brilhos +0x54 (-0.1), +0x58 (-1/30)
+//   e +0x1C (+-0.02). Passos / k; os contadores inteiros so andam num de cada k quadros (un5FpsFrameStep). As chamas em
+//   si sao ANM_ (0x1bf9a0, ja / k).
+// Cada campo e refeito depois da chamada a partir do valor de antes. PS2_UN5_FPS_BTLHUD=0 desliga.
+namespace ps2ovl_BTL
+{
+    void FUN_007314e0_0x7314e0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+    void FUN_00732a90_0x732a90(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+    void FUN_00734190_0x734190(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+}
+namespace
+{
+    inline void hudWrF(uint8_t *rdram, uint32_t a, float v) { std::memcpy(rdram + a, &v, 4); }
+    inline uint32_t hudObj(R5900Context *ctx)
+    {
+        const uint32_t o = getRegU32(ctx, 4) & 0x01FFFFFFu;
+        return (g_un5FpsShift && o >= 0x00100000u && o < 0x01FFFF00u) ? o : 0u;
+    }
+    constexpr float kHudPi = 3.14159265f;
+
+    void btlGearHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static uint32_t s_obj = 0;
+        static float s_old[3];
+        if (ctx->pc == 0x007314E0u)
+        {
+            s_obj = hudObj(ctx);
+            if (s_obj)
+                for (int i = 0; i < 3; ++i)
+                    s_old[i] = shkRdF(rdram, s_obj + 0x10u + 4u * i);
+        }
+        ps2ovl_BTL::FUN_007314e0_0x7314e0(rdram, ctx, runtime);
+        if (!s_obj || g_ps2GuestUnwinding)
+            return;
+        const float inv = 1.0f / static_cast<float>(1 << g_un5FpsShift);
+        for (int i = 0; i < 3; ++i)
+        {
+            float d = shkRdF(rdram, s_obj + 0x10u + 4u * i) - s_old[i];
+            if (d > kHudPi)
+                d -= 2.0f * kHudPi;
+            else if (d < -kHudPi)
+                d += 2.0f * kHudPi;
+            if (d == 0.0f || !std::isfinite(d))
+                continue;
+            float v = s_old[i] + d * inv;
+            if (v > kHudPi)
+                v -= 2.0f * kHudPi;
+            else if (v < -kHudPi)
+                v += 2.0f * kHudPi;
+            hudWrF(rdram, s_obj + 0x10u + 4u * i, v);
+        }
+        s_obj = 0u;
+    }
+
+    void btlSupportIconHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static uint32_t s_obj = 0;
+        static float s_ring = 0.0f, s_alpha = 0.0f;
+        if (ctx->pc == 0x00732A90u)
+        {
+            s_obj = hudObj(ctx);
+            if (s_obj)
+            {
+                s_ring = shkRdF(rdram, s_obj + 0x24u);
+                s_alpha = shkRdF(rdram, s_obj + 0x28u);
+            }
+        }
+        ps2ovl_BTL::FUN_00732a90_0x732a90(rdram, ctx, runtime);
+        if (!s_obj || g_ps2GuestUnwinding)
+            return;
+        const uint8_t st = rdram[s_obj + 0xBu];
+        if (st == 1u || st == 2u)
+        {
+            const float inv = 1.0f / static_cast<float>(1 << g_un5FpsShift);
+            float ring = s_ring + 0.02f * inv, alpha = s_alpha - 0.03f * inv;
+            if (!(ring < 0.5f))
+            {
+                ring = 0.0f;
+                alpha = 0.6f;
+            }
+            if (alpha < 0.0f)
+                alpha = 0.0f;
+            hudWrF(rdram, s_obj + 0x24u, ring);
+            hudWrF(rdram, s_obj + 0x28u, alpha);
+        }
+        s_obj = 0u;
+    }
+
+    void btlChakraHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static uint32_t s_obj = 0, s_cnt = 0;
+        static float s_1c, s_30, s_38, s_3c, s_54, s_58, s_68;
+        static uint8_t s_40, s_41;
+        if (ctx->pc == 0x00734190u)
+        {
+            s_obj = hudObj(ctx);
+            if (s_obj)
+            {
+                s_1c = shkRdF(rdram, s_obj + 0x1Cu);
+                s_30 = shkRdF(rdram, s_obj + 0x30u);
+                s_38 = shkRdF(rdram, s_obj + 0x38u);
+                s_3c = shkRdF(rdram, s_obj + 0x3Cu);
+                s_54 = shkRdF(rdram, s_obj + 0x54u);
+                s_58 = shkRdF(rdram, s_obj + 0x58u);
+                s_68 = shkRdF(rdram, s_obj + 0x68u);
+                std::memcpy(&s_cnt, rdram + s_obj + 0x18u, 4);
+                s_40 = rdram[s_obj + 0x40u];
+                s_41 = rdram[s_obj + 0x41u];
+            }
+        }
+        ps2ovl_BTL::FUN_00734190_0x734190(rdram, ctx, runtime);
+        if (!s_obj || g_ps2GuestUnwinding)
+            return;
+        const uint32_t o = s_obj;
+        s_obj = 0u;
+        const float inv = 1.0f / static_cast<float>(1 << g_un5FpsShift);
+        // passos fixos: +0x1C (+-0.02 com limites), +0x30 (so a subida de 0.5; a descida e um corte)
+        hudWrF(rdram, o + 0x1Cu, s_1c + (shkRdF(rdram, o + 0x1Cu) - s_1c) * inv);
+        if (const float n = shkRdF(rdram, o + 0x30u); n > s_30)
+            hudWrF(rdram, o + 0x30u, s_30 + (n - s_30) * inv);
+        // contagens regressivas que voltam a 1.0 de uma vez: so a descida e escalada
+        if (const float n = shkRdF(rdram, o + 0x54u); n < s_54)
+            hudWrF(rdram, o + 0x54u, s_54 + (n - s_54) * inv);
+        if (const float n = shkRdF(rdram, o + 0x58u); n < s_58)
+            hudWrF(rdram, o + 0x58u, s_58 + (n - s_58) * inv);
+        // velocidade das chamas (lerp 0.1) e a fase que ela empurra
+        const float sp = s_38 + (shkRdF(rdram, o + 0x38u) - s_38) * (un5FpsLerpK(0.1f) / 0.1f);
+        hudWrF(rdram, o + 0x38u, sp);
+        float ph = s_68 + (1.0f / 90.0f) * sp * inv;
+        if (ph > 1.0f)
+            ph -= 1.0f;
+        hudWrF(rdram, o + 0x68u, ph);
+        // pulso: 3 graus por quadro, rebate em pi/2 com o nivel < 4, volta a 0 em pi
+        float a = s_3c;
+        if (rdram[o + 0x20u] < 4u && a > kHudPi * 0.5f)
+            a = kHudPi - a;
+        a += 0.0523599f * inv;
+        if (!(a < kHudPi))
+            a = 0.0f;
+        hudWrF(rdram, o + 0x3Cu, a);
+        // contadores inteiros: pisca (+0x40/+0x41, zerados quando nao ha trecho piscando) e +0x18
+        if (!un5FpsFrameStep())
+        {
+            std::memcpy(rdram + o + 0x18u, &s_cnt, 4);
+            if (shkRdF(rdram, o + 0x30u) > 0.0f)
+            {
+                rdram[o + 0x40u] = s_40;
+                rdram[o + 0x41u] = s_41;
+            }
+        }
+    }
+
+    void applyUn5BtlHud(PS2Runtime &)
+    {
+        if (ps2ForcedVideoMode() != 2u)
+            return;
+        if (const char *e = std::getenv("PS2_UN5_FPS_BTLHUD"); e && e[0] == '0')
+            return;
+        if (!ps2_game_overrides::replaceOverlayFunction("BTL", 0x007314E0u, &btlGearHook))
+            std::fprintf(stderr, "[UN5 fps] sem 0x7314e0 no overlay BTL\n");
+        if (!ps2_game_overrides::replaceOverlayFunction("BTL", 0x00732A90u, &btlSupportIconHook))
+            std::fprintf(stderr, "[UN5 fps] sem 0x732a90 no overlay BTL\n");
+        if (!ps2_game_overrides::replaceOverlayFunction("BTL", 0x00734190u, &btlChakraHook))
+            std::fprintf(stderr, "[UN5 fps] sem 0x734190 no overlay BTL\n");
+    }
+}
+PS2_REGISTER_GAME_OVERRIDE("UN5 btl hud", "SLES_556.05", 0x00100008u, 0u, applyUn5BtlHud);
