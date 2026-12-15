@@ -2627,6 +2627,34 @@ namespace
 }
 
 void ps2WatchArmRW(uint8_t *rdram, uint32_t guestAddr); // lib/Kernel/ee_watchpoint.cpp
+// [diag] PS2_UN5_LEELOG=1 (un5_lee.log): slot 2 do Lee TS (id 0x43, 0x2c7c20) no golpe de apertar (estado 8, +0xA3C 0x18):
+// fase +0x192, nivel/intervalo +0x67F8, voltas +0xB97, velocidade +0xB90, relogio +0x1DC, motion e +0x338
+void un5FpsLeeDiag(uint8_t *rdram, uint32_t c)
+{
+    static std::FILE *s_f = [] { return std::getenv("PS2_UN5_LEELOG") ? std::fopen("un5_lee.log", "w") : nullptr; }();
+    static uint32_t s_lines = 0;
+    if (!s_f || s_lines >= 400000u)
+        return;
+    c &= 0x01FFFFFFu;
+    auto r32 = [&](uint32_t o) { uint32_t w = 0; rd32(rdram, c + o, w); return w; };
+    auto h16 = [&](uint32_t o) { const uint32_t w = r32(o & ~3u); return static_cast<int16_t>((o & 2u) ? (w >> 16) : (w & 0xFFFFu)); };
+    if (h16(0x18Eu) != 8 || h16(0xA3Cu) != 0x18)
+        return;
+    const uint32_t m = r32(0xE70u) & 0x01FFFFFFu;
+    uint32_t m98 = 0;
+    if (m)
+        rd32(rdram, m + 0x98u, m98);
+    float frac = 0.0f;
+    const uint32_t fb = r32(0x1F8u);
+    std::memcpy(&frac, &fb, 4);
+    ++s_lines;
+    std::fprintf(s_f, "vs %llu gf %llu sh %d 192 %d lvl %d cnt %d B97 %u B90 %d 1E8 %d+%.3f m98 %u 338 %x\n",
+                 static_cast<unsigned long long>(g_un5FpsVsyncTick), static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)),
+                 g_un5FpsShift, h16(0x192u), static_cast<int8_t>(r32(0x67F8u) & 0xFFu), static_cast<int8_t>((r32(0x67F8u) >> 8) & 0xFFu),
+                 (r32(0xB94u) >> 24) & 0xFFu, h16(0xB90u), static_cast<int32_t>(r32(0x1E8u)), frac, m98, r32(0x338u));
+    if ((s_lines & 255u) == 0u)
+        std::fflush(s_f);
+}
 int un5FpsFrameStep()
 {
     // [diag] PS2_UN5_PADWATCH=1: na luta, watchpoint de leitura no gatilho do P1 (*(gp-0x3F4) + 0x84): imprime cada pc
@@ -3379,7 +3407,7 @@ namespace
         // +0x224 trava de re-hit, flags +0x226) e o hit atual (+0xE54/+0xE5C/+0xE3C), antes e depois
         static std::FILE *s_upd = [] { return std::getenv("PS2_UN5_UPDLOG") ? std::fopen("un5_upd.log", "w") : nullptr; }();
         static uint32_t s_updLines = 0;
-        if (s_upd && s_updLines < 200000u)
+        if (s_upd && s_updLines < 1000000u)
         {
             ++s_updLines;
             std::fprintf(s_upd, "vs %llu gf %llu sh %d c 0x%x preA40 %08x pre t200 %d/%.2f t224 %d/%.2f f %x E54 %x E5C %d E3C %x 1AC %.3f", static_cast<unsigned long long>(g_actTick),
@@ -3389,7 +3417,7 @@ namespace
                          static_cast<int>(static_cast<int16_t>(actRd(rdram, o + 0xE5Cu))), actRd(rdram, o + 0xE3Cu), actRf(rdram, o + 0x1ACu));
         }
         g_actPlayerOrig(rdram, ctx, runtime);
-        if (s_upd && s_updLines < 200000u)
+        if (s_upd && s_updLines < 1000000u)
         {
             std::fprintf(s_upd, " | pos t200 %d/%.2f t224 %d/%.2f f %x E54 %x E5C %d E3C %x 1DC %d/%.2f w60 %08x st %x/%x A40 %08x\n", static_cast<int32_t>(actRd(rdram, o + 0x20Cu)),
                          actRf(rdram, o + 0x214u), static_cast<int32_t>(actRd(rdram, o + 0x230u)), actRf(rdram, o + 0x238u), actRd(rdram, o + 0x224u) >> 16,
@@ -3503,7 +3531,7 @@ namespace
         g_movOrig(rdram, ctx, runtime);
         const uint32_t w0 = actRd(rdram, cmd);
         const int n = static_cast<int16_t>(w0 >> 16);
-        if (!g_movF || n == 0x7FFF || g_movLines >= 60000u)
+        if (!g_movF || n == 0x7FFF || g_movLines >= 1000000u)
             return;
         ++g_movLines;
         const uint32_t b = c + ((w0 & 2u) ? 0x1DCu : 0x1B8u);
@@ -3577,7 +3605,7 @@ namespace
             ps2WatchArm(rdram, c + off);
             std::fprintf(stderr, "[UN5 mov] watchpoint em 0x%x (personagem 0x%x + 0x%x)\n", c + off, c, off);
         }
-        if (g_movF && v1 != v0 && g_movLines < 60000u)
+        if (g_movF && v1 != v0 && g_movLines < 1000000u)
         {
             ++g_movLines;
             std::fprintf(g_movF, "vs %llu c 0x%x 0x222140: v %.2f -> %.2f pos %.2f %.2f %.2f\n", static_cast<unsigned long long>(g_movTick),
@@ -3589,7 +3617,7 @@ namespace
     PS2Runtime::RecompiledFunction g_hitVitOrig = nullptr, g_hitAtkOrig = nullptr;
     void hitLog(uint8_t *rdram, R5900Context *ctx, const char *what, uint32_t c, uint32_t hit, int n)
     {
-        if (!g_movF || g_movLines >= 60000u)
+        if (!g_movF || g_movLines >= 1000000u)
             return;
         ++g_movLines;
         const uint32_t o = actRd(rdram, c + 0x20u) & 0x01FFFFFFu;
@@ -3630,7 +3658,7 @@ namespace
         const uint32_t slot = getRegU32(ctx, 6), mo = getRegU32(ctx, 7) & 0x01FFFFFFu;
         g_hbOff = 0;
         g_hbOrig(rdram, ctx, runtime);
-        if (!g_movF || !e || !b || g_movLines >= 60000u)
+        if (!g_movF || !e || !b || g_movLines >= 1000000u)
             return;
         const uint32_t w = actRd(rdram, e + 4u);
         const int ini = static_cast<int16_t>(w & 0xFFFFu), fim = static_cast<int16_t>(w >> 16);
@@ -3653,12 +3681,34 @@ namespace
         const uint32_t e0 = actRd(rdram, v + 0xE54u) & 0x01FFFFFFu;
         const int n0 = static_cast<int16_t>(actRd(rdram, v + 0xE5Cu) & 0xFFFFu);
         g_hitRegOrig(rdram, ctx, runtime);
-        if (!g_movF || !e || g_movLines >= 60000u)
+        if (!g_movF || !e || g_movLines >= 1000000u)
             return;
         ++g_movLines;
         std::fprintf(g_movF, "vs %llu REG v 0x%x e 0x%x | E54 0x%x -> 0x%x E5C %d -> %d | t224 %d\n", static_cast<unsigned long long>(g_movTick), v, e, e0,
                      actRd(rdram, v + 0xE54u) & 0x01FFFFFFu, n0, static_cast<int16_t>(actRd(rdram, v + 0xE5Cu) & 0xFFFFu),
                      static_cast<int32_t>(actRd(rdram, v + 0x230u)));
+    }
+
+    // [diag] lado da vitima 0x227f80(vitima, modo): modo 1 = projetil/ator (+0xE58), com o retorno e os campos do ator
+    PS2Runtime::RecompiledFunction g_hitVicOrig = nullptr;
+    void hitVicHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x227f80
+    {
+        const uint32_t v = getRegU32(ctx, 4) & 0x01FFFFFFu, mode = getRegU32(ctx, 5);
+        const uint32_t a = actRd(rdram, v + 0xE58u) & 0x01FFFFFFu;
+        const uint32_t retAddr = getRegU32(ctx, 31);
+        g_hitVicOrig(rdram, ctx, runtime);
+        if (!g_movF || g_movLines >= 1000000u || mode != 1u)
+            return;
+        ++g_movLines;
+        std::fprintf(g_movF, "vs %llu VIC v 0x%x modo %u ra 0x%x ret %d | ator 0x%x mg %04x c %d 208 %d 78 %d 26e %02x 284 %d 7a %d 50 0x%x | v18e %d 9ba %d 95a %d 230 %d E3C %x\n",
+                     static_cast<unsigned long long>(g_movTick), v, mode, retAddr, static_cast<int32_t>(getRegU32(ctx, 2)), a,
+                     a ? (actRd(rdram, a) >> 16) & 0xFFFFu : 0u, a ? static_cast<int32_t>(actRd(rdram, a + 0xCu)) : 0,
+                     a ? static_cast<int8_t>(actRd(rdram, a + 0x208u) & 0xFFu) : 0, a ? static_cast<int16_t>(actRd(rdram, a + 0x78u) & 0xFFFFu) : 0,
+                     a ? (actRd(rdram, a + 0x26Cu) >> 16) & 0xFFu : 0u, a ? static_cast<int>(actRd(rdram, a + 0x284u) & 0xFFu) : 0,
+                     a ? static_cast<int16_t>((actRd(rdram, a + 0x78u) >> 16) & 0xFFFFu) : 0, a ? actRd(rdram, a + 0x50u) : 0u,
+                     static_cast<int16_t>((actRd(rdram, v + 0x18Cu) >> 16) & 0xFFFFu), static_cast<int16_t>((actRd(rdram, v + 0x9B8u) >> 16) & 0xFFFFu),
+                     static_cast<int16_t>((actRd(rdram, v + 0x958u) >> 16) & 0xFFFFu), static_cast<int32_t>(actRd(rdram, v + 0x230u)),
+                     actRd(rdram, v + 0xE3Cu));
     }
 
     void movVsync(PS2Runtime &, uint8_t *, uint64_t tick)
@@ -3674,7 +3724,7 @@ namespace
     void movColHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const uint32_t ra = getRegU32(ctx, 31), a = getRegU32(ctx, 4), b = getRegU32(ctx, 5);
-        const bool log = g_movF && ra == 0x254670u && g_movLines < 60000u;
+        const bool log = g_movF && ra == 0x254670u && g_movLines < 1000000u;
         auto rf = [&](uint32_t addr) { const uint32_t v = ujLoad32(rdram, ctx, runtime, addr); float f; std::memcpy(&f, &v, 4); return f; };
         float bx = 0, bz = 0;
         const uint32_t s1 = a - 0x40u; // rascunho do update (scratchpad): +0 base, +0x20 deslocamento, +0x40 de, +0x50 para
@@ -3722,6 +3772,9 @@ namespace
             }
             if (g_hitRegOrig)
                 runtime.replaceFunction(0x0022A0A0u, &hitRegHook);
+            g_hitVicOrig = runtime.lookupFunction(0x00227F80u);
+            if (g_hitVicOrig)
+                runtime.replaceFunction(0x00227F80u, &hitVicHook);
             ps2_game_overrides::addVsyncHook(&movVsync);
             std::fprintf(stderr, "[UN5 mov] log do movimento dos golpes em un5_mov.log\n");
         }

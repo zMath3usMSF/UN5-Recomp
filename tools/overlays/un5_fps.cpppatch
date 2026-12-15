@@ -51,6 +51,7 @@ void un5FpsWidgetTick(uint32_t obj);                                     // src/
 float un5FpsWidgetScale();                                               // src/runner/un5_fps.cpp: 1/k
 int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n); // src/runner/un5_fps.cpp
 int un5FpsFrameStep();                                                   // src/runner/un5_fps.cpp: 1 = anda neste quadro
+void un5FpsLeeDiag(uint8_t *rdram, uint32_t c);                          // [diag] PS2_UN5_LEELOG (slot 2 do id 0x43)
 int un5FpsEtcShift();                                                    // src/runner/un5_fps.cpp: shift no overlay ETC ([diag] PS2_UN5_FPS_ETC=0 -> 0)
 int un5FpsEtcStep();
 int un5FpsMapSw(int bit);                                                // 0x236600: PS2_UN5_FPS_MAPSW (bits 1 contadores, 2 deslocamento, 4 interpolacao)
@@ -3896,3 +3897,14 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @before 0x2139d0
     if (g_un5FpsShift)
         ctx->f[12] /= static_cast<float>(1 << g_un5FpsShift);
+
+# Projeteis (kunai, shuriken...): o proprio ator testa o acerto no personagem no update dele (0x743910: 0x745c40 tipo 2
+# -> 0x745580 -> on-hit +0x58 e dano 0x744d00) e some, enquanto a reacao da vitima (0x225c70 -> 0x227f80 modo 1) so
+# anda nos quadros de 30 fps. Em 60/120 a kunai que encostava num vsync do meio dava dano e sumia sem a vitima
+# reagir. O acerto do ator tambem so vale nos quadros de 30 fps (nos outros ele segue voando, como no 30).
+@cond BTL:0x7439a8
+    GPR_U64(ctx, 16) != GPR_U64(ctx, 2) || !un5FpsHitStep()
+
+# [diag] PS2_UN5_LEELOG: slot 2 do Lee TS (id 0x43)
+@before 0x2c7c78
+    un5FpsLeeDiag(rdram, GPR_U32(ctx, 20));
