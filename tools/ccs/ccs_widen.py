@@ -139,6 +139,31 @@ HEAD_SHIFT['MDL_black_efb01'] = -1
 SCOPE['MDL_black_efb01'] = 'MODENAME/MODE2CMN'
 
 
+# CHARSEL1: os bracos mecanicos (Linked Character = MDL_gimikbox01, Battle! = MDL_k_boardbox) comecam com um cubo
+# laranja de pivo na origem do modelo (24 vertices, todos no mesmo texel), escondido fora do 4:3 e visivel no 16:9:
+# os vertices vao todos para a origem (triangulos de area zero)
+DROP_PIVOT_CUBE = {'CHARSEL1': {'MDL_gimikbox01': 24, 'MDL_k_boardbox': 24}}
+
+
+def drop_pivot_cubes(ccs, base, log):
+    rules = DROP_PIVOT_CUBE.get(base, {})
+    n = 0
+    for c in ccs.models():
+        if c.name not in rules:
+            continue
+        cnt = rules[c.name]
+        me = ccslib.parse_model(ccs, c)['meshes'][0]
+        v = ccslib.verts(ccs, me)[:cnt]
+        uvs = {bytes(ccs.data[me.uv_off + k * 4:me.uv_off + k * 4 + 4]) for k in range(cnt)}
+        if me.count < cnt or len(uvs) != 1 or max(abs(x) for p in v for x in p) > 200:
+            raise ValueError(f'{c.name}: the first {cnt} vertices are not the pivot cube')
+        for k in range(cnt):
+            struct.pack_into('<hhh', ccs.data, me.pos_off + k * 6, 0, 0, 0)
+        log(f'    {c.name}: pivot cube removed ({cnt} vertices)')
+        n += 1
+    return n
+
+
 def in_scope(name, base):
     return SCOPE.get(name, base) == base
 ANIM_FACTOR = 4 / 3
@@ -229,7 +254,7 @@ def widen_edge(ccs, c, m, log):
 
 def widen(data, factor, log, base=''):
     ccs = ccslib.CCS(data)
-    changed = 0
+    changed = drop_pivot_cubes(ccs, base, log)
     for c in ccs.models():
         if c.name in SKIP:
             continue
