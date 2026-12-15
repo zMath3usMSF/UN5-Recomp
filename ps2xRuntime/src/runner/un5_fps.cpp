@@ -4915,3 +4915,124 @@ namespace
     }
 }
 PS2_REGISTER_GAME_OVERRIDE("UN5 adv gauge", "SLES_556.05", 0x00100008u, 0u, applyUn5AdvGauge);
+
+// Modo shuriken do RPG (L1) em 60/120:
+// - camera da mira 0x724410 (uma vez por quadro do jogo): estado +0x90 = 0 na entrada (alvo +0x10..+0x18 e angulos
+//   +0x20..+0x28 chegam por lerp 0.4 por quadro), 1 mirando (aceleracao +0xD0 sobe 0.05 por quadro ate a intensidade
+//   do analogico; inclinacao +0x20 e giro +0x28 andam 0.05 * intensidade * aceleracao por quadro);
+// - gerenciador de camera 0x725420: o FOV (*(ger+4) + 0xC) chega por lerp 0.2 por quadro (25 no modo shuriken, 45..75
+//   no mapa) ou 0.6 com +0xB0 ligado; o modo +0x7C = 4 copia o FOV pronto (fica como esta).
+// Tudo andava k vezes mais rapido. Depois da chamada o avanco de cada campo e refeito a partir do valor de antes:
+// lerp f -> 1 - (1 - f)^(1/k), passo fixo -> / k. PS2_UN5_FPS_SHURIKEN=0 desliga.
+namespace ps2ovl_ADV
+{
+    void FUN_00724410_0x724410(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+    void FUN_00725420_0x725420(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+}
+namespace
+{
+    inline float shkRdF(const uint8_t *rdram, uint32_t a)
+    {
+        float v;
+        std::memcpy(&v, rdram + a, 4);
+        return v;
+    }
+
+    void shurikenCamHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static const uint16_t kOff[7] = {0x10, 0x14, 0x18, 0x20, 0x24, 0x28, 0xD0};
+        static uint32_t s_obj = 0, s_state = 0;
+        static float s_old[7];
+        if (ctx->pc == 0x00724410u)
+        {
+            s_obj = g_un5FpsShift ? (getRegU32(ctx, 4) & 0x01FFFFFFu) : 0u;
+            if (s_obj < 0x00100000u || s_obj > 0x01FFFF00u)
+                s_obj = 0u;
+            if (s_obj)
+            {
+                std::memcpy(&s_state, rdram + s_obj + 0x90u, 4);
+                for (int i = 0; i < 7; ++i)
+                    s_old[i] = shkRdF(rdram, s_obj + kOff[i]);
+            }
+        }
+        ps2ovl_ADV::FUN_00724410_0x724410(rdram, ctx, runtime);
+        if (!s_obj || g_ps2GuestUnwinding)
+            return;
+        const float inv = 1.0f / static_cast<float>(1 << g_un5FpsShift);
+        const float lerp = un5FpsLerpK(0.4f) / 0.4f;
+        const float pi = 3.14159265f;
+        for (int i = 0; i < 7; ++i)
+        {
+            float now = shkRdF(rdram, s_obj + kOff[i]);
+            float d = now - s_old[i];
+            const bool angle = i >= 3 && i <= 5;
+            if (angle)
+            {
+                if (d > pi)
+                    d -= 2.0f * pi;
+                else if (d < -pi)
+                    d += 2.0f * pi;
+            }
+            if (d == 0.0f || !std::isfinite(d) || (i == 6 && now == 0.0f)) // +0xD0 = 0: analogico solto, zera na hora
+                continue;
+            float v = s_old[i] + d * ((s_state == 0u && i != 6) ? lerp : inv);
+            if (angle)
+            {
+                if (v > pi)
+                    v -= 2.0f * pi;
+                else if (v < -pi)
+                    v += 2.0f * pi;
+            }
+            std::memcpy(rdram + s_obj + kOff[i], &v, 4);
+        }
+        s_obj = 0u;
+    }
+
+    void advCamFovHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static uint32_t s_cam = 0, s_fast = 0;
+        static float s_fov = 0.0f;
+        if (ctx->pc == 0x00725420u)
+        {
+            s_cam = 0u;
+            const uint32_t mgr = getRegU32(ctx, 4) & 0x01FFFFFFu;
+            if (g_un5FpsShift && mgr >= 0x00100000u && mgr < 0x01FFFF00u)
+            {
+                uint32_t mode = 0;
+                std::memcpy(&mode, rdram + mgr + 0x7Cu, 4);
+                std::memcpy(&s_fast, rdram + mgr + 0xB0u, 4);
+                std::memcpy(&s_cam, rdram + mgr + 4u, 4);
+                s_cam &= 0x01FFFFFFu;
+                if (mode == 4u || s_cam < 0x00100000u || s_cam > 0x01FFFF00u)
+                    s_cam = 0u;
+                else
+                    s_fov = shkRdF(rdram, s_cam + 0xCu);
+            }
+        }
+        ps2ovl_ADV::FUN_00725420_0x725420(rdram, ctx, runtime);
+        if (!s_cam || g_ps2GuestUnwinding)
+            return;
+        const float now = shkRdF(rdram, s_cam + 0xCu);
+        const float d = now - s_fov;
+        if (d != 0.0f && std::isfinite(d))
+        {
+            const float f = s_fast ? 0.6f : 0.2f;
+            const float v = s_fov + d * (un5FpsLerpK(f) / f);
+            std::memcpy(rdram + s_cam + 0xCu, &v, 4);
+        }
+        s_cam = 0u;
+    }
+
+    void applyUn5Shuriken(PS2Runtime &)
+    {
+        if (ps2ForcedVideoMode() != 2u)
+            return;
+        if (const char *e = std::getenv("PS2_UN5_FPS_SHURIKEN"); e && e[0] == '0')
+            return;
+        if (!ps2_game_overrides::replaceOverlayFunction("ADV", 0x00724410u, &shurikenCamHook))
+            std::fprintf(stderr, "[UN5 fps] sem 0x724410 no overlay ADV\n");
+        if (!ps2_game_overrides::replaceOverlayFunction("ADV", 0x00725420u, &advCamFovHook))
+            std::fprintf(stderr, "[UN5 fps] sem 0x725420 no overlay ADV\n");
+    }
+}
+PS2_REGISTER_GAME_OVERRIDE("UN5 shuriken", "SLES_556.05", 0x00100008u, 0u, applyUn5Shuriken);
