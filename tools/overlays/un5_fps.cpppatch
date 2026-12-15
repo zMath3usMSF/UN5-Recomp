@@ -57,6 +57,8 @@ int un5FpsEtcStep();
 int un5FpsMapSw(int bit);                                                // 0x236600: PS2_UN5_FPS_MAPSW (bits 1 contadores, 2 deslocamento, 4 interpolacao)
 int un5FpsFxStep(uint32_t ra);                                           // src/runner/un5_fps.cpp: gerenciador de efeitos anda agora
 int un5FpsHitStep();                                                     // src/runner/un5_fps.cpp: 1 = pipeline de hit anda neste vsync
+void un5FpsLoopWrap(uint8_t *rdram, uint32_t c, uint32_t newFrame, uint32_t oldFrame); // src/runner/un5_fps.cpp
+uint32_t un5FpsLoopDelta(uint8_t *rdram, uint32_t c, uint32_t m, uint32_t delta);
 extern int g_un5FpsSkill;                                                // src/runner/un5_fps.cpp: jutsus (ccSkill) no acumulador 1/k
 int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t skill, int full); // src/runner/un5_fps.cpp: 1 = desenrolando
 void un5FpsSkillDiag(uint8_t *rdram, int tag, uint32_t skill, uint32_t a1, uint32_t a2, uint32_t a3); // [diag] PS2_UN5_SKILLLOG
@@ -635,7 +637,11 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 
 # Chamadas do avanco que ja passam o delta inteiro (delay slot vazio do jal 0x1bf9a0): compensam a divisao.
 @before 0x255b40
-    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+    SET_GPR_S32(ctx, 5, (int32_t)un5FpsLoopDelta(rdram, GPR_U32(ctx, 16), GPR_U32(ctx, 17), GPR_U32(ctx, 5) << g_un5FpsShift));
+# Volta da animacao num vsync do meio (+0x98 novo < +0xB92): fica em 0 ate o fim do quadro de 30 fps (un5FpsLoopDelta
+# acima), como o quadro 0 inteiro do 30 fps. Os golpes que contam voltas (+0xB97: Bola Bola Bola do Lee TS) duravam menos.
+@before 0x255b80
+    un5FpsLoopWrap(rdram, GPR_U32(ctx, 16), GPR_U32(ctx, 3), GPR_U32(ctx, 4));
 # Tela de loading (LOADINGxx.CCS, desenho 0x206e10): o "Fix Loadings" do codigo do usuario (<< shift antes do avanco
 # 0x206f30) desfazia a divisao do 0x1bf9dc e a animacao ANM_xloada andava 2x/4x. Com o avanco fracionario (1/k) os
 # loadings de sprite piscavam e alguns 3D deformavam: as tres animacoes do loading (+4, +8, +0xC) andam na grade de

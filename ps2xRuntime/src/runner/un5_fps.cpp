@@ -2726,6 +2726,59 @@ int un5FpsHitStep()
     return !g_un5FpsShift || !g_un5FpsHit || un5FpsFrameStep() ? 1 : 0;
 }
 
+// Volta das animacoes dos personagens (0x255b40 -> 0x1bf9a0, volta em 0x255b80: +0x98 novo < +0xB92 antigo, +0xB97++).
+// O avanco que passa do fim descarta o resto e o quadro mostra 0: em 30 fps esse 0 dura um quadro inteiro, em 60/120
+// so um vsync. Os golpes que contam voltas (+0xB97, Bola Bola Bola do Lee TS) acabavam mais cedo. Volta num vsync do
+// meio: a animacao fica em 0 ate o fim daquele quadro de 30 fps (o vsync do passo inclusive), como em 30 fps.
+namespace
+{
+    struct Un5LoopHold
+    {
+        uint32_t c, motion;
+    };
+    Un5LoopHold g_loopHold[8] = {};
+}
+void un5FpsLoopWrap(uint8_t *rdram, uint32_t c, uint32_t newFrame, uint32_t oldFrame)
+{
+    if (!g_un5FpsShift || newFrame >= oldFrame || un5FpsFrameStep())
+        return;
+    c &= 0x01FFFFFFu;
+    uint32_t mot = 0, m = 0;
+    rd32(rdram, c + 0xE70u, m);
+    rd32(rdram, (m & 0x01FFFFFFu) + 0x100u, mot);
+    Un5LoopHold *freeSlot = nullptr;
+    for (Un5LoopHold &h : g_loopHold)
+    {
+        if (h.c == c)
+        {
+            h.motion = mot;
+            return;
+        }
+        if (!h.c && !freeSlot)
+            freeSlot = &h;
+    }
+    if (freeSlot)
+        *freeSlot = {c, mot};
+}
+// delta do avanco (8.8) deste vsync: 0 enquanto segura a volta
+uint32_t un5FpsLoopDelta(uint8_t *rdram, uint32_t c, uint32_t m, uint32_t delta) // m = motion (+0xE70)
+{
+    c &= 0x01FFFFFFu;
+    for (Un5LoopHold &h : g_loopHold)
+    {
+        if (h.c != c)
+            continue;
+        uint32_t mot = 0, frame = 0;
+        rd32(rdram, (m & 0x01FFFFFFu) + 0x100u, mot);
+        rd32(rdram, (m & 0x01FFFFFFu) + 0x98u, frame);
+        const bool hold = g_un5FpsShift && mot == h.motion && frame == 0u;
+        if (!hold || un5FpsFrameStep())
+            h.c = 0u; // o vsync do passo ainda fica em 0 (fim do quadro de 30 fps); o proximo anda
+        return hold ? 0u : delta;
+    }
+    return delta;
+}
+
 // ---------------------------------------------------------------- [diag] ADX/AHX (audio que para de tocar)
 void ADXB_EndDecode_0x127108(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime); // recompilado
 // As chamadas do ADXT da CRI (inicio/parada de faixas e vozes) e, a cada vsync, as mudancas de estado de cada tocador
