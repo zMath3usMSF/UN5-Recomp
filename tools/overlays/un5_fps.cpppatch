@@ -721,6 +721,12 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @cond 0x254fd8
     GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
 
+# Janela do Ultimate Jutsu (triangulo e depois bola): ao preparar o chakra (0x22d7c8 / 0x251938) o jogo arma +0x82 = 49
+# quadros e 0x254de0 desconta 1 por quadro; em 0 a preparacao e desfeita (0x22d8a0). Em 60/120 so desconta num de cada k
+# quadros do jogo, senao a janela para apertar bola (e a piscada da barra de chakra) dura 1/k do tempo.
+@cond 0x254d78
+    GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
+
 # Pipeline de hit da luta (0x258690, um por quadro do jogo; ver g_un5FpsHit em un5_fps.cpp): depois dos updates dos
 # personagens, leitura da colisao em contatos (0x225c70 -> +0xE3C), resolucao (0x2262b0), lados de quem bate (0x227c50,
 # 0x227f80 com modo 0/1/2) e 0x228c10. Em 60/120 so nos quadros de 30 fps: os contatos ficam na colisao ate la.

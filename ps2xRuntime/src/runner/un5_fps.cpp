@@ -5054,6 +5054,8 @@ namespace ps2ovl_BTL
     void FUN_007314e0_0x7314e0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
     void FUN_00732a90_0x732a90(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
     void FUN_00734190_0x734190(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+    void FUN_006c82c0_0x6c82c0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+    void FUN_00727ce0_0x727ce0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
 }
 namespace
 {
@@ -5197,6 +5199,119 @@ namespace
         }
     }
 
+    // Aviso de comando (TEX_xcommand, 0x6c82c0; "Unleash Ultimate Jutsu" + botao): o texto pisca com o contador +0x24
+    // (0..10, inverte +0x26) e o botao pulsa com +0x22 (0..39, volta +0x18/+0x1C a 1.0), +0x18 -= 0.05 e +0x1C += 0.025
+    // por quadro. Em 60/120 os contadores so andam num de cada k quadros e os passos sao / k. Os tempos do comando
+    // (+0x2A, +0x57A) ficam como estao.
+    void btlCommandHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static uint32_t s_obj = 0;
+        static int16_t s_22, s_24;
+        static uint8_t s_26;
+        static float s_18, s_1c;
+        if (ctx->pc == 0x006C82C0u)
+        {
+            s_obj = hudObj(ctx);
+            if (s_obj)
+            {
+                std::memcpy(&s_22, rdram + s_obj + 0x22u, 2);
+                std::memcpy(&s_24, rdram + s_obj + 0x24u, 2);
+                s_26 = rdram[s_obj + 0x26u];
+                s_18 = shkRdF(rdram, s_obj + 0x18u);
+                s_1c = shkRdF(rdram, s_obj + 0x1Cu);
+            }
+        }
+        ps2ovl_BTL::FUN_006c82c0_0x6c82c0(rdram, ctx, runtime);
+        if (!s_obj || g_ps2GuestUnwinding)
+            return;
+        const uint32_t o = s_obj;
+        s_obj = 0u;
+        const float inv = 1.0f / static_cast<float>(1 << g_un5FpsShift);
+        const bool step = un5FpsFrameStep() != 0;
+        int16_t n22;
+        std::memcpy(&n22, rdram + o + 0x22u, 2);
+        const bool reset = n22 < s_22;
+        const float n18 = shkRdF(rdram, o + 0x18u), n1c = shkRdF(rdram, o + 0x1Cu);
+        if (reset && !step)
+        {
+            // a volta do pulso fica para o quadro de 30 fps: desfaz e anda so o passo
+            if (s_18 > 0.0f)
+            {
+                hudWrF(rdram, o + 0x18u, s_18 - 0.05f * inv);
+                hudWrF(rdram, o + 0x1Cu, s_1c + 0.025f * inv);
+            }
+            else
+            {
+                hudWrF(rdram, o + 0x18u, s_18);
+                hudWrF(rdram, o + 0x1Cu, s_1c);
+            }
+        }
+        else if (!reset)
+        {
+            if (n18 < s_18)
+                hudWrF(rdram, o + 0x18u, s_18 + (n18 - s_18) * inv);
+            if (n1c > s_1c)
+                hudWrF(rdram, o + 0x1Cu, s_1c + (n1c - s_1c) * inv);
+        }
+        if (!step)
+        {
+            std::memcpy(rdram + o + 0x22u, &s_22, 2);
+            int16_t n24;
+            std::memcpy(&n24, rdram + o + 0x24u, 2);
+            if (n24 == s_24 + 1 || (n24 == 0 && s_24 > 0))
+            {
+                std::memcpy(rdram + o + 0x24u, &s_24, 2);
+                rdram[o + 0x26u] = s_26;
+            }
+        }
+    }
+
+    // Garras em volta dos itens (painel de itens 0x727ce0, desenhadas por 0x3848c0 com o angulo do sub-objeto
+    // *(painel+0xC)): +0xC += 2pi * velocidade(+0x10) / 360 e +0x14 += 2pi * (+0x18) / 360 por quadro. Avanco / k.
+    void btlItemPanelHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static uint32_t s_sub = 0;
+        static float s_a[2];
+        if (ctx->pc == 0x00727CE0u)
+        {
+            s_sub = 0u;
+            if (const uint32_t o = hudObj(ctx))
+            {
+                uint32_t sub;
+                std::memcpy(&sub, rdram + o + 0xCu, 4);
+                sub &= 0x01FFFFFFu;
+                if (sub >= 0x00100000u && sub < 0x01FFFF00u)
+                {
+                    s_sub = sub;
+                    s_a[0] = shkRdF(rdram, sub + 0xCu);
+                    s_a[1] = shkRdF(rdram, sub + 0x14u);
+                }
+            }
+        }
+        ps2ovl_BTL::FUN_00727ce0_0x727ce0(rdram, ctx, runtime);
+        if (!s_sub || g_ps2GuestUnwinding)
+            return;
+        const float inv = 1.0f / static_cast<float>(1 << g_un5FpsShift);
+        static const uint32_t kOff[2] = {0xCu, 0x14u};
+        for (int i = 0; i < 2; ++i)
+        {
+            float d = shkRdF(rdram, s_sub + kOff[i]) - s_a[i];
+            if (d > kHudPi)
+                d -= 2.0f * kHudPi;
+            else if (d < -kHudPi)
+                d += 2.0f * kHudPi;
+            if (d == 0.0f || !std::isfinite(d))
+                continue;
+            float v = s_a[i] + d * inv;
+            if (v > kHudPi)
+                v -= 2.0f * kHudPi;
+            else if (v < -kHudPi)
+                v += 2.0f * kHudPi;
+            hudWrF(rdram, s_sub + kOff[i], v);
+        }
+        s_sub = 0u;
+    }
+
     void applyUn5BtlHud(PS2Runtime &)
     {
         if (ps2ForcedVideoMode() != 2u)
@@ -5207,8 +5322,81 @@ namespace
             std::fprintf(stderr, "[UN5 fps] sem 0x7314e0 no overlay BTL\n");
         if (!ps2_game_overrides::replaceOverlayFunction("BTL", 0x00732A90u, &btlSupportIconHook))
             std::fprintf(stderr, "[UN5 fps] sem 0x732a90 no overlay BTL\n");
+        if (!ps2_game_overrides::replaceOverlayFunction("BTL", 0x006C82C0u, &btlCommandHook))
+            std::fprintf(stderr, "[UN5 fps] sem 0x6c82c0 no overlay BTL\n");
+        if (!ps2_game_overrides::replaceOverlayFunction("BTL", 0x00727CE0u, &btlItemPanelHook))
+            std::fprintf(stderr, "[UN5 fps] sem 0x727ce0 no overlay BTL\n");
         if (!ps2_game_overrides::replaceOverlayFunction("BTL", 0x00734190u, &btlChakraHook))
             std::fprintf(stderr, "[UN5 fps] sem 0x734190 no overlay BTL\n");
     }
 }
 PS2_REGISTER_GAME_OVERRIDE("UN5 btl hud", "SLES_556.05", 0x00100008u, 0u, applyUn5BtlHud);
+
+// [diag] PS2_UN5_PREPLOG=1: preparacao do Ultimate Jutsu (triangulo). Registra, por personagem, as mudancas de nivel +0x80
+// / janela +0x82 / custo +0x7C no update 0x254c70 e quem desfaz a preparacao (0x22d8a0, com o ra).
+namespace
+{
+    PS2Runtime::RecompiledFunction g_prepOrigUpd = nullptr, g_prepOrigEnd = nullptr;
+    long long prepMs()
+    {
+        using namespace std::chrono;
+        return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+    }
+    void prepUpdHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (ctx->pc == 0x00254C70u)
+        {
+            const uint32_t c = getRegU32(ctx, 4) & 0x01FFFFFFu;
+            if (c >= 0x00100000u && c < 0x01FFF000u)
+            {
+                static int16_t s_lv[2] = {0, 0}, s_w[2] = {0, 0};
+                static uint32_t s_n[2] = {0, 0};
+                const int side = rdram[c + 0x60u] & 1;
+                int16_t lv, w, mt, mi;
+                std::memcpy(&lv, rdram + c + 0x80u, 2);
+                std::memcpy(&w, rdram + c + 0x82u, 2);
+                std::memcpy(&mt, rdram + c + 0x18Eu, 2);
+                std::memcpy(&mi, rdram + c + 0x190u, 2);
+                ++s_n[side];
+                if (lv != s_lv[side] || (w != s_w[side] && (w == 0 || s_w[side] == 0 || w > s_w[side])))
+                    std::fprintf(stderr, "[prep] t=%lld n=%u sh=%d side=%d lv %d->%d win %d->%d cost=%.2f mv=%d/%d\n", prepMs(),
+                                 s_n[side], g_un5FpsShift, side, s_lv[side], lv, s_w[side], w, shkRdF(rdram, c + 0x7Cu), mt, mi);
+                s_lv[side] = lv;
+                s_w[side] = w;
+            }
+        }
+        g_prepOrigUpd(rdram, ctx, runtime);
+    }
+    void prepEndHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (ctx->pc == 0x0022D8A0u)
+        {
+            const uint32_t c = getRegU32(ctx, 4) & 0x01FFFFFFu;
+            if (c >= 0x00100000u && c < 0x01FFF000u)
+            {
+                int16_t lv, w, mt, mi;
+                std::memcpy(&lv, rdram + c + 0x80u, 2);
+                std::memcpy(&w, rdram + c + 0x82u, 2);
+                std::memcpy(&mt, rdram + c + 0x18Eu, 2);
+                std::memcpy(&mi, rdram + c + 0x190u, 2);
+                if (lv || w)
+                    std::fprintf(stderr, "[prep] t=%lld END ra=%08x a1=%u side=%d lv=%d win=%d cost=%.2f mv=%d/%d\n", prepMs(),
+                                 getRegU32(ctx, 31), getRegU32(ctx, 5), rdram[c + 0x60u] & 1, lv, w, shkRdF(rdram, c + 0x7Cu), mt, mi);
+            }
+        }
+        g_prepOrigEnd(rdram, ctx, runtime);
+    }
+    void applyUn5PrepLog(PS2Runtime &runtime)
+    {
+        if (const char *e = std::getenv("PS2_UN5_PREPLOG"); !e || e[0] != '1')
+            return;
+        g_prepOrigUpd = runtime.lookupFunction(0x00254C70u);
+        g_prepOrigEnd = runtime.lookupFunction(0x0022D8A0u);
+        if (g_prepOrigUpd)
+            runtime.replaceFunction(0x00254C70u, &prepUpdHook);
+        if (g_prepOrigEnd)
+            runtime.replaceFunction(0x0022D8A0u, &prepEndHook);
+        std::fprintf(stderr, "[prep] log ligado (%d %d)\n", g_prepOrigUpd != nullptr, g_prepOrigEnd != nullptr);
+    }
+}
+PS2_REGISTER_GAME_OVERRIDE("UN5 prep log", "SLES_556.05", 0x00100008u, 0u, applyUn5PrepLog);
