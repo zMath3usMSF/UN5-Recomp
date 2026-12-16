@@ -2779,6 +2779,116 @@ uint32_t un5FpsLoopDelta(uint8_t *rdram, uint32_t c, uint32_t m, uint32_t delta)
     return delta;
 }
 
+// Janelas do hitbox (0x227240, $fp = ligado) no pipeline de hit de 30 fps. O contato do vsync do passo testa o hitbox
+// calculado no vsync anterior (o ultimo do grupo de k). Em 30 fps cada quadro anda o quadro inteiro e a janela confere os
+// quadros inteiros cruzados (0x218d30); em 60/120 uma janela curta (o 2o hit do bola bola do Lee TS desperto, 9..10 com
+// 1.25 por quadro = 3 vsyncs) podia ligar e desligar dentro do grupo e o passo nao via nada. Ligado em qualquer vsync
+// do grupo fica ligado ate o ultimo dele; se no ultimo vsync o golpe nem chama a janela (fim do golpe: o laco dos slots
+// em 0x256700 nao roda), hbStateHook (fim de 0x256700) chama de novo com o slot guardado. PS2_UN5_FPS_HBLATCH=0 desliga.
+namespace
+{
+    struct HbLatch
+    {
+        uint32_t c, slot, idx, state; // state = golpe (+0x18E << 16 | +0x190) em que ligou
+        uint64_t group, lastF;        // group = grupo de k vsyncs em que ligou (borda de subida), lastF = ultima chamada
+        bool on;                      // ligado na ultima chamada
+    };
+    HbLatch g_hbLatch[32] = {};
+    bool hbLatchOn()
+    {
+        static const bool s_off = [] { const char *e = std::getenv("PS2_UN5_FPS_HBLATCH"); return e && e[0] == '0'; }();
+        return g_un5FpsShift && g_un5FpsHit && !s_off;
+    }
+    uint32_t hbState(const uint8_t *rdram, uint32_t c)
+    {
+        uint32_t a = 0, b = 0;
+        std::memcpy(&a, rdram + ((c + 0x18Cu) & 0x01FFFFFFu), 4);
+        std::memcpy(&b, rdram + ((c + 0x190u) & 0x01FFFFFFu), 4);
+        return (a & 0xFFFF0000u) | (b & 0xFFFFu);
+    }
+}
+// So segura o hitbox que ligou dentro deste grupo (borda de subida no grupo): o que ja vinha ligado do grupo anterior foi
+// testado no passo e seguraria um hit a mais. E so no mesmo golpe (estado igual ao de quando ligou).
+int un5FpsHbLatch(const uint8_t *rdram, uint32_t c, uint32_t slot, uint32_t idx, int on)
+{
+    if (!hbLatchOn())
+        return on;
+    const uint64_t k = 1ull << g_un5FpsShift, f = g_ps2GameFrames.load(std::memory_order_relaxed), g = f / k + 1u;
+    const uint32_t st = hbState(rdram, c);
+    int free = -1, old = 0;
+    for (int i = 0; i < 32; ++i)
+    {
+        HbLatch &e = g_hbLatch[i];
+        if (e.c == c && e.slot == slot)
+        {
+            const bool cont = e.on && e.lastF + 1u >= f && e.state == st; // continuacao do mesmo ligado
+            int r = on;
+            if (on && !cont)
+            {
+                e.group = g;
+                e.idx = idx;
+                e.state = st;
+            }
+            else if (!on && e.group == g && e.state == st && f % k == k - 1u)
+                r = 1;
+            e.lastF = f;
+            e.on = on != 0;
+            return r;
+        }
+        if (e.group + 2u < g || !e.c)
+            free = i;
+        else if (e.group < g_hbLatch[old].group)
+            old = i;
+    }
+    if (on)
+        g_hbLatch[free >= 0 ? free : old] = {c, slot, idx, st, g, f, true};
+    return on;
+}
+
+namespace
+{
+    PS2Runtime::RecompiledFunction g_hbStateOrig = nullptr, g_hbWindowFn = nullptr;
+    void hbStateHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x256700(personagem) = vtable+0x24
+    {
+        const uint32_t c = getRegU32(ctx, 4);
+        const bool entry = ctx->pc == 0x256700u;
+        g_hbStateOrig(rdram, ctx, runtime);
+        if (!entry || g_ps2GuestUnwinding || !hbLatchOn() || !g_hbWindowFn || !c)
+            return;
+        const uint64_t k = 1ull << g_un5FpsShift, f = g_ps2GameFrames.load(std::memory_order_relaxed), g = f / k + 1u;
+        if (f % k != k - 1u)
+            return;
+        auto set = [](R5900Context &x, int r, uint32_t v) { x.r[r] = _mm_set_epi64x(0, static_cast<int64_t>(static_cast<int32_t>(v))); };
+        auto rd = [&](uint32_t a) { uint32_t v; std::memcpy(&v, rdram + (a & 0x01FFFFFFu), 4); return v; };
+        for (HbLatch &e : g_hbLatch)
+        {
+            if (e.c != c || e.group != g || e.lastF == f || e.state != hbState(rdram, c))
+                continue;
+            R5900Context x = *ctx;
+            set(x, 4, c);
+            set(x, 5, e.slot);
+            set(x, 6, e.idx);
+            set(x, 7, rd(c + 0xE70u));
+            set(x, 8, rd(c + 0xB88u));
+            set(x, 9, c + 0x1DCu);
+            set(x, 31, 0x0025683Cu);
+            x.pc = 0x227240u;
+            g_hbWindowFn(rdram, &x, runtime);
+            if (g_ps2GuestUnwinding)
+                return;
+        }
+    }
+
+    void applyUn5HbLatch(PS2Runtime &runtime)
+    {
+        g_hbStateOrig = runtime.lookupFunction(0x00256700u);
+        g_hbWindowFn = runtime.lookupFunction(0x00227240u);
+        if (g_hbStateOrig)
+            runtime.replaceFunction(0x00256700u, &hbStateHook);
+    }
+}
+PS2_REGISTER_GAME_OVERRIDE("UN5 hitbox latch", "SLES_556.05", 0x00100008u, 0u, applyUn5HbLatch);
+
 // ---------------------------------------------------------------- [diag] ADX/AHX (audio que para de tocar)
 void ADXB_EndDecode_0x127108(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime); // recompilado
 // As chamadas do ADXT da CRI (inicio/parada de faixas e vozes) e, a cada vsync, as mudancas de estado de cada tocador

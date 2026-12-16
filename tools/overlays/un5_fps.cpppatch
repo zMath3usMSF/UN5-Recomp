@@ -59,6 +59,7 @@ int un5FpsFxStep(uint32_t ra);                                           // src/
 int un5FpsHitStep();                                                     // src/runner/un5_fps.cpp: 1 = pipeline de hit anda neste vsync
 void un5FpsLoopWrap(uint8_t *rdram, uint32_t c, uint32_t newFrame, uint32_t oldFrame); // src/runner/un5_fps.cpp
 uint32_t un5FpsLoopDelta(uint8_t *rdram, uint32_t c, uint32_t m, uint32_t delta);
+int un5FpsHbLatch(const uint8_t *rdram, uint32_t c, uint32_t slot, uint32_t idx, int on);                 // src/runner/un5_fps.cpp: hitbox ligado no grupo de 30 fps
 extern int g_un5FpsSkill;                                                // src/runner/un5_fps.cpp: jutsus (ccSkill) no acumulador 1/k
 int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t skill, int full); // src/runner/un5_fps.cpp: 1 = desenrolando
 void un5FpsSkillDiag(uint8_t *rdram, int tag, uint32_t skill, uint32_t a1, uint32_t a2, uint32_t a3); // [diag] PS2_UN5_SKILLLOG
@@ -768,6 +769,10 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # golpes de varios hits). Limite 0x100 >> shift, como o usuario.
 @replace 0x227510
     SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 2) < (int64_t)(0x100 >> g_un5FpsShift)) ? 1 : 0);
+# Resultado da janela ($fp): ligado em qualquer vsync do grupo de 30 fps fica ligado ate o ultimo vsync dele, que e o
+# hitbox testado pelo contato do passo (un5FpsHbLatch). Personagem $s4, slot do golpe $s3, indice $s6.
+@before 0x2275a0
+    SET_GPR_U64(ctx, 30, (uint64_t)un5FpsHbLatch(rdram, GPR_U32(ctx, 20), GPR_U32(ctx, 19), GPR_U32(ctx, 22), GPR_U64(ctx, 30) != 0));
 # ---- overlay da luta (BTL) ----
 # Atores da luta (clones, suportes, itens, projeteis; lista em *(gp+0x50), tick em 0x74b410): o dt de cada um e
 # ator+0x278, copiado na criacao (0x742764) da escala do lado no gerenciador (+0xC8/+0xCC). Ele entra no movimento
