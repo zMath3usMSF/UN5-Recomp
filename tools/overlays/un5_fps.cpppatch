@@ -2135,6 +2135,11 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
 @after 0x30cc14
     if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+# Lee TS (id 0x43, slot 0x2c7c20) estado 0x33 (agarre no ar): a sombra que fica para tras quando ele some (modelo extra
+# +0x6830, avancado pelo 0x2c6fe0 com 0x1bf9a0(sombra, +0x94)) recebe +0x94 = velocidade da tabela * 1AC. Medido: 0x180 em
+# 30 fps, 0x60 em 120 e mais o 1/k do 0x1bf9a0 = 1/k^2 (a sombra durava 608 vsyncs em vez de 88 e ficavam dois Lees).
+@after 0x2c911c
+    if (g_un5FpsShift) ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
 
 # Objetos que copiam o +0x94 do dono (0xE70($s)+0x94, que em 60/120 fps ja vale 256/k, como o dos jogadores: a janela do hitbox
 # 0x227240 le o +0x94 como o passo real por chamada) e avancam com 0x1bf9a0(obj, +0x94). O 0x1bf9a0 divide por k de novo (1/k^2: garras

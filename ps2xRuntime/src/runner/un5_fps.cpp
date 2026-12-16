@@ -3062,11 +3062,38 @@ namespace
             phInstall<I + 1>(runtime);
     }
 
+    // [diag] sombra do Lee TS (modelo extra +0x6830, ligado por +0x6870): update 0x2c6fe0 (vtable +0x2C, chamado do 0x256700)
+    PS2Runtime::RecompiledFunction g_leeShOrig = nullptr;
+    void leeShHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t c = getRegU32(ctx, 4);
+        const bool entry = ctx->pc == 0x002C6FE0u && c >= 0x00100000u && c < 0x02000000u;
+        auto r32 = [&](uint32_t a) { uint32_t v = 0; std::memcpy(&v, rdram + (a & 0x01FFFFFFu), 4); return v; };
+        uint32_t m = 0, f0 = 0, on0 = 0;
+        if (entry)
+        {
+            m = r32(c + 0x6830u);
+            on0 = rdram[(c + 0x6870u) & 0x01FFFFFFu];
+            f0 = m ? r32(m + 0xF0u) : 0;
+        }
+        g_leeShOrig(rdram, ctx, runtime);
+        if (!entry || !g_alF || !m || !(on0 || rdram[(c + 0x6870u) & 0x01FFFFFFu]))
+            return;
+        const uint32_t mo = r32(m + 0x90u);
+        std::fprintf(g_alF, "gf %llu LEESH c 0x%x st %x/%x on %u -> %u F0 0x%x -> 0x%x v94 0x%x nf %u mot 0x%x%s\n",
+                     static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), c, hbState(rdram, c) >> 16,
+                     hbState(rdram, c) & 0xFFFFu, on0, static_cast<unsigned>(rdram[(c + 0x6870u) & 0x01FFFFFFu]), f0, r32(m + 0xF0u),
+                     r32(m + 0x94u) & 0xFFFFu, mo ? r32(mo + 0xCu) : 0u, mo, g_ps2GuestUnwinding ? " (unw)" : "");
+    }
+
     void applyUn5HbLatch(PS2Runtime &runtime)
     {
         if (std::getenv("PS2_UN5_ALIGNLOG") && (g_alF = std::fopen("un5_align.log", "w")) != nullptr)
         {
             phInstall<0>(runtime);
+            g_leeShOrig = runtime.lookupFunction(0x002C6FE0u);
+            if (g_leeShOrig)
+                runtime.replaceFunction(0x002C6FE0u, &leeShHook);
             g_alUpd = runtime.lookupFunction(0x00254C70u);
             g_alMo = runtime.lookupFunction(0x00256300u);
             g_alBlk = runtime.lookupFunction(0x00255E90u);
