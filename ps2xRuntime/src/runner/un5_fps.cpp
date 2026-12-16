@@ -2848,10 +2848,95 @@ int un5FpsHbLatch(const uint8_t *rdram, uint32_t c, uint32_t slot, uint32_t idx,
 namespace
 {
     PS2Runtime::RecompiledFunction g_hbStateOrig = nullptr, g_hbWindowFn = nullptr;
+    // Entrada do golpe no quadro de 30 fps. Medido (PS2_UN5_ALIGNLOG): o estado do golpe (+0x18E 7/8) troca depois do
+    // pipeline de hit do 0x258690 e antes do passo da animacao 0x256300 (chamado de BTL 0x71eb4c), que no mesmo vsync anda
+    // a animacao (0x255a40), roda a funcao de estado e o hitbox (vtable+0x24 = 0x256700) e avanca os blocos (0x255e90).
+    // Em 30 fps cada teste de hit ve entao o golpe com um numero inteiro de quadros. Em 60/120 o golpe entrava em
+    // qualquer vsync do grupo de k e o teste (so nos vsyncs do passo) via o relogio com ate k-1 vsyncs de atraso: evento
+    // de "quadro == N" do golpe caia depois do hit que em 30 fps vinha depois dele (baixo-bola no ar do Lee TS perdia
+    // hits). Golpe que entra num vsync do meio espera o proximo vsync do passo para comecar (animacao e funcao de estado
+    // paradas ate la, como em 30 fps, onde ele so comecaria no quadro seguinte). PS2_UN5_FPS_ALIGN=0 desliga.
+    struct MoveAlign
+    {
+        uint32_t c, ran;
+        uint64_t holdF;
+    };
+    MoveAlign g_moveAlign[4] = {};
+    bool g_moveAlignOn = false;
+    PS2Runtime::RecompiledFunction g_moveAdvOrig = nullptr;
+    MoveAlign *moveAlignSlot(uint32_t c, bool make)
+    {
+        MoveAlign *free = nullptr;
+        for (MoveAlign &a : g_moveAlign)
+        {
+            if (a.c == c)
+                return &a;
+            if (!a.c && !free)
+                free = &a;
+        }
+        if (!make)
+            return nullptr;
+        if (!free)
+            free = &g_moveAlign[0];
+        *free = {c, 0xFFFFFFFFu, ~0ull};
+        return free;
+    }
+    bool moveAlignHeld(uint32_t c)
+    {
+        const MoveAlign *a = g_moveAlignOn ? moveAlignSlot(c, false) : nullptr;
+        return a && a->holdF == g_ps2GameFrames.load(std::memory_order_relaxed);
+    }
+    void moveAdvHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x255a40(personagem)
+    {
+        const uint32_t c = getRegU32(ctx, 4);
+        if (g_moveAlignOn && g_un5FpsShift && g_un5FpsHit && c && ctx->pc == 0x255A40u && getRegU32(ctx, 31) == 0x002565C4u)
+        {
+            MoveAlign *a = moveAlignSlot(c, true);
+            const uint32_t st = hbState(rdram, c), kind = st >> 16;
+            const uint64_t k = 1ull << g_un5FpsShift, f = g_ps2GameFrames.load(std::memory_order_relaxed);
+            if (st != a->ran && a->ran != 0xFFFFFFFFu && (kind == 7u || kind == 8u) && f % k != 0)
+            {
+                a->holdF = f;
+                ctx->pc = 0x002565C4u;
+                return;
+            }
+            a->ran = st;
+        }
+        g_moveAdvOrig(rdram, ctx, runtime);
+    }
+
+    // Maquina de estados do golpe no quadro de 30 fps. 0x250ca0 (laco do 0x258690 depois do pipeline de hit, so com
+    // +0x20C <= 0) decide as trocas: 0x735330 anda a fase do golpe (+0x192) pela tabela de fases - fim da animacao
+    // (+0xB88), chao, queda, quadro do bloco >= N, todas condicoes de nivel - e o switch troca/encerra o estado. Em
+    // 30 fps roda uma vez por quadro, logo depois do teste de hit. Em 60/120 rodava em todo vsync e trocava a fase num
+    // vsync do meio, ANTES do teste de hit do hitbox que tinha acabado de ligar: o agarre do Lee TS acertava ja na
+    // fase 1 (a vitima era solta no vsync seguinte, sem o atordoamento) e o baixo-bola no ar ia para a fase de pouso e
+    // acabava sem testar o hit. Nos golpes (+0x18E 7/8) so roda no vsync do passo. PS2_UN5_FPS_STSTEP=0 desliga.
+    PS2Runtime::RecompiledFunction g_stStepOrig = nullptr;
+    void stStepHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x250ca0(personagem)
+    {
+        const uint32_t c = getRegU32(ctx, 4);
+        if (g_un5FpsShift && g_un5FpsHit && c && ctx->pc == 0x250CA0u)
+        {
+            const uint32_t kind = hbState(rdram, c) >> 16;
+            if ((kind == 7u || kind == 8u) && g_ps2GameFrames.load(std::memory_order_relaxed) % (1ull << g_un5FpsShift) != 0)
+            {
+                ctx->pc = getRegU32(ctx, 31);
+                return;
+            }
+        }
+        g_stStepOrig(rdram, ctx, runtime);
+    }
+
     void hbStateHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x256700(personagem) = vtable+0x24
     {
         const uint32_t c = getRegU32(ctx, 4);
         const bool entry = ctx->pc == 0x256700u;
+        if (entry && c && moveAlignHeld(c))
+        {
+            ctx->pc = getRegU32(ctx, 31);
+            return;
+        }
         g_hbStateOrig(rdram, ctx, runtime);
         if (!entry || g_ps2GuestUnwinding || !hbLatchOn() || !g_hbWindowFn || !c)
             return;
@@ -2879,12 +2964,138 @@ namespace
         }
     }
 
+    // [diag] PS2_UN5_ALIGNLOG=1 (un5_align.log): por vsync, os relogios do personagem (bloco +0x1DC, motion +0xE70) e o
+    // estado na entrada/saida do update 0x254c70, do passo da animacao 0x256300 e do avanco dos blocos 0x255e90 (com ra)
+    std::FILE *g_alF = nullptr;
+    uint32_t g_alN = 0;
+    PS2Runtime::RecompiledFunction g_alUpd = nullptr, g_alMo = nullptr, g_alBlk = nullptr;
+    void alLine(const uint8_t *rdram, uint32_t c, const char *tag, uint32_t ra)
+    {
+        if (!g_alF || g_alN > 600000u || !c)
+            return;
+        auto rd = [&](uint32_t a) { uint32_t v; std::memcpy(&v, rdram + (a & 0x01FFFFFFu), 4); return v; };
+        auto rf = [&](uint32_t a) { float v; std::memcpy(&v, rdram + (a & 0x01FFFFFFu), 4); return v; };
+        const uint32_t st = hbState(rdram, c);
+        static uint32_t s_keep[4] = {}, s_c[4] = {};
+        int slot = 0;
+        for (int i = 0; i < 4; ++i)
+            if (s_c[i] == c || !s_c[i])
+            {
+                slot = i;
+                break;
+            }
+        s_c[slot] = c;
+        const uint32_t kind = st >> 16;
+        if (kind == 7u || kind == 8u)
+            s_keep[slot] = 12u; // segue alguns vsyncs depois do golpe
+        else if (s_keep[slot])
+            --s_keep[slot];
+        else
+            return;
+        ++g_alN;
+        const uint32_t m = rd(c + 0xE70u) & 0x01FFFFFFu;
+        std::fprintf(g_alF, "gf %llu sh %d c 0x%x %-6s ra 0x%x st %x/%x f192 %d t %.3f t1b8 %.3f F0 0x%x mo98 %u b61 %02x b63 %02x b98 %u stop %d\n",
+                     static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), g_un5FpsShift, c, tag, ra, st >> 16,
+                     st & 0xFFFFu, static_cast<int16_t>(rd(c + 0x190u) >> 16), rf(c + 0x1F0u), rf(c + 0x1CCu), m ? rd(m + 0xF0u) : 0u,
+                     m ? rd(m + 0x98u) : 0u, (rd(c + 0x60u) >> 8) & 0xFFu, (rd(c + 0x60u) >> 24) & 0xFFu, rd(c + 0xB98u) & 0xFFu,
+                     static_cast<int32_t>(rd(c + 0x20Cu)));
+    }
+    void alUpdHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t c = getRegU32(ctx, 4);
+        alLine(rdram, c, "upd>", getRegU32(ctx, 31));
+        g_alUpd(rdram, ctx, runtime);
+        if (!g_ps2GuestUnwinding)
+            alLine(rdram, c, "upd<", 0);
+    }
+    void alMoHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t c = getRegU32(ctx, 4);
+        alLine(rdram, c, "mo>", getRegU32(ctx, 31));
+        g_alMo(rdram, ctx, runtime);
+        if (!g_ps2GuestUnwinding)
+            alLine(rdram, c, "mo<", 0);
+    }
+    void alBlkHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t c = getRegU32(ctx, 4);
+        alLine(rdram, c, "blk>", getRegU32(ctx, 31));
+        g_alBlk(rdram, ctx, runtime);
+        if (!g_ps2GuestUnwinding)
+            alLine(rdram, c, "blk<", 0);
+    }
+
+    // [diag] quem troca a fase (+0x192) / o estado do golpe: funcoes do laco da luta 0x258690 e do passo do personagem
+    constexpr uint32_t kPhFn[] = {0x0021DD30u, 0x0021E9C0u, 0x00225C70u, 0x002262B0u, 0x00227C50u, 0x00227F80u, 0x0021E660u,
+                                  0x0021E710u, 0x00250CA0u, 0x00251620u, 0x00251DF0u, 0x00228C10u, 0x00215C00u, 0x00255840u,
+                                  0x00227030u, 0x00215380u, 0x0024CEF0u, 0x002102B0u, 0x0020B300u};
+    constexpr int kPhN = static_cast<int>(sizeof(kPhFn) / sizeof(kPhFn[0]));
+    PS2Runtime::RecompiledFunction g_phOrig[kPhN] = {};
+    template <int I> void phHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t c = getRegU32(ctx, 4);
+        const bool entry = ctx->pc == kPhFn[I] && c >= 0x00100000u && c < 0x02000000u;
+        uint32_t st0 = 0, ph0 = 0;
+        if (entry)
+        {
+            st0 = hbState(rdram, c);
+            std::memcpy(&ph0, rdram + ((c + 0x190u) & 0x01FFFFFFu), 4);
+        }
+        g_phOrig[I](rdram, ctx, runtime);
+        if (!entry || !g_alF)
+            return;
+        uint32_t ph1 = 0;
+        std::memcpy(&ph1, rdram + ((c + 0x190u) & 0x01FFFFFFu), 4);
+        const uint32_t st1 = hbState(rdram, c);
+        if ((st0 != st1 || ph0 != ph1) && ((st0 >> 16) == 8u || (st0 >> 16) == 7u || (st1 >> 16) == 8u || (st1 >> 16) == 7u))
+            std::fprintf(g_alF, "gf %llu PH fn 0x%x c 0x%x st %x/%x p%d -> %x/%x p%d%s\n",
+                         static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), kPhFn[I], c, st0 >> 16,
+                         st0 & 0xFFFFu, static_cast<int16_t>(ph0 >> 16), st1 >> 16, st1 & 0xFFFFu, static_cast<int16_t>(ph1 >> 16),
+                         g_ps2GuestUnwinding ? " (unw)" : "");
+    }
+    template <int I> void phInstall(PS2Runtime &runtime)
+    {
+        g_phOrig[I] = runtime.lookupFunction(kPhFn[I]);
+        if (g_phOrig[I])
+            runtime.replaceFunction(kPhFn[I], &phHook<I>);
+        if constexpr (I + 1 < kPhN)
+            phInstall<I + 1>(runtime);
+    }
+
     void applyUn5HbLatch(PS2Runtime &runtime)
     {
+        if (std::getenv("PS2_UN5_ALIGNLOG") && (g_alF = std::fopen("un5_align.log", "w")) != nullptr)
+        {
+            phInstall<0>(runtime);
+            g_alUpd = runtime.lookupFunction(0x00254C70u);
+            g_alMo = runtime.lookupFunction(0x00256300u);
+            g_alBlk = runtime.lookupFunction(0x00255E90u);
+            if (g_alUpd && g_alMo && g_alBlk)
+            {
+                runtime.replaceFunction(0x00254C70u, &alUpdHook);
+                runtime.replaceFunction(0x00256300u, &alMoHook);
+                runtime.replaceFunction(0x00255E90u, &alBlkHook);
+            }
+        }
         g_hbStateOrig = runtime.lookupFunction(0x00256700u);
         g_hbWindowFn = runtime.lookupFunction(0x00227240u);
         if (g_hbStateOrig)
             runtime.replaceFunction(0x00256700u, &hbStateHook);
+        if (const char *e = std::getenv("PS2_UN5_FPS_STSTEP"); !(e && e[0] == '0'))
+        {
+            g_stStepOrig = runtime.lookupFunction(0x00250CA0u);
+            if (g_stStepOrig)
+                runtime.replaceFunction(0x00250CA0u, &stStepHook);
+        }
+        if (const char *e = std::getenv("PS2_UN5_FPS_ALIGN"); !(e && e[0] == '0'))
+        {
+            g_moveAdvOrig = runtime.lookupFunction(0x00255A40u);
+            if (g_moveAdvOrig && g_hbStateOrig)
+            {
+                runtime.replaceFunction(0x00255A40u, &moveAdvHook);
+                g_moveAlignOn = true;
+            }
+        }
     }
 }
 PS2_REGISTER_GAME_OVERRIDE("UN5 hitbox latch", "SLES_556.05", 0x00100008u, 0u, applyUn5HbLatch);
