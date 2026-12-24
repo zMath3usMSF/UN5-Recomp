@@ -135,6 +135,10 @@ FILE_FORCE['CONTINUE'] = {'MDL_back': 1.1, 'MDL_obi01': 4 / 3}
 FILE_FORCE['MAPSEL1'] = {'MDL_back01': 1.5}
 # per-file X offsets of animation keys only (the clump bind pose stays)
 ANIM_OFFSET = {'MAPSEL1': {'OBJ_arrow01': -24.0, 'OBJ_uzu01': -24.0}}
+# per-file X offsets of the waiting position of an animation only: (object, y of that key) -> offset. TITLE (ANM_mt01): the scroll that
+# later flies over the title waits beside the 4:3 picture, 9 pixels inside the 16:9 one, and the zoom blur of the entry
+# repeated that strip as a row of vertical bars. The brush waits below the left corner the same way.
+FIRST_KEY_OFFSET = {'TITLE': {('OBJ_maki_a_bbox', -544.13): -12.0, ('OBJ_hude', -274.6): -32.0}}
 HEAD_SHIFT['MDL_black_efb01'] = -1
 SCOPE['MDL_black_efb01'] = 'MODENAME/MODE2CMN'
 
@@ -347,6 +351,13 @@ def widen(data, factor, log, base=''):
         if ao:
             log(f'    {name}: {len(ao)} animation X positions {dx:+.1f}')
             changed += 1
+    for (name, y), dx in FIRST_KEY_OFFSET.get(base, {}).items():
+        for o in ccslib.object_position_x_offsets(ccs, {name}):
+            kx, ky = struct.unpack_from('<2f', data, o)
+            if abs(ky - y) < .01:
+                struct.pack_into('<f', data, o, kx + dx)
+                log(f'    {name}: waiting position {kx:.1f} -> {kx + dx:.1f}')
+                changed += 1
     xs = ccslib.object_position_x_offsets(ccs, {n for n in ANIM_ROOTS if in_scope(n, base)})
     for o in xs:
         struct.pack_into('<f', data, o, struct.unpack_from('<f', data, o)[0] * ANIM_FACTOR)

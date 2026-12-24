@@ -8,6 +8,7 @@ Reads uj_shots.json, {scene: {"stretch": [[model, mesh, axis, anchor, factor], .
   zoom     the camera of those frames shows only that share of the picture (the field of view of its records)
   boards   (every scene, no table) the squares that fade the picture to white or black cover the wider one too
   sheets   (every scene, no table) the speed lines go on past the edge of 4:3
+  filters  (every scene, no table) the tints, glows and lenses held before the camera too
   hide     an object left in sight of the wider picture is moved away in those frames
 Every change is made in place, on top of what ccs_widen.py wrote; running it again starts from there (DATA/ROFS_WIDE_uj1
 keeps those files)."""
@@ -92,7 +93,8 @@ def boards(ccs):
 
 def sheets(ccs):
     """The sheets of speed lines: 800 long, from the inside of the picture to its edge, where their origin is. Only that
-    end is taken further out: the lines go on and what 4:3 shows of them stays."""
+    end is taken further out: the lines go on and what 4:3 shows of them stays. Those as wide as the 4:3 picture itself
+    (-800 to 800) grow to the wider one."""
     n = 0
     for c in models(ccs):
         if 'line' not in c.name.lower():
@@ -105,13 +107,38 @@ def sheets(ccs):
         for me in model['meshes']:
             v = [struct.unpack_from('<hhh', ccs.data, me.pos_off + 6 * i) for i in range(me.count)]
             box = [(min(p[a] for p in v) * k, max(p[a] for p in v) * k) for a in range(3)]
-            if not (abs(box[0][0] + 800) < 8 and abs(box[0][1]) < 8 and box[1][1] - box[1][0] > 300 and box[2][1] - box[2][0] < 1):
+            flat = box[2][1] - box[2][0] < 1
+            if flat and abs(box[0][0] + 800) < 8 and abs(box[0][1] - 800) < 8 and box[1][1] - box[1][0] < 700:
+                # as wide as the 4:3 picture, held over its middle: both ends go out
+                stretch(ccs, c.name, model['meshes'].index(me), 0, '0', 4 / 3)
+                n += 1
+                continue
+            if not (min(abs(box[0][0] + w) for w in (800, 1067)) < 8 and abs(box[0][1]) < 8 and box[1][1] - box[1][0] > 300 and box[2][1] - box[2][0] < 1):
                 continue
             end = min(32767, round(800 / k))
             for i, p in enumerate(v):
                 if abs(p[0] * k) < 8:
                     struct.pack_into('<h', ccs.data, me.pos_off + 6 * i, end)
             n += 1
+    return n
+
+
+# tints, glows and lenses held before the camera, a little wider than the 4:3 picture, in every scene that has them
+FILTERS = {'MDL_ca_kasan_bord': 1.5, 'MDL_e07fil02': 1.5, 'MDL_e15_back13': 1.5, 'MDL_e35hik01': 1.5, 'MDL_e35syua01': 1.5,
+           'MDL_e36_flt00': 1.5, 'MDL_e36_flt01': 1.5, 'MDL_e36zua01': 1.4, 'MDL_e58air5a': 1.4,
+           'MDL_e58air5b': 1.4, 'MDL_e38img3': 1.5, 'MDL_e57zair01': 1.5, 'MDL_e58img01b': 1.5, 'MDL_e58img02g': 1.65,
+           'MDL_e58img02k': 1.3, 'MDL_e64bl00': 1.5, 'MDL_e66img03': 1.4, 'MDL_e66img04': 1.4, 'MDL_e35hik02': 1.4,
+           'MDL_e43_kaze': 1.6,
+           # their origin is on the edge that shows: (axis, end that stays, factor)
+           'MDL_e07fil01': (0, 'lo', 1.35), 'MDL_e64hili00': (1, 'hi', 1.35)}
+
+
+def filters(ccs):
+    n = 0
+    for name in {c.name for c in models(ccs)} & set(FILTERS):
+        f = FILTERS[name]
+        stretch(ccs, name, 0, *(f if isinstance(f, tuple) else (0, '0', f)))
+        n += 1
     return n
 
 
@@ -151,6 +178,10 @@ def main():
     todo = {}
     lost = set()
     for scene, fixes in table.items():
+        if scene.startswith('PL/'):         # a character's jutsu scene (DATA/ROFS/PL)
+            for x in fixes['stretch']:
+                todo.setdefault(scene + '.CCS', []).append(('stretch', x[:5]))
+            continue
         both = ['STR/' + scene[:6] + 'E' + scene[6:] + '.CCS', 'STR/' + scene + '.CCS']     # D69_20_F: D69_20E_F
         for kind in ('stretch', 'zoom', 'hide'):
             for x in fixes.get(kind, ()):
@@ -162,8 +193,12 @@ def main():
                     lost.add((scene, x[0]))
     done = 0
     names = ['STRMCMN.CCS'] + sorted('STR/' + n.upper() for n in os.listdir(os.path.join(rofs, 'STR')) if n.upper().endswith('.CCS'))
+    names += sorted(n for n in todo if n.startswith('PL/'))
+    for d in ('STR', 'PL'):
+        os.makedirs(os.path.join(before, d), exist_ok=True)
+        os.makedirs(os.path.join(wide, d), exist_ok=True)
     for name in names:       # (STRMCMN: what the scenes share)
-        if a.names and not any(name[4:].startswith(n.upper()) for n in a.names):
+        if a.names and not any(name.split('/')[-1].startswith(n.upper()) for n in a.names):
             continue
         dst, kept, none = os.path.join(wide, name), os.path.join(before, name), os.path.join(before, name + '.none')
         if not os.path.exists(kept) and not os.path.exists(none):   # the first pass's file, or that there was none
@@ -172,7 +207,7 @@ def main():
             new = False
         data, gz = ccslib.load(kept if os.path.exists(kept) else dst if new else os.path.join(rofs, name))
         ccs = ccslib.CCS(data)
-        n = boards(ccs) + sheets(ccs)
+        n = boards(ccs) + sheets(ccs) + filters(ccs)
         for kind, x in todo.get(name, ()):
             if kind == 'stretch' and not any(c.name == x[0] for c in models(ccs)):
                 continue
