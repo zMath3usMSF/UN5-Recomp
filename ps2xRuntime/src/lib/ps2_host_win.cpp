@@ -70,6 +70,19 @@ bool ps2SystemLangIsPortuguese()
 std::string ps2PickFolder(const char *) { return {}; }
 #endif
 
+void ps2OpenConsoleIfAsked()
+{
+#if defined(_WIN32)
+    // The game has no console window. PS2_CONSOLE=1 opens one with the log, for diagnosis.
+    const char *e = std::getenv("PS2_CONSOLE");
+    if (!e || *e != '1' || GetConsoleWindow() || !AllocConsole())
+        return;
+    FILE *f = nullptr;
+    freopen_s(&f, "CONOUT$", "w", stdout);
+    freopen_s(&f, "CONOUT$", "w", stderr);
+#endif
+}
+
 static std::atomic<bool> g_restart{false};
 void ps2AskRestart() { g_restart = true; }
 bool ps2RestartAsked() { return g_restart; }

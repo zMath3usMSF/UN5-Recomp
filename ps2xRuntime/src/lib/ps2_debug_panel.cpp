@@ -2593,8 +2593,8 @@ static void drawRestartPopups()
     }
 }
 
-// The 100% save is a folder of the user's (a memory card folder, as PCSX2 and mymc make): nothing of it comes with the
-// program. It is copied once to <game folder>/card100, so the original and the normal card are never written to.
+// The 100% save (a memory card folder, as PCSX2 and mymc make) comes with the program, in save100 next to it (res/save100
+// in the sources). It is copied once to <game folder>/card100, so the original and the normal card are never written to.
 static bool installCard100(std::filesystem::path from)
 {
     namespace fs = std::filesystem;
@@ -2640,8 +2640,8 @@ static void drawCard100()
         }
     }
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", ps2Tr("A second memory card with your 100% save. Your normal save is not touched:\nturn this off to have it back.",
-                                      "Um segundo memory card com o seu save 100%. O seu save normal não é alterado:\ndesligue para voltar a ele."));
+        ImGui::SetTooltip("%s", ps2Tr("A second memory card with everything unlocked. Your normal save is not touched:\nturn this off to have it back.",
+                                      "Um segundo memory card com tudo desbloqueado. O seu save normal não é alterado:\ndesligue para voltar a ele."));
     if (!g_cardError.empty())
         ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", g_cardError.c_str());
 }

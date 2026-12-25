@@ -14,7 +14,7 @@ option(PS2X_ENABLE_RUNTIME_LOGS "Enable PS2 runtime logs" ON)
 option(PS2X_ENABLE_AGRESSIVE_LOGS "Enable very verbose/agressive PS2 runtime logs" ON)
 option(PS2X_ENABLE_IOP_RPC_TRACE "Log unhandled IOP/SIF RPC trace suggestions" ON)
 option(PS2X_STRICT_RETURN_DIAGNOSTICS "Route generated JR $ra returns through runtime branch diagnostics" OFF)
-option(PS2X_SHOW_WINDOWS_CONSOLE "Show a console window for ps2EntryRunner on Windows release builds" ON)
+option(PS2X_SHOW_WINDOWS_CONSOLE "Show a console window for ps2EntryRunner on Windows release builds" OFF)
 option(PS2X_ENABLE_DEBUG_UI "Build the desktop runtime debug UI" ON)
 
 if(PS2X_ENABLE_SCCACHE)
@@ -580,6 +580,9 @@ if(WIN32)
     enable_language(RC)
     add_library(un5_icon OBJECT res/un5.rc) # apart: the C++ options are not for the resource compiler
     target_sources(ps2EntryRunner PRIVATE $<TARGET_OBJECTS:un5_icon>)
+    # The save with everything unlocked (F1 > Game) goes next to the program.
+    add_custom_command(TARGET ps2EntryRunner POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/res/save100" "$<TARGET_FILE_DIR:ps2EntryRunner>/save100")
 endif()
 if(MSVC)
     set_source_files_properties(src/lib/Kernel/pad_config.cpp src/lib/ps2_osd.cpp src/lib/ps2_runtime.cpp src/lib/ps2_host_win.cpp

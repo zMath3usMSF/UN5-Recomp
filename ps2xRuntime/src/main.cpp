@@ -16,6 +16,7 @@
 #include <cstdlib>
 void ps2DefaultVideoMode(uint32_t mode); // EeScheduler.cpp
 void ps2RestartIfAsked(); // ps2_host_win.cpp
+void ps2OpenConsoleIfAsked();
 
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -171,6 +172,7 @@ int main(int argc, char *argv[])
 #if defined(__ANDROID__)
     redirectStdioToLogcat();
 #endif
+    ps2OpenConsoleIfAsked();
     setupTerminateLogger();
 
     try

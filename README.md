@@ -28,8 +28,8 @@ In the game, **F1** opens the settings, also in both languages:
 
 * **60 / 120 fps and widescreen (16:9) are experimental**: a notice says so before they are turned on, and the game has
   to be restarted for them to apply.
-* **100% save** (Game tab): a second memory card with your own save, taken from `save100\BESLES-55605NARUTO5` next to the
-  program or from a folder you pick. Your normal save is left alone. No save comes with this repository.
+* **100% save** (Game tab): a second memory card with everything unlocked, which comes with the program in the `save100`
+  folder. Your normal save is left alone.
 * Internal resolution, HD texture packs, controls, statistics and game cheats.
 
 ---
