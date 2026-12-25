@@ -33,6 +33,7 @@ FILES = ['OPTION', 'OUGI', 'BATTLEGAUGE', 'CMN/GAUGE', 'CHARSEL1', 'ADV/ADVGAUGE
 LOADING_FILES = [f'LOADING/LOADING{i:02d}' for i in range(14)]
 FILES += LOADING_FILES
 FILES.append('MAPSEL1')
+FILES.append('ADV/ADVMAP')
 
 # model name -> factor (None = default), applied even when the heuristic misses
 FORCE = {
@@ -256,7 +257,74 @@ def widen_edge(ccs, c, m, log):
     return 1 if moved else 0
 
 
+# ADV/ADVMAP (Entire Map): the paper is one quad that ends at the 4:3 edge, with the places drawn on it, so it cannot be
+# stretched.  A second quad goes on from its right end with the texture mirrored.  The file must keep its size
+# (make_wide_patch.py): the room comes from one quad of the caps of the roll, which are above and below the screen.
+PAPER, PAPER_EXTRA, ROLL, ROLL_CAP = 'MDL_maki_02', 88.0, 'MDL_maki_01', 215.0
+VERTEX = (6, 4, 4, 4)           # position, normal + strip flag, colour, uv
+
+
+def mesh_arrays(data, me):
+    out, p = [], me.pos_off
+    for size in VERTEX:
+        out.append([bytes(data[p + size * i:p + size * (i + 1)]) for i in range(me.count)])
+        p += size * me.count
+    return out, p
+
+
+def extend_paper(data, log):
+    ccs = ccslib.CCS(data)
+    models = {c.name: c for c in ccs.models()}
+    size = len(data)
+
+    def rebuild(c, change):
+        m = ccslib.parse_model(ccs, c)
+        me = m['meshes'][0]
+        assert len(m['meshes']) == 1 and me.count % 4 == 0, c.name
+        arrays, end = mesh_arrays(data, me)
+        assert end == m['end'] == c.off + c.size, c.name
+        change(arrays, m['scale'] / 4096)
+        assert len(arrays[0]) % 4 == 0
+        new = b''.join(b''.join(a) for a in arrays)
+        struct.pack_into('<I', data, me.pos_off - 4, len(arrays[0]))
+        struct.pack_into('<I', data, c.off - 4, (me.pos_off - c.off + len(new)) // 4)
+        data[me.pos_off:end] = new
+
+    def add_strip(arrays, unit):
+        pos, uv = ([struct.unpack(f, v) for v in arrays[i]] for i, f in ((0, '<hhh'), (3, '<hh')))
+        assert len(pos) == 4 and pos[0][0] == pos[1][0] < pos[2][0] == pos[3][0]
+        dx = round(PAPER_EXTRA / unit)
+        du = round((uv[2][0] - uv[0][0]) * dx / (pos[2][0] - pos[0][0]))
+        # corners in the order of the first quad: its right side, then the new end
+        arrays[0] += [arrays[0][2], arrays[0][3]] + [struct.pack('<hhh', pos[i][0] + dx, *pos[i][1:]) for i in (2, 3)]
+        arrays[1] += arrays[1][:4]
+        arrays[2] += [arrays[2][i] for i in (2, 3, 2, 3)]
+        arrays[3] += [arrays[3][2], arrays[3][3]] + [struct.pack('<hh', uv[i][0] - du, uv[i][1]) for i in (2, 3)]
+        log(f'    {PAPER}: right end {pos[2][0]} -> {pos[2][0] + dx}, u {uv[2][0]} -> {uv[2][0] - du}')
+
+    def drop_cap(arrays, unit):
+        for i in range(len(arrays[0]) - 3):
+            flags = [v[3] for v in arrays[1][i:i + 4]]
+            after = arrays[1][i + 4][3] if i + 4 < len(arrays[1]) else 1
+            z = [struct.unpack('<hhh', v)[2] * unit for v in arrays[0][i:i + 4]]
+            if flags[0] and flags[1] and not flags[2] and not flags[3] and after and (min(z) > ROLL_CAP or max(z) < -ROLL_CAP):
+                for a in arrays:
+                    del a[i:i + 4]
+                log(f'    {ROLL}: quad {i} at z {z[0]:.0f} taken out')
+                return
+        raise ValueError('no quad off the screen')
+
+    order = sorted(((models[PAPER], add_strip), (models[ROLL], drop_cap)), key=lambda e: -e[0].off)
+    for c, change in order:     # the last one in the file first: the offsets of the other stay good
+        rebuild(c, change)
+    assert len(data) == size
+    ccslib.CCS(data)
+    return 1
+
+
 def widen(data, factor, log, base=''):
+    if base == 'ADV/ADVMAP':
+        return extend_paper(data, log)
     ccs = ccslib.CCS(data)
     changed = drop_pivot_cubes(ccs, base, log)
     for c in ccs.models():
