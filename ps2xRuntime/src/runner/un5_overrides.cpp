@@ -195,7 +195,7 @@ int un5BanditBarFar(const uint8_t *rdram, uint32_t bandit)
 }
 float g_un5AdvBandX = -224.0f;               // widescreen do ADV: x das faixas das janelas (o f28 do mod; un5_fps.cpppatch)
 
-// Widescreen em tempo real: preparo da tela (0x10eee0) monta a matriz 2D da tela (obj+0x1c0) so quando a tela e criada,
+// Widescreen em tempo real: Cam_ScreenSetup (0x10eee0) monta a matriz 2D da tela (obj+0x1c0) so quando a tela e criada,
 // com a escala X 0.75 (0x10ee48) e o deslocamento 672 (0x10f08c) do widescreen. Cada chamada fica guardada (objeto,
 // argumentos e um hash da matriz); quando o widescreen muda, o flip refaz as que ainda tem a mesma matriz.
 namespace
@@ -260,7 +260,7 @@ int g_un5CamWideScale = 0;                   // 1 durante a chamada 0x10f4f0 -> 
 unsigned g_un5WideHits[1024];                // [diag] execucoes de cada ponto do widescreen (un5_fps.cpppatch)
 uint32_t g_un5WideHitAddr[1024];
 // [diag] PS2_WIDE_LOG: com o widescreen ligado, grava em un5_wide_rects.txt (uma vez por chamador e valores) os sprites
-// 2D largos (sprite 0x1d14d0: x +0x50, y +0x54, largura +0x58, altura +0x5c) e os efeitos de tela
+// 2D largos (ccSprite::MakePacketStr 0x1d14d0: x +0x50, y +0x54, largura +0x58, altura +0x5c) e os efeitos de tela
 // (0x184e60 e cia., retangulo f12..f15) que ainda chegam com largura 512: o que falta corrigir.
 void un5WideDiag(uint32_t func, const uint8_t *rdram, R5900Context *ctx)
 {
@@ -767,7 +767,7 @@ namespace
         g_origSrdDestroy(rdram, ctx, runtime);
     }
 
-    // [UN5 diag] sprite: FUN_001d1180 fecha o pacote do sprite (textura + estado + sprites).
+    // [UN5 diag] ccSprite: FUN_001d1180 fecha o pacote do sprite (textura + estado + sprites).
     // +0x20 = quantos sprites foram adicionados; se for 0 so sai textura/estado (o que vemos no VIF1).
     PS2Runtime::RecompiledFunction g_origSpriteFlush = nullptr;
     PS2Runtime::RecompiledFunction g_origSpriteMakePacketStr = nullptr;
@@ -1365,7 +1365,7 @@ namespace
     // [UN5 video] Audio do PSS: o video so comeca (gp-0x3b0=1) quando a fila de quadros esta cheia
     // e FUN_00104430 diz que o audio pre-carregou (obj[gp-0x3d8]: +0x54 >= +0x48).
     // FUN_001046a0 e o callback de audio do demux (copia o PCM para o buffer +0x30, soma em +0x38).
-    // Diagnostico do fade de tela (efeito de fade): 0x314620 adiciona um fade, 0x313dd0 atualiza,
+    // Diagnostico do fade de tela (ccEffScFade): 0x314620 adiciona um fade, 0x313dd0 atualiza,
     // 0x3141d0 desenha os tristrips sem textura (fundo preto/branco entre as logos).
     PS2Runtime::RecompiledFunction g_origFadeAdd = nullptr;
     PS2Runtime::RecompiledFunction g_origFadeUpdate = nullptr;
@@ -3023,7 +3023,7 @@ namespace
                      m[12], m[13], m[14], m[15]);
     }
 
-    // [diag] PS2_UN5_RTP=1: sorteio em faixa (0x1810D0) = f12 * (int32 genrand / 2^31) em double por software; o resultado nunca passa de |f12|.
+    // [diag] PS2_UN5_RTP=1: ccRandRange (0x1810D0) = f12 * (int32 genrand / 2^31) em double por software; o resultado nunca passa de |f12|.
     PS2Runtime::RecompiledFunction g_origRandRange = nullptr;
     void un5RandRangeTraced(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
