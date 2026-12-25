@@ -257,10 +257,11 @@ def widen_edge(ccs, c, m, log):
     return 1 if moved else 0
 
 
-# ADV/ADVMAP (Entire Map): the paper is one quad that ends at the 4:3 edge, with the places drawn on it, so it cannot be
-# stretched.  A second quad goes on from its right end with the texture mirrored.  The file must keep its size
+# ADV/ADVMAP (Entire Map): the paper is one quad that ends at the 4:3 edge, without an outline there.  In 16:9 the map
+# stays as it is, centred (the scene's camera moves), and a black line closes its right end.  The file must keep its size
 # (make_wide_patch.py): the room comes from one quad of the caps of the roll, which are above and below the screen.
-PAPER, PAPER_EXTRA, ROLL, ROLL_CAP = 'MDL_maki_02', 88.0, 'MDL_maki_01', 215.0
+PAPER, OUTLINE, ROLL, ROLL_CAP = 'MDL_maki_02', 2.5, 'MDL_maki_01', 215.0
+MAP_CAMERA, MAP_CAMERA_X = 'ANM_advmap_ca', -28.3      # half of what the left margin has more than the right one
 VERTEX = (6, 4, 4, 4)           # position, normal + strip flag, colour, uv
 
 
@@ -272,7 +273,7 @@ def mesh_arrays(data, me):
     return out, p
 
 
-def extend_paper(data, log):
+def centre_map(data, log):
     ccs = ccslib.CCS(data)
     models = {c.name: c for c in ccs.models()}
     size = len(data)
@@ -290,17 +291,16 @@ def extend_paper(data, log):
         struct.pack_into('<I', data, c.off - 4, (me.pos_off - c.off + len(new)) // 4)
         data[me.pos_off:end] = new
 
-    def add_strip(arrays, unit):
+    def add_outline(arrays, unit):
         pos, uv = ([struct.unpack(f, v) for v in arrays[i]] for i, f in ((0, '<hhh'), (3, '<hh')))
         assert len(pos) == 4 and pos[0][0] == pos[1][0] < pos[2][0] == pos[3][0]
-        dx = round(PAPER_EXTRA / unit)
-        du = round((uv[2][0] - uv[0][0]) * dx / (pos[2][0] - pos[0][0]))
+        dx, black = round(OUTLINE / unit), max(v for u, v in uv)        # the texture's last rows are the black outline
         # corners in the order of the first quad: its right side, then the new end
         arrays[0] += [arrays[0][2], arrays[0][3]] + [struct.pack('<hhh', pos[i][0] + dx, *pos[i][1:]) for i in (2, 3)]
         arrays[1] += arrays[1][:4]
         arrays[2] += [arrays[2][i] for i in (2, 3, 2, 3)]
-        arrays[3] += [arrays[3][2], arrays[3][3]] + [struct.pack('<hh', uv[i][0] - du, uv[i][1]) for i in (2, 3)]
-        log(f'    {PAPER}: right end {pos[2][0]} -> {pos[2][0] + dx}, u {uv[2][0]} -> {uv[2][0] - du}')
+        arrays[3] += [struct.pack('<hh', 128, black)] * 4
+        log(f'    {PAPER}: outline {dx} wide at the right end {pos[2][0]}')
 
     def drop_cap(arrays, unit):
         for i in range(len(arrays[0]) - 3):
@@ -314,7 +314,14 @@ def extend_paper(data, log):
                 return
         raise ValueError('no quad off the screen')
 
-    order = sorted(((models[PAPER], add_strip), (models[ROLL], drop_cap)), key=lambda e: -e[0].off)
+    cam = next(c for c in ccs.chunks if c.name == MAP_CAMERA)
+    keys = [q for kind, q, _ in ccslib.anim_subchunks(ccs, cam) if kind == 0x0503]
+    for q in keys:
+        assert struct.unpack_from('<f', data, q + 8)[0] == 0.0, MAP_CAMERA
+        struct.pack_into('<f', data, q + 8, MAP_CAMERA_X)
+    log(f'    {MAP_CAMERA}: x {MAP_CAMERA_X} in {len(keys)} keys')
+
+    order = sorted(((models[PAPER], add_outline), (models[ROLL], drop_cap)), key=lambda e: -e[0].off)
     for c, change in order:     # the last one in the file first: the offsets of the other stay good
         rebuild(c, change)
     assert len(data) == size
@@ -324,7 +331,7 @@ def extend_paper(data, log):
 
 def widen(data, factor, log, base=''):
     if base == 'ADV/ADVMAP':
-        return extend_paper(data, log)
+        return centre_map(data, log)
     ccs = ccslib.CCS(data)
     changed = drop_pivot_cubes(ccs, base, log)
     for c in ccs.models():
