@@ -76,7 +76,7 @@ std::thread g_worker;
 bool g_pt = false;
 int g_phase = 0, g_percent = 0;
 std::atomic<bool> g_hostfsInstall{true}; // this installation also extracts DATA.CVM (for the progress bar only)
-bool g_error = false;
+bool g_error = false, g_wideOnly = false;
 std::wstring g_status;
 float g_scale = 1.0f;
 std::vector<Button> g_buttons;
@@ -371,8 +371,6 @@ const wchar_t *phaseText(int phase)
 {
     if (phase == 1)
         return T(L"Verifying every file of the disc...", L"Verificando todos os arquivos do disco...");
-    if (phase == 4)
-        return T(L"Preparing the widescreen files...", L"Preparando os arquivos do widescreen...");
     return T(L"Installing the game...", L"Instalando o jogo...");
 }
 
@@ -543,6 +541,7 @@ void startInstall(const fs::path &iso)
     if (g_worker.joinable())
         g_worker.join();
     g_busy = true;
+    g_wideOnly = false;
     g_phase = 1;
     g_percent = 0;
     g_cancelReq = false;
@@ -578,7 +577,8 @@ void onPlay()
         g_percent = 0;
         g_cancelReq = false;
         refreshUi();
-        setStatus(phaseText(4));
+        setStatus(phaseText(2));
+        g_wideOnly = true;
         g_worker = std::thread([] {
             std::string err;
             makeWide(err); // the game runs without them too
@@ -734,14 +734,20 @@ LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_APP_PROGRESS:
     {
         const int phase = static_cast<int>(l), pct = static_cast<int>(w);
-        // Installing: the disc's files (~26% of the bytes) and DATA.CVM (~74%) on one bar; without loose files only phase 2.
-        g_percent = phase == 2 ? (g_hostfsInstall ? pct * 26 / 100 : pct) : phase == 3 ? 26 + pct * 74 / 100 : pct;
+        // Installing on one bar: the disc's files (25%), DATA.CVM (70%), the widescreen copies (5%). Without loose files
+        // there is only phase 2; from Play there is only phase 4.
+        if (phase == 2)
+            g_percent = g_hostfsInstall ? pct * 25 / 100 : pct;
+        else if (phase == 3)
+            g_percent = 25 + pct * 70 / 100;
+        else if (phase == 4)
+            g_percent = g_wideOnly ? pct : 95 + pct * 5 / 100;
+        else
+            g_percent = pct;
         const int step = phase == 1 ? 1 : 2;
-        static int s_shown = 0;
-        if (g_busy && (step != g_phase || (phase == 4) != (s_shown == 4)))
+        if (g_busy && step != g_phase)
         {
             g_phase = step;
-            s_shown = phase;
             setStatus(phaseText(phase));
         }
         redraw();
