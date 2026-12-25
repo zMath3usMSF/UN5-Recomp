@@ -108,7 +108,7 @@ namespace
         return leaf.string();
     }
 
-    // Mesmo formato dos wrappers gerados (ex. ChangeThreadPriority_0x15e930): o pc volta para o ra antes do
+    // Mesmo formato dos wrappers gerados (ex. FUN_0015e930_0x15e930): o pc volta para o ra antes do
     // handler. O handler cru deixava o pc no endereco da funcao; se a thread era preemptada no checkpoint do
     // JAL (dispatchGuestBranch), o escalonador retomava nesse pc e chamava o handler de novo para sempre
     // (UN5: thread 6 presa em scePadRead, jogo a 0 fps).

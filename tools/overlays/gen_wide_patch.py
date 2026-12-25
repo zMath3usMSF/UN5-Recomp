@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gen_wide_patch.py -- gera o bloco de widescreen do un5_fps.cpppatch a partir do mod do usuario (UN6).
+"""gen_wide_patch.py -- gera o bloco de widescreen do un5_fps.cpppatch a partir do mod (UN6).
 
 O widescreen do mod mexe no ELF e nos overlays BTL (luta) e ADV (modo aventura/RPG) de tres jeitos:
   1. o linker.asm atual (fonte em C): fixScrenFx / fixGlobalScrenFx chamados em ~150 lugares do ELF e do BTL;
@@ -228,7 +228,7 @@ def find_lwc1(img, target):
 def build(g, linker):
     o, m = g.o, g.m
     g.text(BEGIN,
-           "# Widescreen do mod do usuario (UN6) sem a memoria extra dele: a escala X da HUD (0.75) fica em 0x10ee48 acima e",
+           "# Widescreen do mod (UN6) sem a memoria extra dele: a escala X da HUD (0.75) fica em 0x10ee48 acima e",
            "# no objeto de tela (un5_overrides.cpp); aqui o resto, do ELF e dos overlays BTL (luta) e ADV (aventura).",
            "",
            "# Motor: 0x10deb0 largura 512 -> 688, 0x10f08c 512 -> 672 (projecao), 0x10f5f8 escala X 0.75",
@@ -247,7 +247,7 @@ def build(g, linker):
         g.lui("ELF", a)
     g.check("ELF", 0x1A4374, orig=0x0C0429AC, mod=0)
     g.emit("before", "ELF", 0x10A6B0, "if (un5WideOn() && GPR_U32(ctx, 31) == 0x1A437Cu) { ctx->pc = GPR_U32(ctx, 31); return; }")
-    g.text("# Cam_ScreenSetup (0x10eee0) monta a matriz 2D da tela so na criacao: cada chamada fica guardada e o flip a refaz",
+    g.text("# preparo da tela (0x10eee0) monta a matriz 2D da tela so na criacao: cada chamada fica guardada e o flip a refaz",
            "# quando o widescreen muda (un5_overrides.cpp), para valer em tempo real.")
     g.emit("before", "ELF", 0x10EEE0, "un5WideScreenSetupBegin(ctx);")
     g.check("ELF", 0x10F190, orig=0xDFBF0010)
@@ -496,7 +496,7 @@ def main():
     text = text.rstrip("\n") + "\n"
     decl = ("int un5WideOn();                                                                // src/runner/un5_overrides.cpp: widescreen ligado (F1 > Video)\n"
             "extern float g_un5AdvBandX;                                                     // src/runner/un5_overrides.cpp: x das faixas do ADV (o f28 do mod)\n"
-            "void un5WideScreenSetupBegin(R5900Context *ctx);                                // src/runner/un5_overrides.cpp: guarda as chamadas de Cam_ScreenSetup\n"
+            "void un5WideScreenSetupBegin(R5900Context *ctx);                                // src/runner/un5_overrides.cpp: guarda as chamadas de preparo da tela\n"
             "void un5WideScreenSetupEnd(const uint8_t *rdram);\n"
             "void un5WideIconScaleY(uint8_t *rdram, R5900Context *ctx);                       // src/runner/un5_overrides.cpp: matriz de tela dos icones\n"
             "void un5WideIconCenterY(uint8_t *rdram, R5900Context *ctx);\n"

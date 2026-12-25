@@ -2102,7 +2102,7 @@ namespace ps2_stubs
         const uint32_t allocResult = runtime ? runtime->guestMalloc(0x600, 8u) : (uVar3 + 0x200u);
         mpegGuestWrite32(rdram, uVar3 + 0x44, allocResult);
 
-        // param_1[0..2] = 0; param_1[4..0xe] = 0xffffffff/0 as per decompilation
+        // param_1[0..2] = 0; param_1[4..0xe] = 0xffffffff/0
         mpegGuestWrite32(rdram, param_1 + 0x00, 0);
         mpegGuestWrite32(rdram, param_1 + 0x04, 0);
         mpegGuestWrite32(rdram, param_1 + 0x08, 0);

@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdlib>
 void ps2DefaultVideoMode(uint32_t mode); // EeScheduler.cpp
+void ps2RestartIfAsked(); // ps2_host_win.cpp
 
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -240,6 +241,7 @@ int main(int argc, char *argv[])
 #endif
         std::cout.flush();
         std::cerr.flush();
+        ps2RestartIfAsked(); // F1: an option that needs the game to start again
         std::_Exit(0);
     }
     catch (const std::exception &e)

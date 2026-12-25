@@ -2,6 +2,7 @@
 // direita: velocidade, GS, resolucao, hardware, CPU/GPU; embaixo a direita: patches e configuracoes; embaixo a
 // esquerda: controles e texturas HD), com a fonte do OSD do PCSX2 (Roboto Mono Medium, embutida) e um fundo escuro
 // meio transparente atras de cada bloco. Numeros atualizados a cada meio segundo.
+#include "ps2_ui_lang.h"
 #include "ps2_osd.h"
 #include "ps2_video_settings.h"
 #include "ps2_pad_config.h"
@@ -54,26 +55,26 @@ namespace
 {
     struct ItemInfo
     {
-        const char *key, *label;
+        const char *key, *label, *labelPt;
     };
     constexpr ItemInfo kItems[kOsdItemCount] = {
-        {"speed", "Porcentagem de velocidade"},
-        {"fps", "FPS"},
-        {"vps", "VPS"},
-        {"resolution", "Resolucao"},
-        {"gs_stats", "Estatisticas do GS"},
-        {"cpu", "Uso da CPU"},
-        {"gpu", "Uso da GPU"},
-        {"indicators", "Indicadores de status"},
-        {"gpu_debug", "Informacoes de depuracao da GPU"},
-        {"gpu_pipeline", "Estatisticas do pipeline da GPU"},
-        {"shaders", "Compilacao de shaders"},
-        {"hardware", "Informacoes de hardware"},
-        {"version", "Versao do recomp"},
-        {"settings", "Configuracoes"},
-        {"fixes", "Correcoes (patches)"},
-        {"inputs", "Entradas"},
-        {"texreplace", "Status da substituicao de texturas"},
+        {"speed", "Speed percentage", "Porcentagem de velocidade"},
+        {"fps", "FPS", "FPS"},
+        {"vps", "VPS", "VPS"},
+        {"resolution", "Resolution", "Resolução"},
+        {"gs_stats", "GS statistics", "Estatísticas do GS"},
+        {"cpu", "CPU usage", "Uso da CPU"},
+        {"gpu", "GPU usage", "Uso da GPU"},
+        {"indicators", "Status indicators", "Indicadores de status"},
+        {"gpu_debug", "GPU debug information", "Informações de depuração da GPU"},
+        {"gpu_pipeline", "GPU pipeline statistics", "Estatísticas do pipeline da GPU"},
+        {"shaders", "Shader compilation", "Compilação de shaders"},
+        {"hardware", "Hardware information", "Informações de hardware"},
+        {"version", "Version", "Versão"},
+        {"settings", "Settings", "Configurações"},
+        {"fixes", "Fixes (patches)", "Correções (patches)"},
+        {"inputs", "Inputs", "Entradas"},
+        {"texreplace", "Texture replacement status", "Status da substituição de texturas"},
     };
 
     bool on(int item) { return g_ps2OsdItems[item].load(std::memory_order_relaxed); }
@@ -210,7 +211,7 @@ namespace
         if (name == "GifThread")
             return "GIF";
         if (tid == mainTid)
-            return "Janela";
+            return "Window";
         return nullptr;
     }
 
@@ -308,7 +309,7 @@ namespace
             const double cyclesPerSec = s_tsc0 && tsc > s_tsc0 ? (tsc - s_tsc0) / secs : 0.0;
             s_tsc0 = tsc;
             const double perFrame = std::max(1.0, frames);
-            static const char *kOrder[] = {"EE", "GS", "VU", "GIF", "Janela"};
+            static const char *kOrder[] = {"EE", "GS", "VU", "GIF", "Window"};
             double pct[5] = {}, ms[5] = {};
             bool seen[5] = {};
             std::unordered_map<uint32_t, uint64_t> next;
@@ -347,14 +348,14 @@ namespace
     {
         switch (mask)
         {
-        case 1u << 4: return "Cima";
-        case 1u << 6: return "Baixo";
-        case 1u << 7: return "Esq";
-        case 1u << 5: return "Dir";
+        case 1u << 4: return ps2Tr("Up", "Cima");
+        case 1u << 6: return ps2Tr("Down", "Baixo");
+        case 1u << 7: return ps2Tr("Left", "Esq");
+        case 1u << 5: return ps2Tr("Right", "Dir");
         case 1u << 14: return "X";
         case 1u << 13: return "O";
-        case 1u << 15: return "Quadrado";
-        case 1u << 12: return "Triangulo";
+        case 1u << 15: return ps2Tr("Square", "Quadrado");
+        case 1u << 12: return ps2Tr("Triangle", "Triangulo");
         case 1u << 10: return "L1";
         case 1u << 11: return "R1";
         case 1u << 8: return "L2";
@@ -369,7 +370,7 @@ namespace
 }
 
 const char *ps2OsdItemKey(int item) { return item >= 0 && item < kOsdItemCount ? kItems[item].key : ""; }
-const char *ps2OsdItemLabel(int item) { return item >= 0 && item < kOsdItemCount ? kItems[item].label : ""; }
+const char *ps2OsdItemLabel(int item) { return item >= 0 && item < kOsdItemCount ? ps2Tr(kItems[item].label, kItems[item].labelPt) : ""; }
 
 std::atomic<void (*)()> g_ps2OsdGsIdleFn{nullptr};
 void ps2OsdGsIdle()
@@ -442,7 +443,7 @@ void ps2OsdDraw(PS2Runtime *rt, int presentW, int presentH, bool paused)
     // ---- canto de cima, a direita
     std::vector<Line> tr;
     if (on(kOsdIndicators) && paused)
-        tr.push_back({"|| PAUSADO  (P continua, F7 avanca 1 vsync)", yellow});
+        tr.push_back({ps2Tr("|| PAUSED  (P goes on, F7 steps 1 vsync)", "|| PAUSADO  (P continua, F7 avanca 1 vsync)"), yellow});
     {
         std::string l;
         auto sep = [&l] { if (!l.empty()) l += " | "; };
@@ -471,7 +472,7 @@ void ps2OsdDraw(PS2Runtime *rt, int presentW, int presentH, bool paused)
                           s.batches, s.newTex, s.uploads, s.downloads, s.copies),
                       white});
     if (on(kOsdGpuDebug))
-        tr.push_back({fmt("TEX: %llu MB (%llu) | TGT: %llu MB (%llu) | Escala: %dx", (unsigned long long)s.texMB,
+        tr.push_back({fmt("TEX: %llu MB (%llu) | TGT: %llu MB (%llu) | Scale: %dx", (unsigned long long)s.texMB,
                           (unsigned long long)s.texCount, (unsigned long long)s.tgtMB, (unsigned long long)s.tgtCount,
                           vs.activeScale.load()),
                       white});
@@ -486,7 +487,7 @@ void ps2OsdDraw(PS2Runtime *rt, int presentW, int presentH, bool paused)
     }
     if (on(kOsdCpu))
         for (const Snapshot::Cpu &c : s.cpu)
-            tr.push_back({fmt("%s: %.1f%% (%.2fms)", c.label, c.pct, c.ms), white});
+            tr.push_back({fmt("%s: %.1f%% (%.2fms)", std::strcmp(c.label, "Window") ? c.label : ps2Tr("Window", "Janela"), c.pct, c.ms), white});
     if (on(kOsdGpu))
         tr.push_back({s.gpuValid ? fmt("GPU: %.1f%% (%.2fms)", s.gpuPct, s.gpuMs) : std::string("GPU: --"), white});
     if (on(kOsdGpuPipe) && s.pipeValid)
@@ -525,7 +526,7 @@ void ps2OsdDraw(PS2Runtime *rt, int presentW, int presentH, bool paused)
         const int aspect = vs.aspect.load();
         std::string l = fmt("%s | FPS=%d | IR=%d | AR=%s | %s | VSYNC=%d | HD=%d | DD=%dx", modeName,
                             vs.activeFps.load() > 0 ? vs.activeFps.load() : vs.fps.load(), vs.activeScale.load(),
-                            aspect == kPs2Aspect16x9 ? "16:9" : aspect == kPs2AspectStretch ? "Esticar" : "4:3",
+                            aspect == kPs2Aspect16x9 ? "16:9" : aspect == kPs2AspectStretch ? ps2Tr("Stretch", "Esticar") : "4:3",
                             vs.linearFilter.load() ? "Bilinear" : "Nearest", g_ps2HostVsync.load() ? 1 : 0,
                             ps2TexReplaceSettings().replace.load() ? 1 : 0, g_ps2DrawDist.load());
         br.push_back({l, grey});

@@ -14,7 +14,7 @@ int un5BanditBarFar(const uint8_t *rdram, uint32_t bandit);                    /
 uint32_t un5DrawDistBits(float base);                                           // src/runner/un5_overrides.cpp: draw distance (F1 > Game)
 int un5WideOn();                                                                // src/runner/un5_overrides.cpp: widescreen ligado (F1 > Video)
 extern float g_un5AdvBandX;                                                     // src/runner/un5_overrides.cpp: x das faixas do ADV (o f28 do mod)
-void un5WideScreenSetupBegin(R5900Context *ctx);                                // src/runner/un5_overrides.cpp: guarda as chamadas de Cam_ScreenSetup
+void un5WideScreenSetupBegin(R5900Context *ctx);                                // src/runner/un5_overrides.cpp: guarda as chamadas de preparo da tela
 void un5WideScreenSetupEnd(const uint8_t *rdram);
 extern int g_un5CamWideScale;                                                   // src/runner/un5_overrides.cpp: cameras com a escala 0.75
 void un5WideCamScaleSet(uint32_t obj);
@@ -31,6 +31,7 @@ extern unsigned g_un5WideHits[];                                                
 extern uint32_t g_un5WideHitAddr[];
 #define un5WideHit(n, a) (++g_un5WideHits[n], g_un5WideHitAddr[n] = (a))
 extern uint32_t g_un5ScreenObj;                                                // src/runner/un5_overrides.cpp: objeto de tela (escala em +0x274/+0x278)
+extern int g_un5FpsHit;
 extern int g_un5FpsShift;                                                // src/runner/un5_fps.cpp
 extern int g_un5FpsActorDt;                                              // src/runner/un5_fps.cpp
 uint32_t un5FpsActorDtBits(uint32_t bits);                               // src/runner/un5_fps.cpp
@@ -45,12 +46,16 @@ int un5FpsCmdWindow(int w);                                              // src/
 void un5DashLog(const uint8_t *rdram, uint32_t ch);                     // [diag] PS2_UN5_DASHLOG
 uint32_t un5EvSpeedBits(int perFrame);                                  // src/runner/un5_fps.cpp
 extern int g_un5FpsEv;                                                   // src/runner/un5_fps.cpp       // src/runner/un5_fps.cpp
+extern int g_un5FpsNest;
 extern int g_un5FpsAnimFull;                                             // src/runner/un5_fps.cpp: sem o fator
 extern int g_un5FpsWidgetNow;                                            // src/runner/un5_fps.cpp: widget 2D anda agora
 void un5FpsWidgetTick(uint32_t obj);                                     // src/runner/un5_fps.cpp
 float un5FpsWidgetScale();                                               // src/runner/un5_fps.cpp: 1/k
 int un5FpsMoveLate(uint8_t *rdram, uint32_t fallback, uint32_t block, int32_t n); // src/runner/un5_fps.cpp
+bool un5FpsOnce(uint32_t site, uint32_t obj);                             // src/runner/un5_fps.cpp: once per 30 fps frame
 int un5FpsFrameStep();                                                   // src/runner/un5_fps.cpp: 1 = anda neste quadro
+// (inside the whole-step update of the thrown things, g_un5FpsActorDt 0, the age already counts 30 fps frames)
+int un5FpsWidgetHeld(const uint8_t *rdram, uint32_t obj);                // src/runner/un5_fps.cpp: 1 = not updated in this vsync
 void un5FpsLeeDiag(uint8_t *rdram, uint32_t c);                          // [diag] PS2_UN5_LEELOG (slot 2 do id 0x43)
 int un5FpsEtcShift();                                                    // src/runner/un5_fps.cpp: shift no overlay ETC ([diag] PS2_UN5_FPS_ETC=0 -> 0)
 int un5FpsEtcStep();
@@ -58,20 +63,41 @@ int un5FpsMapSw(int bit);                                                // 0x23
 int un5FpsFxStep(uint32_t ra);                                           // src/runner/un5_fps.cpp: gerenciador de efeitos anda agora
 int un5FpsHitStep();                                                     // src/runner/un5_fps.cpp: 1 = pipeline de hit anda neste vsync
 void un5FpsLoopWrap(uint8_t *rdram, uint32_t c, uint32_t newFrame, uint32_t oldFrame); // src/runner/un5_fps.cpp
+void un5FpsCutInAnim(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
 uint32_t un5FpsLoopDelta(uint8_t *rdram, uint32_t c, uint32_t m, uint32_t delta);
+int32_t un5FpsMashBits(uint32_t block, uint32_t bits);
+void un5FpsActorUpdate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+int un5FpsActorAnimHeld();
+int un5FpsActorGone();
+int un5FpsFrameStep();
+void un5FpsAnimEnded(const uint8_t *rdram, uint32_t c);
+uint32_t un5FpsScaleBits(uint32_t f);
 int un5FpsHbLatch(const uint8_t *rdram, uint32_t c, uint32_t slot, uint32_t idx, int on);                 // src/runner/un5_fps.cpp: hitbox ligado no grupo de 30 fps
-extern int g_un5FpsSkill;                                                // src/runner/un5_fps.cpp: jutsus (ccSkill) no acumulador 1/k
+void un5FpsHbPrev(uint8_t *rdram, uint32_t block, int begin);
+extern int g_un5FpsSkill;                                                // src/runner/un5_fps.cpp: jutsus (jutsu) no acumulador 1/k
 int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t skill, int full); // src/runner/un5_fps.cpp: 1 = desenrolando
 void un5FpsSkillDiag(uint8_t *rdram, int tag, uint32_t skill, uint32_t a1, uint32_t a2, uint32_t a3); // [diag] PS2_UN5_SKILLLOG
 void un5FpsSkillClock(uint8_t *rdram, uint32_t skill, int hide);           // src/runner/un5_fps.cpp: modo 3
 int un5FpsSkillClockHold();
 int un5FpsSkillForceFull(uint32_t skill);
 void un5FpsSkillForceNow(uint32_t skill);
+void un5FpsSkillTrigger(uint32_t skill, int which, uint32_t held, uint32_t asked);
 void un5FpsSkillNew(uint32_t skill);
 void un5FpsSkillObjHitPre(uint8_t *rdram, uint32_t victim);
 void un5FpsObjTrack(uint32_t obj, uint32_t skill);                                       // src/runner/un5_fps.cpp: objeto de jutsu a 30 Hz
 int un5FpsObjRun(uint32_t obj, int site);                                 // 1 = roda (no maximo 1 vez a cada k quadros)
 int un5FpsObjRanNow(uint32_t obj, int site);
+void un5FpsPushBegin(uint8_t *rdram, uint32_t skill);
+void un5FpsHitboxPlace(uint8_t *rdram, uint32_t fighter, uint32_t center);
+void un5FpsSkillSpheres(uint8_t *rdram, uint32_t skill);
+void un5FpsPushEnd(uint8_t *rdram, uint32_t skill);
+bool un5FpsPushOn();
+float un5FpsPushScale();
+void un5FpsVelFighter(uint32_t fighter);
+float un5FpsVelLerp(uint32_t field, float c, uint32_t ra);
+int un5FpsVelGravity(uint32_t field);
+float un5FpsVelRaw(const uint8_t *rdram, uint32_t field, float v);
+int un5FpsBodyPush();
 int un5FpsObjTracked(uint32_t obj);
 int un5FpsObjOwned(uint32_t obj);                                         // furacao (criado por 0x8662e4)
 void un5FpsObjTargetSync(uint8_t *rdram, uint32_t obj, int run);         // alvo do objeto: hit delay como em 30 fps
@@ -80,21 +106,30 @@ void un5FpsObjAnimOpen(uint8_t *rdram, uint32_t obj, int base);
 float un5FpsCharDt(uint8_t *rdram, uint32_t ch);                          // 1AC do personagem (1.0 sem)          // animacao do objeto anda o quadro inteiro
 int un5FpsObjBegin(uint32_t obj);
 void un5FpsObjEnd();
-int un5FpsObjStep(uint8_t *rdram, uint32_t obj); // src/runner/un5_fps.cpp: 1 = logica do objeto roda neste quadro
 void un5FpsObjDiag(uint8_t *rdram, uint32_t fn, uint32_t obj, uint32_t ra); // src/runner/un5_fps.cpp: [diag]
 void un5FpsSkillSeekNote(uint8_t *rdram, uint32_t motion, uint32_t target, uint32_t flags, uint32_t ra);
 extern int g_un5FpsSkillRec;                                             // src/runner/un5_fps.cpp: grava os avancos de animacao do tick
 int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t a2, uint32_t ra);
 extern int g_un5AnimLog;                                                 // src/runner/un5_fps.cpp: [diag] PS2_UN5_ADVLOG
 void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t sp);
+#ifndef UN5_FPS_PRELUDE // the unity build joins many of these files
+#define UN5_FPS_PRELUDE
+float un5FpsGridAcc(const uint8_t *rdram, uint32_t accAddr, float dt, bool first = false);
+int un5FpsObjStep(uint8_t *rdram, uint32_t obj, int first = 0); // src/runner/un5_fps.cpp: 1 = logica do objeto roda neste quadro
+int un5FpsFrameStep();
+static inline int un5ItemAge(int c) { return g_un5FpsShift == 0 || g_un5FpsActorDt == 0 ? c : un5FpsFrameStep() ? c >> g_un5FpsShift : -1; }
+static inline int un5TrackLife(int n) { return n < 2 ? n : n << g_un5FpsShift; }
+static inline int un5TrackPoints(int n) { return n < 2 ? n : ((n - 1) << g_un5FpsShift) + 1; }
+static inline int un5TrackSub(int n) { const int s = ((n + 1) >> g_un5FpsShift) - 1; return s < 0 ? 0 : s; }
+#endif
 %end
 
-# Disp_SetVsyncsPerFrame (sb $a0, 1($v1)): o jogo pede n vsyncs por quadro (1 nos menus/filmes, 2 no jogo); o controle
+# setter de vsyncs por quadro (sb $a0, 1($v1)): o jogo pede n vsyncs por quadro (1 nos menus/filmes, 2 no jogo); o controle
 # devolve o que vale agora (1 para 60/120 fps no jogo, 2 nos UJ).
 @replace 0x1076b8
     WRITE8(ADD32(GPR_U32(ctx, 3), 1), (uint8_t)un5FpsVsyncsPerFrame(GPR_U32(ctx, 3), GPR_U32(ctx, 4) & 0xFFu));
 
-# Repeticao do controle (Pad_Update 0x113910, chamado pelo flip uma vez por quadro do jogo; porta: +0x64 segurado,
+# Repeticao do controle (leitura do controle 0x113910, chamado pelo flip uma vez por quadro do jogo; porta: +0x64 segurado,
 # +0x68 gatilho, +0x70 repeticao, +0x74 anterior, +0x44 contador): segurando o mesmo botao, a repeticao sai no aperto,
 # depois de 15 quadros e entao a cada quadro. Os menus andam o cursor pela repeticao: a 60/120 ficava 2x/4x rapido.
 # Agora espera 15*k quadros (0,5 s) e repete a cada k quadros (30 por segundo), como a 30 fps.
@@ -280,7 +315,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     ctx->f[0] = ctx->f[1] - ctx->f[0] / (float)(1 << g_un5FpsShift);
 
 # Widescreen: a roda de modos (desenho 0x396460: escala 0.95, giro, translacao (-140, 50, 0) de 0x5b8a40) usa os valores
-# do mod do usuario (UN6 SLUS_556.06.ELF: 0x5b8a40 = -156, 0x5b8a44 = 24).
+# do mod (UN6 SLUS_556.06.ELF: 0x5b8a40 = -156, 0x5b8a44 = 24).
 @replace 0x396498
     { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 2), 0xFFFF8A40u)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[3] = un5WideOn() ? -156.0f : f; }
 @replace 0x3964a0
@@ -340,7 +375,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @replace 0x398bb0
     { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 4), 0)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[0] = f; }
     ctx->f[13] = ctx->f[13] / (float)(1 << g_un5FpsShift);
-# Janela de menu (ccMenuWindow, usada nos menus do jogo todo): abrir/fechar conta +0x46 de N (+0x48) ate 0 por quadro
+# Janela de menu (classe de janela, usada nos menus do jogo todo): abrir/fechar conta +0x46 de N (+0x48) ate 0 por quadro
 # (0x390c10, progresso (N - resto) / N); setters 0x390a50 (abrir) e 0x390a90 (fechar) passam N*k. O pisca +0x4A
 # (0x390870, vai e volta 0..9) anda 1 a cada k quadros.
 @replace 0x390a50
@@ -552,7 +587,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsEtcStep() ? 1u : 0u));
 @replace ETC:0x6c9388
     SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsEtcStep() ? 1u : 0u));
-# Fade de tela global (ccScFade, objeto gp-0x38C): cada fade tem contador (+6) e duracao (+8) em quadros e "acabou"
+# Fade de tela global (fade global, objeto gp-0x38C): cada fade tem contador (+6) e duracao (+8) em quadros e "acabou"
 # (0x184f30) quando contador >= duracao; as telas trocam quando o fade acaba. A 60/120 o fade acabava k vezes antes e
 # cortava as animacoes da transicao (Collection voltando de Characters: o pincel 0xb77da0 parava na metade, fundo
 # meio apagado; a 120 corte seco). Achado com PS2_UN5_MOTLOG + F10. Duracao x k nos que iniciam (0x184e60, 0x184d20,
@@ -631,16 +666,28 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     if (g_un5FpsSkillRec) // tick de jutsu: grava (motion $s5, delta, $fp, ra salvo) e completa o passo adiantado nos parciais
         SET_GPR_S32(ctx, 18, un5FpsSkillAnimNote(rdram, GPR_U32(ctx, 21), GPR_U32(ctx, 5), GPR_U32(ctx, 30), READ32(ADD32(GPR_U32(ctx, 29), 0x90))));
 
-# 0x1bfd70 (move $s1, $a1): quantidade em quadros, multiplicada pelo fator.
-@replace 0x1bfd88
-    SET_GPR_S32(ctx, 17, (int32_t)(GPR_U32(ctx, 5) << (g_un5FpsAnimFull ? 0 : g_un5FpsShift)));
+# 0x1bfd70(motion, frame, flags) puts an animation at a frame: it goes on from the frame it is at ($v1; 0 when the new one is
+# behind) by the difference, which 0x1bf9a0 divides by k: the difference is what is multiplied. (The target itself, as it was,
+# is only right from 0: a jutsu that looks one frame ahead and comes back, 0x790000, ran its throw of 93 frames in 8 vsyncs.)
+@after 0x1bfe5c
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << (g_un5FpsAnimFull ? 0 : g_un5FpsShift)));
+@after 0x1bfd88
     un5FpsSkillSeekNote(rdram, GPR_U32(ctx, 4), GPR_U32(ctx, 5), GPR_U32(ctx, 6), READ32(ADD32(GPR_U32(ctx, 29), 0x30))); // [diag]
+
+# The scene of a throw (Chouji's) looks one frame ahead (0x78ff60) and comes back (0x790080), from the whole
+# frame +0x98: the part of a frame it had walked (+0xF0, 8.8) was lost at each call and the scene took 3 s more.
+@after BTL:0x79001c
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) | (READ32(ADD32(GPR_U32(ctx, 4), 0xF0)) & 0xFFu)));
+@after BTL:0x790114
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) | (READ32(ADD32(GPR_U32(ctx, 4), 0xF0)) & 0xFFu)));
 
 # Chamadas do avanco que ja passam o delta inteiro (delay slot vazio do jal 0x1bf9a0): compensam a divisao.
 @before 0x255b40
     SET_GPR_S32(ctx, 5, (int32_t)un5FpsLoopDelta(rdram, GPR_U32(ctx, 16), GPR_U32(ctx, 17), GPR_U32(ctx, 5) << g_un5FpsShift));
 # Volta da animacao num vsync do meio (+0x98 novo < +0xB92): fica em 0 ate o fim do quadro de 30 fps (un5FpsLoopDelta
 # acima), como o quadro 0 inteiro do 30 fps. Os golpes que contam voltas (+0xB97: Bola Bola Bola do Lee TS) duravam menos.
+@before 0x255c1c
+    un5FpsAnimEnded(rdram, GPR_U32(ctx, 16));
 @before 0x255b80
     un5FpsLoopWrap(rdram, GPR_U32(ctx, 16), GPR_U32(ctx, 3), GPR_U32(ctx, 4));
 # Tela de loading (LOADINGxx.CCS, desenho 0x206e10): o "Fix Loadings" do codigo do usuario (<< shift antes do avanco
@@ -723,6 +770,10 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @cond 0x2551e8
     GPR_U64(ctx, 3) != GPR_U64(ctx, 2) || !un5FpsHitStep()
 
+# Practice: life and chakra come back at every 32nd game frame out of a hit.
+@replace 0x25540c
+    SET_GPR_U32(ctx, 2, GPR_U32(ctx, 2) & ((32u << g_un5FpsShift) - 1u));
+
 # 0x254fc0: travas em quadros do personagem, -1 por quadro se != 0: +0x954 (49 quadros, 0x251554) e +0xB72 (da tabela
 # do estado, 0x23ffa4). Em 60/120 so descontam num de cada k quadros do jogo.
 @cond 0x254fc4
@@ -739,9 +790,14 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # Pipeline de hit da luta (0x258690, um por quadro do jogo; ver g_un5FpsHit em un5_fps.cpp): depois dos updates dos
 # personagens, leitura da colisao em contatos (0x225c70 -> +0xE3C), resolucao (0x2262b0), lados de quem bate (0x227c50,
 # 0x227f80 com modo 0/1/2) e 0x228c10. Em 60/120 so nos quadros de 30 fps: os contatos ficam na colisao ate la.
+# The bodies pushing each other apart: on the last vsync of the 30 fps frame (un5FpsBodyPush), a whole step.
 @before 0x258a74
-    if (!un5FpsHitStep())
+    if (!un5FpsBodyPush())
         goto label_258a7c;
+@after 0x228e80
+    if (g_un5FpsShift && g_un5FpsHit) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
+@after 0x229294
+    if (g_un5FpsShift && g_un5FpsHit) ctx->f[0] *= static_cast<float>(1 << g_un5FpsShift);
 @before 0x258a90
     if (!un5FpsHitStep())
         goto label_258a98;
@@ -777,9 +833,18 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # golpes de varios hits). Limite 0x100 >> shift, como o usuario.
 @replace 0x227510
     SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 2) < (int64_t)(0x100 >> g_un5FpsShift)) ? 1 : 0);
-# Resultado da janela ($fp): ligado em qualquer vsync do grupo de 30 fps fica ligado ate o ultimo vsync dele, que e o
-# hitbox testado pelo contato do passo (un5FpsHbLatch). Personagem $s4, slot do golpe $s3, indice $s6.
+# Result of the window ($fp): worked out on the first vsync of the 30 fps frame and held until its last one, whose hitbox is
+# the one tested (un5FpsHbLatch). Personagem $s4, slot do golpe $s3, indice $s6.
+# Before it: a clock of more than a frame per 30 fps frame (+0x94 > 0x100, step +0x1C) has rules of its own: both are asked in
+# 30 fps units, as the window is worked out for a whole frame.
+@after 0x2273c0
+    SET_GPR_S32(ctx, 5, (int32_t)(GPR_U32(ctx, 5) << g_un5FpsShift));
+@after 0x2273d0
+    ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
+@before 0x227488
+    if (g_un5FpsShift) un5FpsHbPrev(rdram, GPR_U32(ctx, 23), 1);
 @before 0x2275a0
+    if (g_un5FpsShift) un5FpsHbPrev(rdram, 0, 0);
     SET_GPR_U64(ctx, 30, (uint64_t)un5FpsHbLatch(rdram, GPR_U32(ctx, 20), GPR_U32(ctx, 19), GPR_U32(ctx, 22), GPR_U64(ctx, 30) != 0));
 # ---- overlay da luta (BTL) ----
 # Atores da luta (clones, suportes, itens, projeteis; lista em *(gp+0x50), tick em 0x74b410): o dt de cada um e
@@ -888,7 +953,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     if (!un5FpsFrameStep())
         goto label_71f3e0;
 
-# Jutsus (classes ccSkillXXX000/001, fabrica 0x78b960 por id, vptr em +0x110). Update 0x7ada90 (vtable +0x130): o
+# Jutsus (classes de jutsu, fabrica 0x78b960 por id, vptr em +0x110). Update 0x7ada90 (vtable +0x130): o
 # skill acumula o 1AC do dono em +0x1E4 e so roda a logica (slot +0xF8 do jutsu, contadores de quadro, sons, efeitos,
 # camera) quando passa de 1.0 -- feito para a camara lenta. O codigo do usuario punha 1.0 aqui: em 60/120 a logica rodava
 # todo quadro (k vezes rapido: som e efeitos cedo) enquanto as animacoes andavam 1/k. Agora o 1AC real (1/k) fica e a
@@ -897,13 +962,15 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # padrao): animacao a 60/120 e o quadro inteiro (eventos de chave enfileirados em motion+0xE4, entregues por quem chamou
 # com 0x1bf920, e o fim da animacao) sempre cruzado no tick.
 # PS2_UN5_FPS_SKILL=1: animacao do tick inteira (fica a 30); =0 volta ao 1.0. Com o skill terminando (+0x1C0, gravado
-# em ccSkill::End 0x7a6cc0) o update e sempre completo, e tambem logo depois de um tick em que o skill recebeu o golpe
+# em fim do jutsu 0x7a6cc0) o update e sempre completo, e tambem logo depois de um tick em que o skill recebeu o golpe
 # final da ComboBase (evento 10): no codigo do usuario esse update seguinte devolve os personagens (Naruto caindo do golpe
 # no ar; sem ele os dois ficavam parados) antes do skill ser destruido. (Forcar tambem depois de qualquer hit do skill
 # dava ticks extras a cada hit do furacao da Temari e encurtava o jutsu.)
 @after BTL:0x7adc30
     if (g_un5FpsShift && (g_un5FpsSkill == 0 || g_un5FpsSkill == 3 || READ8(ADD32(GPR_U32(ctx, 18), 0x1C0)) || un5FpsSkillForceFull(GPR_U32(ctx, 18))))
         ctx->f[1] = 1.0f;
+    else
+        ctx->f[1] = un5FpsGridAcc(rdram, GPR_U32(ctx, 18) + 0x1E4u, ctx->f[1]);
 # Modo 3 (padrao): logica todo quadro como no codigo do usuario (a cena das ComboBase segue os eventos de animacao do
 # personagem: hits e golpe final), mas o relogio do skill +0x1DC (sobe em 0x7ae9d8; o jutsu e a base comparam
 # "+0x1DC == N" para tocar voz 0x787ac0, efeito slot +0xD8, SE 0x1dd6e0, tabela 0x8e3700) so anda num de cada k quadros
@@ -990,7 +1057,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # [diag] PS2_UN5_DASHLOG: estado do P1 por quadro, no fim da copia da entrada (0x21e660, $a0 = personagem)
 @before 0x21e704
     un5DashLog(rdram, GPR_U32(ctx, 4));
-# Furacao do baixo-baixo-bola da Temari TS (ccSkillObjTMW001Tornade, vtable 0x5f57e0, criado em 0x866220 no comeco do
+# Furacao do baixo-baixo-bola da Temari TS (vtable 0x5f57e0, criado em 0x866220 no comeco do
 # jutsu): o update 0x85bc40 e o contador 0x85c5f0 (+0x60 += 1) rodam por quadro exibido. O +0x60 dispara sons e eventos
 # em valores exatos e, passando de 25 sem o efeito +0xAF4, o objeto e resetado (slot +0x80 -> 0x797320); em 30 fps chega
 # a 25 no mesmo quadro da ordem de lancar do jutsu (quadro 25 da fase 0), e a troca de fase do jutsu (0x866450, +0xC50)
@@ -1067,7 +1134,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     if (!un5FpsObjStep(rdram, GPR_U32(ctx, 16)))
         goto label_85d130;
 @before BTL:0x87626c
-    if (!un5FpsObjStep(rdram, GPR_U32(ctx, 16)))
+    if (!un5FpsObjStep(rdram, GPR_U32(ctx, 16), 1))
         goto label_8762d0;
 @before BTL:0x859d24
     if (!un5FpsObjStep(rdram, GPR_U32(ctx, 16)))
@@ -1076,7 +1143,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     if (!un5FpsObjStep(rdram, GPR_U32(ctx, 16)))
         goto label_857790;
 @before BTL:0x854a6c
-    if (!un5FpsObjStep(rdram, GPR_U32(ctx, 16)))
+    if (!un5FpsObjStep(rdram, GPR_U32(ctx, 16), 1))
         goto label_854ad0;
 @before BTL:0x8325ec
     if (!un5FpsObjStep(rdram, GPR_U32(ctx, 16)))
@@ -1112,8 +1179,47 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     un5FpsObjAnimOpen(rdram, GPR_U32(ctx, 16), 0);
 @before BTL:0x832650
     un5FpsObjEnd();
+# Friction and gravity of the fighters: whole steps once per 30 fps frame (un5FpsVelLerp).
+@before 0x181b30
+    ctx->f[13] = un5FpsVelLerp(GPR_U32(ctx, 4), ctx->f[13], GPR_U32(ctx, 31));
+@before 0x21f790
+    if (un5FpsVelGravity(GPR_U32(ctx, 5)) == 0)
+    {
+        ctx->pc = GPR_U32(ctx, 31);
+        return;
+    }
+@after 0x21f8d4
+    ctx->f[0] = ctx->f[0] * (float)un5FpsVelGravity(GPR_U32(ctx, 5));
+@before 0x215d38
+    ctx->f[0] = un5FpsVelRaw(rdram, ADD32(GPR_U32(ctx, 4), 0x998), ctx->f[0]);
+@before 0x215da0
+    ctx->f[1] = un5FpsVelRaw(rdram, ADD32(GPR_U32(ctx, 4), 0x998), ctx->f[1]);
+@before 0x215dd8
+    ctx->f[0] = un5FpsVelRaw(rdram, ADD32(GPR_U32(ctx, 4), 0x998), ctx->f[0]);
+@before 0x215e18
+    ctx->f[0] = un5FpsVelRaw(rdram, ADD32(GPR_U32(ctx, 4), 0x998), ctx->f[0]);
+# The fighters are known from their update: known only from their first body contact, the blows before it in the fight
+# threw the victim with the speeds of small steps.
+@before 0x254c70
+    un5FpsVelFighter(GPR_U32(ctx, 4));
+# Push of the jutsu on the fighters (see un5FpsPushBegin) and place of the hitbox.
+@after 0x227908
+    un5FpsHitboxPlace(rdram, GPR_U32(ctx, 19), ADD32(GPR_U32(ctx, 3), 0x20));
+@before BTL:0x7aad20
+    un5FpsPushBegin(rdram, GPR_U32(ctx, 4));
+@after BTL:0x7aadd8
+    ctx->f[3] = ctx->f[3] * un5FpsPushScale();
+@after BTL:0x7aaf80
+    ctx->f[3] = ctx->f[3] * un5FpsPushScale();
+@before BTL:0x7ada34
+    un5FpsSkillSpheres(rdram, GPR_U32(ctx, 16));
+@before BTL:0x7ab334
+    un5FpsHitboxPlace(rdram, GPR_U32(ctx, 16), ADD32(GPR_U32(ctx, 16), 0xBF0));
+    un5FpsHitboxPlace(rdram, GPR_U32(ctx, 16), ADD32(GPR_U32(ctx, 16), 0xC40));
+@before BTL:0x7ab5c8
+    un5FpsPushEnd(rdram, GPR_U32(ctx, 18));
 # Rampa de velocidade do jutsu (slot 78, a todo vsync): a base 0x7aad20 faz +0x364 += +0x368 * 1AC do dono (e +0x374,
-# empurrao do dono/vitima +0x994/+0x998); o update proprio do ccSkillJRY000 (0x7d5190, Jiraiya) soma sem o 1AC: em 60/120
+# empurrao do dono/vitima +0x994/+0x998); o update proprio do jutsu 0x7d5190 (0x7d5190, Jiraiya) soma sem o 1AC: em 60/120
 # a aceleracao era k vezes maior. As 6 somas levam o 1AC do dono como na base.
 @replace BTL:0x7d51fc
     ctx->f[0] = ctx->f[0] + ctx->f[1] * (g_un5FpsShift ? un5FpsCharDt(rdram, READ32(ADD32(GPR_U32(ctx, 17), 0x31C))) : 1.0f);
@@ -1128,8 +1234,8 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @replace BTL:0x7d5680
     ctx->f[0] = ctx->f[0] + ctx->f[1] * (g_un5FpsShift ? un5FpsCharDt(rdram, READ32(ADD32(GPR_U32(ctx, 17), 0x31C))) : 1.0f);
 # Logica no tick do jutsu (grade de 30 fps) que usa o 1AC do personagem como se rodasse por vsync (0.5/0.25 em 60/120):
-# ccSkillANB000 (0x8238e0: fase ate +0x1038 < 30 * 1AC; 0x825c40/0x828250: +0x1044 += +0x1048 * 1AC) e o contador do
-# ccSklObjSKM001New3 (slot 4 0x836750, no passo do acumulador: +0xBFC += 1 / 1AC ate 90). O 1AC lido vale x k (1.0 em
+# Jutsu 0x8238e0 (0x8238e0: fase ate +0x1038 < 30 * 1AC; 0x825c40/0x828250: +0x1044 += +0x1048 * 1AC) e o contador do
+# objeto de jutsu 0x836750 (slot 4 0x836750, no passo do acumulador: +0xBFC += 1 / 1AC ate 90). O 1AC lido vale x k (1.0 em
 # tempo normal; as camaras lentas do jogo continuam).
 @after BTL:0x82438c
     if (g_un5FpsShift)
@@ -1149,7 +1255,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @after BTL:0x837144
     if (g_un5FpsShift)
         ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
-# [diag] PS2_UN5_SKILLLOG=1: chamadas das funcoes dos objetos de jutsu (slots 2/4/10/11/12/21/24/25/31 das vtables ccSkillObj*)
+# [diag] PS2_UN5_SKILLLOG=1: chamadas das funcoes dos objetos de jutsu (slots 2/4/10/11/12/21/24/25/31 das vtables dos objetos)
 @before BTL:0x792540
     un5FpsObjDiag(rdram, 0x792540u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // .11 DDR001Bomb.11 GAW001QuickSand.11 KBW001Anb.11 KKW001Awake.11 KKW001Dog.11 KKW001DogA.1
 @before BTL:0x7971b0
@@ -1158,6 +1264,8 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     un5FpsObjDiag(rdram, 0x798350u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // .10 GAW001QuickSand.10 KBW001Anb.10 KKW001Awake.10 KKW001Dog.10 KKW001DogA.10 KKW001DogB.1
 @before BTL:0x7986c0
     un5FpsObjDiag(rdram, 0x7986c0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // .12 DDR001Bomb.12 GAW001QuickSand.12 ITW001Gokakyu.12 KBW001Anb.12 KKW001Awake.12 KKW001Do
+@after BTL:0x79937c
+    ctx->f[1] = un5FpsGridAcc(rdram, GPR_U32(ctx, 16) + 0xADCu, ctx->f[1]);
 @before BTL:0x7992a0
     un5FpsObjDiag(rdram, 0x7992a0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // .21 DDR001Bomb.21 GAW001QuickSand.21 KKW001Awake.21 KNW001Breath.21 ORW001Snake.21 SNW001I
 @before BTL:0x799480
@@ -1174,6 +1282,12 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     un5FpsObjDiag(rdram, 0x82e6f0u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // WaterDragon.24
 @before BTL:0x82e760
     un5FpsObjDiag(rdram, 0x82e760u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // WaterDragon.4
+# Zabuza's water dragon moves its own animation in slot 0x18, called once per object step: whole steps there
+# too (it played at 1/k speed and died before it reached the far victim).
+@before BTL:0x82e7b4
+    un5FpsObjAnimOpen(rdram, GPR_U32(ctx, 16), 0);
+@before BTL:0x82e7bc
+    un5FpsObjEnd();
 @before BTL:0x82eb40
     un5FpsObjDiag(rdram, 0x82eb40u, GPR_U32(ctx, 4), GPR_U32(ctx, 31)); // WaterDragon.10
 @before BTL:0x82ecc0
@@ -1342,7 +1456,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
 @replace 0x2d5720
     SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 3) - un5FpsFrameStep());
-# construtor base do ccSkill (0x79d770, todos os jutsus): o primeiro update do skill e completo, como em 30 fps (o
+# construtor base do jutsu (0x79d770, todos os jutsus): o primeiro update do skill e completo, como em 30 fps (o
 # acumulador comeca em 0: o primeiro tick atrasava e o adversario jogado para cima da Shizune subia mais antes de ser
 # preso na cena, ficando acima do chao)
 @after BTL:0x79d780
@@ -1352,13 +1466,14 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # muda o update e completo:
 # o gatilho e conferido so na parte completa (0x7b3a30: golpe final da Hinata no ultimo update; sem ele os dois ficavam
 # parados) e o skill pode acabar logo depois.
+# ("muda" is the value asked for (+0x168 / +0x19C) against the one asked for at the last vsync, not only
+# against the trigger: the full update may take the trigger back to 0 while the request stays, and then every vsync was
+# a full one. Lightning Blade, paused on the contact for 30 updates: 1.00 s at 30 fps, 0.52 s at 60, 0.34 s at 120.)
 @before BTL:0x7abdf4
-    if (READ32(ADD32(GPR_U32(ctx, 16), 0x358)) != GPR_U32(ctx, 3))
-        un5FpsSkillForceNow(GPR_U32(ctx, 16));
+    un5FpsSkillTrigger(GPR_U32(ctx, 16), 0, READ32(ADD32(GPR_U32(ctx, 16), 0x358)), GPR_U32(ctx, 3));
 @before BTL:0x7abe68
-    if (READ32(ADD32(GPR_U32(ctx, 16), 0x508)) != GPR_U32(ctx, 3))
-        un5FpsSkillForceNow(GPR_U32(ctx, 16));
-# Hit direto do jutsu (ccSkill 0x7a10c0, chamado pelo passe de hit do gerenciador 0x7952b0 a todo vsync quando o skill
+    un5FpsSkillTrigger(GPR_U32(ctx, 16), 1, READ32(ADD32(GPR_U32(ctx, 16), 0x508)), GPR_U32(ctx, 3));
+# Hit direto do jutsu (jutsu 0x7a10c0, chamado pelo passe de hit do gerenciador 0x7952b0 a todo vsync quando o skill
 # tem contato): com o hit ativo (+0x20C bit 0) cada chamada conta +0x230 e entrega um registro da tabela de hits
 # (handler vtable +0x194), a nao ser que a vitima esteja no hitstop do hit anterior (0x22be70). O hitstop e a reacao da
 # vitima so andam nos quadros de 30 fps, entao em 60/120 o jutsu batia em todos os vsyncs do quadro (rajadas de k hits:
@@ -1366,7 +1481,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # passo do hit do skill tambem so anda nos quadros de 30 fps.
 @cond BTL:0x7a10f4
     GPR_U64(ctx, 3) == GPR_U64(ctx, 0) || !un5FpsHitStep()
-# [diag] handlers de hit do skill: ccSkillComboBase 0x7b0f20 e ccSkill 0x7a1af0 (this, a1, a2, a3 = dados do hit)
+# [diag] handlers de hit do skill: combo 0x7b0f20 e jutsu 0x7a1af0 (this, a1, a2, a3 = dados do hit)
 @after BTL:0x7b0f54
     un5FpsSkillDiag(rdram, 1, GPR_U32(ctx, 19), GPR_U32(ctx, 18), GPR_U32(ctx, 17), GPR_U32(ctx, 16));
 @after BTL:0x7a1b24
@@ -1478,8 +1593,8 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @after ADV:0x727ce8
     ctx->f[13] = un5FpsLerpK(ctx->f[13]);
 
-# Combate do RPG (ccAdvBattlePlayer, vtable 0x609c40; um subtipo por personagem ccAdvBattlePlayer00..69, jutsus
-# ccAdvBattleSkill*; codigo 0x6c9000-0x720000, sistema proprio, nada do BTL). Tudo anda com dt = +0x40 * +0x220 do
+# Combate do RPG (lutador do RPG, vtable 0x609c40; um subtipo por personagem (70 deles), jutsus
+# do RPG; codigo 0x6c9000-0x720000, sistema proprio, nada do BTL). Tudo anda com dt = +0x40 * +0x220 do
 # lutador: +0x40 = escala global da luta (1.0; 0.3-0.7 nas camaras lentas, copiada do controlador *(gp+0xF4) +0x188
 # pelo setter 0x70c480), +0x220 = 1 + 0.25 * velocidade/50 (status). pos (+0x10) += vel (+0x2B0) * dt e gravidade
 # * dt (0x709900), timers dos blocos de estado (0x706b50: +0x194 +0x1B8 +0x6B0 +0x6D4 +0x6F8 +0x7F0), relogio dos
@@ -1578,8 +1693,8 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     ctx->f[0] *= un5FpsAdvScale();
 @after ADV:0x71856c
     ctx->f[0] *= un5FpsAdvScale();
-# ccAdvEffectBlur (0x72efc0, o blur da entrada da luta): forca +0x38 -= dt dos efeitos *(gp-0x4D70) e fades +0x20/+0x28/
-# +0x30 += taxa * dt por quadro; em 60 acabava k vezes mais cedo. So o blur: as trilhas ccAdvEffTrackLattice (shurikens e
+# Blur do RPG (0x72efc0, o blur da entrada da luta): forca +0x38 -= dt dos efeitos *(gp-0x4D70) e fades +0x20/+0x28/
+# +0x30 += taxa * dt por quadro; em 60 acabava k vezes mais cedo. So o blur: as trilhas em grade (shurikens e
 # outros efeitos) ja andavam no ritmo certo e ficavam lentas com o dt/k.
 @after ADV:0x72f030
     ctx->f[0] *= un5FpsAdvScale();
@@ -1638,7 +1753,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     SET_GPR_U64(ctx, 1, ((int32_t)GPR_U32(ctx, 2) < 3 && un5FpsFrameStep()) ? 1 : 0);
 @replace ADV:0x6f6610
     SET_GPR_U64(ctx, 1, ((int32_t)GPR_U32(ctx, 5) < (int32_t)GPR_U32(ctx, 3) && un5FpsFrameStep()) ? 1 : 0);
-# Objeto lancado do ccAdvBattlePlayer68 (0x6ed020, +0xAE0..): pos +0xAF0 += vel +0xB10 por quadro enquanto o timer
+# Objeto lancado do personagem 68 do RPG (0x6ed020, +0xAE0..): pos +0xAF0 += vel +0xB10 por quadro enquanto o timer
 # +0xB24 (1.0 por quadro) < +0xB20, depois a velocidade vai para o alvo por lerp 0.25.
 @before ADV:0x6ed22c
     ctx->f[12] *= un5FpsAdvScale();
@@ -1943,6 +2058,10 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # (recuavam menos e eram liberados antes). Agora sobe 1 a cada k quadros. Achado com PS2_UN5_MOVELOG/MOVEDUMP/MOVEWATCH.
 @replace 0x257170
     SET_GPR_S32(ctx, 4, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+# With the counter at 0 the two crash into each other: the spark and the flash (0x210f20), two sounds and the start of the
+# push back. It stays at 0 for k vsyncs, so all of it was done k times: four crashes at once, distorted. Once.
+@cond 0x256fac
+    GPR_U64(ctx, 4) != GPR_U64(ctx, 0) || !un5FpsOnce(0x256facu, GPR_U32(ctx, 16))
 
 # Empurrao dos golpes (0x221b30: "a animacao chegou no quadro N do comando?", chamado a cada quadro por 0x222140 com a
 # entrada da acao; com 1 o 0x222140 aplica o avanco/lateral +4/+8 em +0x994/+0x998). Se a animacao acaba antes de N, o
@@ -1996,17 +2115,14 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     ctx->f[20] *= un5FpsAdvScale();
 
 # Barra de suporte (+0x74 do bloco do jogador, limitada a 0..1): 0x240540 chama por quadro a descida (0x240720, -0.004) e a
-# subida (0x240600, +0.00265 x taxa +0x78). 0x240970 e 0x240840 somam um delta por quadro (valor/contagem do golpe, 0x21ee30,
-# 0x230560, 0x23c4a0, 0x22c790). Em 60/120 fps cada quadro soma/subtrai 1/k para a barra encher e esvaziar na mesma velocidade
-# de 30 fps. Em 0x22c7a4 o delta e escalado na entrada de 0x22c790 porque ele tambem desconta +0x6C com o mesmo valor.
+# subida (0x240600, +0.00265 x taxa +0x78): 1/k em 60/120 fps.
+# (What 0x240970 and 0x22c790 are given is not a per-frame amount: they run once per hit - 0x23c4a0 the hit, 0x230560 the guard, 0x239030 / 0x23b170 / 0x23daf0 / 0x257650 throws and
+# poison - and 0x22c790 is the function that takes the life (+0x6C). A Lightning Blade took 15.1% at 30 fps, 7.5% at 60
+# and 3.7% at 120. The awakening's drain, which is per frame, is scaled where it is computed, below.)
 @replace 0x240634
     ctx->f[20] = FPU_ADD_S(ctx->f_acc, FPU_MUL_S(FPU_MUL_S(ctx->f[1], ctx->f[2]), un5FpsAdvScale()));
 @replace 0x240748
     ctx->f[20] = FPU_SUB_S(ctx->f[1], FPU_MUL_S(ctx->f[0], un5FpsAdvScale()));
-@after 0x240980
-    ctx->f[20] *= un5FpsAdvScale();
-@after 0x22c7a4
-    ctx->f[20] *= un5FpsAdvScale();
 
 # Awakening: HP/chakra por quadro. O tick da lista de buffs do personagem (0x3102E0, uma chamada por quadro exibido) soma o
 # HPDrain (param +0x4C, 0x311850) e o ChakraDrain (param +0x54, 0x311970) dos buffs ativos e aplica o total inteiro a cada
@@ -2022,6 +2138,11 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 # por contagem de bits (0x30f648). Em 60/120 fps so descontam num de cada k quadros do jogo, senao acaba mais rapido.
 @cond 0x30f5c8
     GPR_S64(ctx, 2) <= 0 || !un5FpsFrameStep()
+# That extra is for every button pressed in the frame (control +0xAC: a poisoned fighter shakes it off by
+# mashing). A press seen on a vsync between two steps was lost: the poison lasted 4 s at 30 fps and 7 at 60/120. The
+# presses of the whole 30 fps frame are counted at its step.
+@before 0x30f5ec
+    SET_GPR_S32(ctx, 3, un5FpsMashBits(GPR_U32(ctx, 4), GPR_U32(ctx, 3)));
 @cond 0x30f63c
     GPR_S64(ctx, 2) <= 0 || !un5FpsFrameStep()
 
@@ -2034,22 +2155,110 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
         ctx->pc = GPR_U32(ctx, 31);
         return;
     }
+    ++g_un5FpsNest;
 
 # Efeitos dos awakenings de personagem (fabrica 0x33c6f0, widgets atualizados pelo tick de widgets 0x316600, por quadro
 # exibido). (1) Elementos da classe vtable 0x5E9D20: o update 0x31b4e0 desconta o atraso +0x208 (-1 por chamada) e chama
 # 0x31cc50 (fade/escala por passos fixos). Em 60/120 fps so andam num de cada k quadros do jogo (a animacao do CCS ja e
 # 1/k em 0x1bf9a0).
 @cond 0x31cc54
-    GPR_U64(ctx, 5) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
+    GPR_U64(ctx, 5) == GPR_U64(ctx, 0) || !(un5FpsFrameStep() || g_un5FpsAnimFull > 0)
 @cond 0x31b508
-    GPR_S64(ctx, 2) <= 0 || !un5FpsFrameStep()
+    GPR_S64(ctx, 2) <= 0 || !(un5FpsFrameStep() || g_un5FpsAnimFull > 0)
+
+# An effect's particles (dust, smoke: class 0x5E9FB0) are updated from the frame callback of another animation
+# (0x1bf9a0 -> 0x1af6e0, once per whole frame) or from the effect tick above, both at 30 Hz already; their own animation,
+# advanced in there (0x3563c0 -> 0x1bf9a0), was divided by k once more: the dust lived k times longer and, with its scale
+# growing at every update, grew far too big. Full steps in there.
+@before 0x1af6e0
+    ++g_un5FpsNest;
+@before 0x1af774
+    --g_un5FpsNest;
+@before 0x3557e0
+    --g_un5FpsNest;
+@before 0x3563c0
+    if (g_un5FpsNest > 0) ++g_un5FpsAnimFull;
+@before 0x356600
+    if (g_un5FpsNest > 0) --g_un5FpsAnimFull;
+
+# The rest of the class 0x5E9D20 (0x31b6d0: fades, spins, pulses, life +0x1BC, movement +0x1C0, age +0x1E4) and
+# of its two subclasses that add to it (0x31da50 acceleration, 0x32c610 the chakra and life lights) goes by calls.
+@before 0x31b6d0
+    if (g_un5FpsShift && !un5FpsFrameStep()) {
+        ctx->pc = GPR_U32(ctx, 31);
+        return;
+    }
+@before 0x31da50
+    if (g_un5FpsShift && !un5FpsFrameStep()) {
+        ctx->pc = GPR_U32(ctx, 31);
+        return;
+    }
+@before 0x32c610
+    if (g_un5FpsShift && !un5FpsFrameStep()) {
+        ctx->pc = GPR_U32(ctx, 31);
+        return;
+    }
+
+# The effect manager's tick (0x316600) calls every object's update once per vsync, and these classes count calls:
+# the smoke of Kankuro's poison bomb stopped making balls 2 / 4 times sooner and was gone early. Their updates run on the
+# first vsync of each 30 fps frame (un5FpsWidgetHeld), and so do the start delay +0x28 of all of them and the manager's fade.
+@replace 0x316794
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@cond 0x3167a4
+    GPR_U64(ctx, 2) != GPR_U64(ctx, 0) || un5FpsWidgetHeld(rdram, GPR_U32(ctx, 17))
+@replace 0x316844
+    ctx->f[1] = FPU_ADD_S(ctx->f[2], ctx->f[0] / static_cast<float>(1 << g_un5FpsShift));
+# Those that also follow a fighter keep their place on every vsync and only count by 30 fps frames.
+@replace 0x33e778
+    ctx->f[1] = FPU_ADD_S(ctx->f[1], ctx->f[0] / static_cast<float>(1 << g_un5FpsShift));
+@replace 0x32726c
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) + un5FpsFrameStep());
+@replace 0x3363a0
+    SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 5) + un5FpsFrameStep());
+@cond 0x3363b8
+    GPR_U64(ctx, 5) != GPR_U64(ctx, 3) || !un5FpsFrameStep()
+# BTL 0x788640: the gauge over a fighter in a button-mashing jutsu: its sound and its blink.
+@cond BTL:0x788714
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 0) || !un5FpsFrameStep()
+@replace BTL:0x788754
+    SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 4) - 0x11 * un5FpsFrameStep());
+@replace BTL:0x78877c
+    SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 4) + 0x11 * un5FpsFrameStep());
+
+# The arrows of the 1P/2P/COM markers over the fighters (elements of 0x40 bytes): the turn (+0x30, 0.2 per call).
+@after BTL:0x6cd93c
+    if (g_un5FpsShift)
+        ctx->f[0] = ctx->f[0] / static_cast<float>(1 << g_un5FpsShift);
+
+# The turning markers of effect0x.ccs (0x351df0, CMP_marker_1p/2p): the turn (+0x2BC, 0.1
+# per call), the pulse (+0x2B8, 0.2 per call) and the calls left to show (+0x2C8) at 60/120.
+@after 0x351efc
+    if (g_un5FpsShift)
+        ctx->f[0] = ctx->f[0] / static_cast<float>(1 << g_un5FpsShift);
+@after 0x351f78
+    if (g_un5FpsShift)
+        ctx->f[0] = ctx->f[0] / static_cast<float>(1 << g_un5FpsShift);
+@cond 0x351e30
+    GPR_U64(ctx, 1) == GPR_U64(ctx, 0) || !un5FpsFrameStep()
+
+# Practice: the damage panel ("15.9 %", "MAX"): 0x6ce560 updates it (time on screen, digits, shake, fades),
+# all by calls. BTL 0x73f450: the wait between two ambient sounds.
+@before BTL:0x6ce560
+    if (g_un5FpsShift && !un5FpsFrameStep()) {
+        ctx->pc = GPR_U32(ctx, 31);
+        return;
+    }
+@replace BTL:0x73f598
+    SET_GPR_S32(ctx, 3, (int32_t)GPR_U32(ctx, 3) - un5FpsFrameStep());
 
 # (1b) A animacao desses elementos (0x31b4e0 -> 0x1bf9a0, motion +0x1A0, velocidade +0x94) anda em quadros inteiros: um
 # passo k vezes maior num de cada k quadros do jogo, como em 30 fps. Com meio passo a pose dos quadros x.5 interpola entre
 # as chaves e, em giros grandes por chave (espiral do Rasengan, 15 quadros em laco), a rotacao voltava pelo caminho curto:
 # o espiral ia e voltava a cada quadro (parecia rapido demais tambem).
+# Inside an update that already runs once per 30 fps frame with full animation steps (g_un5FpsAnimFull: the
+# objects of the jutsus) the step is the plain one: the giant arm of TYY001 played k times too fast.
 @before 0x31b640
-    SET_GPR_U32(ctx, 5, g_un5FpsShift ? (un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u) : GPR_U32(ctx, 5));
+    SET_GPR_U32(ctx, 5, g_un5FpsShift && g_un5FpsAnimFull <= 0 ? (un5FpsFrameStep() ? (GPR_U32(ctx, 5) << g_un5FpsShift) : 0u) : GPR_U32(ctx, 5));
 
 # (2) Widget vtable 0x5E8C40, update 0x33a450: os angulos +0xD0/+0xD4/+0xD8 somam a velocidade +0xF0/+0xF4/+0xF8 por
 # quadro e os contadores +0xBC (limite 0x14) e +0xC0 (0x1E) sobem 1 por quadro. Velocidade 1/k e contadores num de cada
@@ -2189,7 +2398,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @before 0x10eed0
     g_un5ScreenObj = GPR_U32(ctx, 4);
 
-# Widescreen (mod do usuario): o init de video (0x10e670) chama 0x10eea0 -> Cam_ScreenSetup(f12 = escala X, f13 = escala Y, ...)
+# Widescreen (mod): o init de video (0x10e670) chama 0x10eea0 -> preparo da tela(f12 = escala X, f13 = escala Y, ...)
 # do segundo objeto de tela (o da HUD/2D); o mod troca o 1.0 de f12 por 0.75 (lui 0x3f80 -> 0x3f40). So vale no boot.
 @replace 0x10ee48
     SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3F40u : 0x3F80u) << 16));
@@ -2282,7 +2491,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @replace 0x36f7a0
     SET_GPR_S32(ctx, 6, 0x1D0 + (un5WideOn() ? 85 : 0));
 
-# Widescreen (mod do usuario): fundo dos icones da selecao de personagem. O init estatico 0x5e6160 calcula os dois paineis
+# Widescreen (mod): fundo dos icones da selecao de personagem. O init estatico 0x5e6160 calcula os dois paineis
 # (x, y, largura, altura em 0x5ba250 + 10*jogador; largura/altura tambem em 0x5dd558/0x5dd560): o mod troca a soma da
 # largura 20 -> 121 e os centros 126/386 -> 76/438. Como o init so roda no boot, 0x3c6e04 (cria os paineis a partir da
 # tabela) refaz a conta com o widescreen atual.
@@ -2296,7 +2505,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     un5WideCharselPanels(rdram);
 
 # ==== WIDESCREEN (gerado por tools/overlays/gen_wide_patch.py) ====
-# Widescreen do mod do usuario (UN6) sem a memoria extra dele: a escala X da HUD (0.75) fica em 0x10ee48 acima e
+# Widescreen do mod (UN6) sem a memoria extra dele: a escala X da HUD (0.75) fica em 0x10ee48 acima e
 # no objeto de tela (un5_overrides.cpp); aqui o resto, do ELF e dos overlays BTL (luta) e ADV (aventura).
 
 # Motor: 0x10deb0 largura 512 -> 688, 0x10f08c 512 -> 672 (projecao), 0x10f5f8 escala X 0.75
@@ -2319,7 +2528,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
     un5WideHit(3, 0x10F5F8u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x3F40u : 0x3F80u) << 16)); // 1 -> 0.75
 @before 0x10a6b0
     un5WideHit(4, 0x10A6B0u); if (un5WideOn() && GPR_U32(ctx, 31) == 0x1A437Cu) { ctx->pc = GPR_U32(ctx, 31); return; }
-# Cam_ScreenSetup (0x10eee0) monta a matriz 2D da tela so na criacao: cada chamada fica guardada e o flip a refaz
+# preparo da tela (0x10eee0) monta a matriz 2D da tela so na criacao: cada chamada fica guardada e o flip a refaz
 # quando o widescreen muda (un5_overrides.cpp), para valer em tempo real.
 @before 0x10eee0
     un5WideHit(5, 0x10EEE0u); un5WideScreenSetupBegin(ctx);
@@ -3223,6 +3432,36 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @replace 0x3cf5ac
     un5WideHit(441, 0x3CF5ACu); SET_GPR_S32(ctx, 6, un5WideOn() ? 0x400 : 0x200);
 
+# Name of the jutsu with its stamp ("Lightning Blade OK") and the row of the buttons typed for it, below in
+# the fight's HUD (object *(0x617D58), update 0x73ef90): everything counts calls. 0x73e4a0: the stamp falls by 0.1, the
+# name fades by 0.1 and stays +0x8A = 50 calls; 0x73e0c0: a row stays +0x84 = 90 calls, scrolls by +0x7C and fades by
+# 0.3; 0x73e750 (drawing): the stamp shakes the name for +0x9C = 10 calls, with a sound at the 4th and at the last.
+# At 60/120 they step on the 30 fps frames only; the buttons (0x73dea0) are still read at every vsync.
+@before BTL:0x73e4a0
+    if (g_un5FpsShift && !un5FpsFrameStep() && (int16_t)READ16(ADD32(GPR_U32(ctx, 4), 0x88)) != 0) {
+        ctx->pc = GPR_U32(ctx, 31);
+        return;
+    }
+@before BTL:0x73e0e4
+    if (g_un5FpsShift && !un5FpsFrameStep())
+        goto label_73e32c;
+@replace BTL:0x73e80c
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@cond BTL:0x73e84c
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 2) || !un5FpsFrameStep()
+
+# The cut-in of a jutsu (the portrait band; object with the vtable 0x5EDDF0, at most two bands): its update
+# 0x88c070 counts calls throughout (the band's phases +0x1B0 of 6 calls, its slide and fades, +0x82C), and the fight waits
+# for the first phase: 5 calls, 0.17 s at 30 fps and 0.04 s at 120. It steps on the 30 fps frames; the drawing (0x889460)
+# stays per frame.
+# The portrait's own animation (0x888940 -> 0x1bf9a0) already advances 1/k per call: it goes on in the frames between.
+@before BTL:0x88c070
+    if (g_un5FpsShift && !un5FpsFrameStep()) {
+        un5FpsCutInAnim(rdram, ctx, runtime);
+        ctx->pc = GPR_U32(ctx, 31);
+        return;
+    }
+
 # BTL: posicoes X da HUD de luta (lui de float).
 @replace BTL:0x73e458
     un5WideHit(442, 0x1073E458u); SET_GPR_S32(ctx, 2, (int32_t)((un5WideOn() ? 0x43ABu : 0x4396u) << 16)); // nome do golpe
@@ -3730,7 +3969,7 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @before ADV:0x723524
     ctx->f[13] = un5FpsLerpK(ctx->f[13]);
 
-# Icones sobre a cabeca dos NPCs do RPG (gerenciador ccAdvRequest de 70 listas, vtable 0x60ECF0, tick 0x7bc220,
+# Icones sobre a cabeca dos NPCs do RPG (gerenciador de pedidos de 70 listas, vtable 0x60ECF0, tick 0x7bc220,
 # desenho 0x7bc320 com TEX_irai01): a pulsacao e escala 1 + 0.2*sin(pi*fase) com a fase +0x470 somando 0.05 por
 # quadro (0x7bc2b4), e o fade de cada icone (+0x4) sobe 0.2 / desce 0.1 por quadro (0x7bbbbc/0x7bbbfc). Passos /k.
 @before ADV:0x7bc2b4
@@ -3943,6 +4182,459 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @cond BTL:0x7439a8
     GPR_U64(ctx, 16) != GPR_U64(ctx, 2) || !un5FpsHitStep()
 
+# The items' and helpers' own waits (+0x84 before the first update, +0x294 / +0x298 between actions) count
+# the calls of their update (0x74b4c0, one per vsync): one per 30 fps frame.
+# The things thrown in a fight (99 classes, update 0x743030): their steering, forces, counters and sounds are per
+# call of the update. The whole update runs on the first vsync of each 30 fps frame with a whole step, right after the hits
+# as at 30 fps; place, angles and scale are drawn in between (un5FpsActorUpdate). PS2_UN5_FPS_THROWN=0: each vsync, as before.
+@before BTL:0x74b4c4
+    un5FpsActorUpdate(rdram, ctx, runtime);   // made here; the call goes to an empty function
+@cond BTL:0x74b4cc
+    un5FpsActorGone() != 0
+@before BTL:0x742f68
+    if (un5FpsActorAnimHeld())
+        SET_GPR_S32(ctx, 5, 0);
+@replace BTL:0x743050
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x766ad4
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x766c08
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x76e7f0
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x76eac0
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x76d46c
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x76da08
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x76c2a8
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x76c5a0
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x76be50
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x76c150
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x76b9c0
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x76bcd0
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x76afb8
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x76b298
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x76aaf8
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x76ae30
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x76839c
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x768590
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x75af24
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x755810
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x755180
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x7547d0
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x7548fc
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x754234
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x75448c
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x750fec
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x75112c
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+@replace BTL:0x750374
+    SET_GPR_S32(ctx, 2, (int32_t)GPR_U32(ctx, 2) - un5FpsFrameStep());
+
+# The time scale +0x1AC set to a constant by a jutsu or a state (1.0, or 0.25 near a fighter in state 0x4A):
+# the same 1/k. Chouji's meat tank (TYO001, 0x8116b0) wrote 1.0 in its owner at every step, and the jutsu then stepped at
+# every vsync: 9 hits at 30 fps, 6 at 60, 3 at 120, without the last blow.
+@replace BTL:0x6ed0ac
+    WRITE32(GPR_U32(ctx, 4) + 0x1ACu, un5FpsScaleBits(GPR_U32(ctx, 3)));
+@replace BTL:0x8020a0
+    WRITE32(GPR_U32(ctx, 3) + 0x1ACu, un5FpsScaleBits(GPR_U32(ctx, 4)));
+@replace BTL:0x8020b0
+    WRITE32(GPR_U32(ctx, 3) + 0x1ACu, un5FpsScaleBits(GPR_U32(ctx, 4)));
+@replace BTL:0x811734
+    WRITE32(GPR_U32(ctx, 2) + 0x1ACu, un5FpsScaleBits(GPR_U32(ctx, 3)));
+@replace BTL:0x811748
+    WRITE32(GPR_U32(ctx, 2) + 0x1ACu, un5FpsScaleBits(GPR_U32(ctx, 3)));
+@replace 0x24bd1c
+    WRITE32(GPR_U32(ctx, 18) + 0x1ACu, un5FpsScaleBits(GPR_U32(ctx, 2)));
+@replace 0x24bd28
+    WRITE32(GPR_U32(ctx, 16) + 0x1ACu, un5FpsScaleBits(GPR_U32(ctx, 2)));
+@replace 0x24bfe4
+    WRITE32(GPR_U32(ctx, 18) + 0x1ACu, un5FpsScaleBits(GPR_U32(ctx, 2)));
+@replace 0x24bff0
+    WRITE32(GPR_U32(ctx, 17) + 0x1ACu, un5FpsScaleBits(GPR_U32(ctx, 2)));
+@replace 0x24ec24
+    WRITE32(GPR_U32(ctx, 16) + 0x1ACu, un5FpsScaleBits(GPR_U32(ctx, 3)));
+@replace 0x28304c
+    WRITE32(GPR_U32(ctx, 16) + 0x1ACu, un5FpsScaleBits(GPR_U32(ctx, 3)));
+@replace 0x2dec38
+    WRITE32(GPR_U32(ctx, 17) + 0x1ACu, un5FpsScaleBits(GPR_U32(ctx, 2)));
+
 # [diag] PS2_UN5_LEELOG: slot 2 do Lee TS (id 0x43)
 @before 0x2c7c78
     un5FpsLeeDiag(rdram, GPR_U32(ctx, 20));
+
+# Age of the fight's thrown objects (+0x200, one more per call): sounds, sparks and events "every N frames" / "on
+# frame N" ran k times as often at 60/120 (the giant shuriken's spin became a buzz). The tests see the age in 30 fps
+# frames on the frame's vsync and -1 (matches nothing) on the others. Tests for age 0 (set-up) are left alone.
+@after BTL:0x750b14
+    SET_GPR_S32(ctx, 2, un5ItemAge((int32_t)GPR_S32(ctx, 2)));
+@after BTL:0x751058
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x751b00
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x751b44
+    SET_GPR_S32(ctx, 4, un5ItemAge((int32_t)GPR_S32(ctx, 4)));
+@after BTL:0x753740
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x754380
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x754854
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x754cd0
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x757cfc
+    SET_GPR_S32(ctx, 4, un5ItemAge((int32_t)GPR_S32(ctx, 4)));
+@after BTL:0x7587f0
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x75880c
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x758828
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x758cb0
+    SET_GPR_S32(ctx, 4, un5ItemAge((int32_t)GPR_S32(ctx, 4)));
+@after BTL:0x758d08
+    SET_GPR_S32(ctx, 2, un5ItemAge((int32_t)GPR_S32(ctx, 2)));
+@after BTL:0x759e1c
+    SET_GPR_S32(ctx, 4, un5ItemAge((int32_t)GPR_S32(ctx, 4)));
+@after BTL:0x759e84
+    SET_GPR_S32(ctx, 4, un5ItemAge((int32_t)GPR_S32(ctx, 4)));
+@after BTL:0x759ec0
+    SET_GPR_S32(ctx, 4, un5ItemAge((int32_t)GPR_S32(ctx, 4)));
+@after BTL:0x75a0a0
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x75b1c8
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x75c814
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x75c830
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x75c84c
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x766b94
+    SET_GPR_S32(ctx, 2, un5ItemAge((int32_t)GPR_S32(ctx, 2)));
+@after BTL:0x76843c
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x76abac
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x76d598
+    SET_GPR_S32(ctx, 2, un5ItemAge((int32_t)GPR_S32(ctx, 2)));
+@after BTL:0x76e8c4
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x7706ac
+    SET_GPR_S32(ctx, 6, un5ItemAge((int32_t)GPR_S32(ctx, 6)));
+@after BTL:0x7725a0
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x7726a4
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x7726b4
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x7726c4
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x774b08
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x77764c
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x77765c
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x77766c
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x77785c
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x77786c
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x77787c
+    SET_GPR_S32(ctx, 3, un5ItemAge((int32_t)GPR_S32(ctx, 3)));
+
+# Trail behind thrown items and some jutsus (effect track): 0x71C520 records one position per call and 0x71C700 takes
+# one from each point's life, so at 60/120 the trail was k times shorter. The life is k times longer, with k times
+# fewer points interpolated between two recorded ones: same length, same fade. (+8 = interpolated points, +0xA = life.)
+# n points are n - 1 steps long: (n - 1) * k + 1 of them here. With n * k the trail was most of a 30 fps step too long.
+@after BTL:0x71c198
+    SET_GPR_S32(ctx, 3, un5TrackPoints((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x71c1a8
+    SET_GPR_S32(ctx, 2, un5TrackSub((int32_t)GPR_S32(ctx, 2)));
+@after BTL:0x71c584
+    SET_GPR_S32(ctx, 3, un5TrackPoints((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x71c6b8
+    SET_GPR_S32(ctx, 3, un5TrackSub((int32_t)GPR_S32(ctx, 3)));
+@after BTL:0x71d198
+    SET_GPR_S32(ctx, 5, un5TrackSub((int32_t)GPR_S32(ctx, 5)));
+@after BTL:0x71c1ec
+    SET_GPR_S32(ctx, 2, un5TrackLife((int32_t)GPR_S32(ctx, 2)));
+
+# The step before the battle's first screen waits until loading screen 1 OR 2 has stopped; 2 is not used there, so it
+# never waits. At 30 fps the loading screen's fade is over by then; at 60 / 120 it was still drawn over the first
+# "Start Battle" frames, white (its textures were gone). Waits for the one that is running.
+@after 0x1f3ddc
+    if (g_un5FpsShift && READ32(0x617DB8u) && READ32(READ32(0x617DB8u))) SET_GPR_S32(ctx, 3, 0);
+
+# Balloons over a fighter ("15 Chakra Recovery", an item's effect, a condition: Fukidasi, update 0x722b10): they open, wait
+# (+0x10 up to +0x14) and close by calls, so at 60/120 fps they were gone k times sooner. The steps run once per 30 fps
+# frame; the end of the update (following the fighter) stays one per vsync.
+@cond BTL:0x722b70
+    GPR_U64(ctx, 1) == GPR_U64(ctx, 0) || (g_un5FpsShift && !un5FpsFrameStep())
+
+# "The animation is at frame N": a sound, an effect or an object made at that moment (time +0xF0 >> 8 against a constant).
+# At 60 / 120 fps the animation stays 2 / 4 vsyncs in the same frame, so it was done 2 / 4 times: the sounds of "Start
+# Battle" and of the blow after it, one over the other, came out distorted. Every such test of the game that makes something.
+@cond 0x3cab50
+    GPR_U64(ctx, 4) == GPR_U64(ctx, 3) && un5FpsOnce(0x3cab50u, GPR_U32(ctx, 16))
+@cond BTL:0x72d754
+    GPR_U64(ctx, 3) == GPR_U64(ctx, 2) && un5FpsOnce(0x72d754u, GPR_U32(ctx, 18))
+@cond BTL:0x7829f0
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 2) || ! un5FpsOnce(0x7829f0u, GPR_U32(ctx, 16))
+@cond BTL:0x859f68
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 2) || ! un5FpsOnce(0x859f68u, GPR_U32(ctx, 17))
+@cond BTL:0x865de4
+    GPR_U64(ctx, 4) != GPR_U64(ctx, 3) || ! un5FpsOnce(0x865de4u, GPR_U32(ctx, 18))
+@cond BTL:0x86607c
+    GPR_U64(ctx, 4) != GPR_U64(ctx, 3) || ! un5FpsOnce(0x86607cu, GPR_U32(ctx, 18))
+@cond BTL:0x875b70
+    GPR_U64(ctx, 4) == GPR_U64(ctx, 3) && un5FpsOnce(0x875b70u, GPR_U32(ctx, 17))
+@cond BTL:0x875b7c
+    GPR_U64(ctx, 4) != GPR_U64(ctx, 3) || ! un5FpsOnce(0x875b7cu, GPR_U32(ctx, 17))
+@cond BTL:0x87697c
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 2) || ! un5FpsOnce(0x87697cu, GPR_U32(ctx, 19))
+@cond BTL:0x877b88
+    GPR_U64(ctx, 3) == GPR_U64(ctx, 4) && un5FpsOnce(0x877b88u, GPR_U32(ctx, 16))
+@cond BTL:0x877b94
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 2) || ! un5FpsOnce(0x877b94u, GPR_U32(ctx, 16))
+@cond BTL:0x881854
+    GPR_U64(ctx, 16) != GPR_U64(ctx, 2) || ! un5FpsOnce(0x881854u, GPR_U32(ctx, 18))
+@cond BTL:0x88829c
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 5) || ! un5FpsOnce(0x88829cu, GPR_U32(ctx, 16))
+@cond ADV:0x74b948
+    GPR_U64(ctx, 4) == GPR_U64(ctx, 3) && un5FpsOnce(0x74b948u, GPR_U32(ctx, 16))
+@cond ADV:0x78d2bc
+    GPR_U64(ctx, 3) == GPR_U64(ctx, 2) && un5FpsOnce(0x78d2bcu, GPR_U32(ctx, 17))
+@cond ADV:0x78fba8
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 2) || ! un5FpsOnce(0x78fba8u, GPR_U32(ctx, 17))
+@cond ADV:0x7ac7f8
+    GPR_U64(ctx, 3) == GPR_U64(ctx, 2) && un5FpsOnce(0x7ac7f8u, GPR_U32(ctx, 16))
+
+# World map of the RPG (Start > Full Map; 0x7ab810): the cursor moves 7 units a frame (14 with Square), and springs back
+# to the nearest place by 0.2 of the distance a frame; the place's halo (+0x40) grows 0.1 a frame. All per call: 2x / 4x
+# as fast at 60 / 120 fps.
+@before ADV:0x7ab924
+    ctx->f[21] *= un5FpsAdvScale();
+@before ADV:0x7ab930
+    ctx->f[20] *= un5FpsAdvScale();
+@after ADV:0x7abc00
+    ctx->f[3] = un5FpsLerpK(ctx->f[3]);
+@before ADV:0x7aaa04
+    ctx->f[0] *= un5FpsAdvScale();
+
+# Linear fades of the RPG's windows, menus and map objects: a constant step a call, clamped at the end of the range
+# (found by looking for `x += constant` in every function of the overlay without a patch nearby)
+@before ADV:0x743234
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x743274
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x743b60
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x743ba0
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7443e4
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x744424
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x744d8c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x744dcc
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x745788
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7457c8
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x746610
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x746650
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x754bb0
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x754bf0
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x75dcd4
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x75dcf4
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x75de68
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x75de88
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x764e04
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x764f14
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7658bc
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7659dc
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7695c0
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x76a9cc
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x76f6e0
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x76f720
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x784f3c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x78502c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x785104
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x78684c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x786a8c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x787bf8
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x787c14
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x78864c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x78889c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x78e3d8
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x78ecf0
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x78edc4
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x78eefc
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x78fca4
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x79061c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x794524
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x79462c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x794878
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x794b78
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x797edc
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x797f18
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x798794
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7987d0
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x798dac
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x798de8
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x79954c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x799588
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x799dfc
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x799e38
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x79a5ec
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x79a628
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x79adc0
+    ctx->f[20] *= un5FpsAdvScale();
+@before ADV:0x79db94
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x79ef64
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7a0a1c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7a2644
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7a3690
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7ab6b4
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7ab76c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7ae838
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7ae944
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7ae978
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7aece8
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7af0e8
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7af648
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7b25dc
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7b2638
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7b2d50
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7b2f4c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7b305c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7b3204
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7b3298
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7b3950
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7b49d8
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7b4a0c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7b4bc0
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7b4bf4
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7b6558
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7b659c
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7baeb0
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7baf18
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7c48d4
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7c4914
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7c90e0
+    ctx->f[0] *= un5FpsAdvScale();
+@before ADV:0x7c9120
+    ctx->f[0] *= un5FpsAdvScale();
+@after ADV:0x79adf8
+    ctx->f[0] -= 0.1f * (1.0f - un5FpsAdvScale());
+
+# Cutscene walk (SetCastmove, step 0x80ea10): a figure whose step this frame is shorter than 1.0 counts as arrived and
+# is put at the end of its path. With the step divided by k every slow walker (2.9 to 3.5 a frame at 30 fps) was sent
+# there on its first frame: the crowd of the opening scene stood still, out of view. The limit goes down with the step.
+@after ADV:0x80eb8c
+    ctx->f[1] *= un5FpsAdvScale();

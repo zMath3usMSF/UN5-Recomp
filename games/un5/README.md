@@ -5,7 +5,7 @@ This directory holds only metadata. **No game code, assets or media are stored i
 | File | What it is |
 | --- | --- |
 | `config.toml` | Recompiler config (stub bindings and function addresses, exported from Ghidra). |
-| `functions.csv` | Function map of the executable: name, start, end, size. |
+| `functions.csv` | Function map of the executable: start, end, size. Functions have neutral names (`FUN_<address>`). |
 | `vu1_programs.json` | The VU1/VU0 microcode images the game uses, as *(source file, offset, length)* segments of **your own** disc files, plus their hashes. |
 | `vu1_programs.py` | Cuts those segments out of your `SLES_556.05` and `PRG/{ADV,BTL,ETC}.BIN`, verifies the hashes and runs `ps2xRuntime/tools/gen_vu1.py`. |
 

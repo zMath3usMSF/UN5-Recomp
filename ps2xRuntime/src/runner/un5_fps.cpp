@@ -9,6 +9,7 @@
 // em andamento (overlay BTL e o estado da luta, sysGetBattleStatus do usuario), como na primeira versao.
 
 #include "game_overrides.h"
+#include "ps2_runtime_macros.h"
 #include "ps2_runtime.h"
 #include "../lib/ps2_video_settings.h"
 
@@ -26,6 +27,26 @@ extern "C" __declspec(dllimport) short __stdcall GetAsyncKeyState(int vKey); // 
 #include <unordered_map>
 #include <vector>
 #include <string>
+
+extern int g_ps2EeNoPreempt; // EeScheduler.cpp
+// The game's code called from the middle of a hook: the EE scheduler must not unwind out of it, because the part of the
+// hook that was already done would be lost (the scheduler resumes the game's function, not the hook).
+struct GuestNoPreempt
+{
+    GuestNoPreempt() { ++g_ps2EeNoPreempt; }
+    ~GuestNoPreempt() { --g_ps2EeNoPreempt; }
+    GuestNoPreempt(const GuestNoPreempt &) = delete;
+    GuestNoPreempt &operator=(const GuestNoPreempt &) = delete;
+};
+// The same, and the registers come back as they were
+struct GuestCallScope
+{
+    explicit GuestCallScope(R5900Context *ctx) : m_ctx(ctx), m_saved(*ctx) {}
+    ~GuestCallScope() { *m_ctx = m_saved; }
+    GuestNoPreempt m_hold;
+    R5900Context *m_ctx;
+    R5900Context m_saved;
+};
 
 void sceVu0RotMatrix_0x153368(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
 void sceVu0TransMatrix_0x153028(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
@@ -184,6 +205,34 @@ float un5FpsWidgetScale()
     return g_un5FpsWidget && g_un5FpsShift ? 1.0f / static_cast<float>(1 << g_un5FpsShift) : 1.0f;
 }
 
+int un5FpsFrameStep();
+// Objects of the effect manager (0x316600) whose whole update goes by calls, by class (vtable). PS2_UN5_FPS_EFFGRID=0:
+// every vsync, as before.
+int un5FpsWidgetHeld(const uint8_t *rdram, uint32_t obj)
+{
+    static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_FPS_EFFGRID"); return !(e && *e == '0'); }();
+    if (!g_un5FpsShift || !s_on || un5FpsFrameStep())
+        return 0;
+    uint32_t vt;
+    std::memcpy(&vt, rdram + (obj & 0x01FFFFFFu), 4);
+    switch (vt)
+    {
+    case 0x5ED4C0u: // balls of smoke (Kankuro's poison, bombs)
+    case 0x60FBB0u: // the same in the RPG
+    case 0x5ED420u: // BTL 0x75d9e0: a leaf that sways and falls
+    case 0x5FAC70u: // BTL 0x809980: spinning piece that fades
+    case 0x5F8D80u: // BTL 0x821f30: flash over the screen
+    case 0x5E9E10u: // 0x3184b0: bouncing piece
+    case 0x5E9DE0u: // 0x318620: fade of a shape
+    case 0x5E9BF0u: // 0x31e6c0: piece thrown up, spinning
+    case 0x5E9B70u: // 0x31f580
+    case 0x5E8CE0u: // 0x339390: a beat every 60 frames
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 // JanKenPon (choque dos dashes, comeca em 0x24db70): a linha do tempo e toda por quadro, sem dt. No objeto do efeito
 // (*(gp-0x19C)+8 -> +0x30, update 0x20db10): fases de 8/16/6 quadros em 0x20e040, contadores +0x40 dos rastros em
 // 0x20c500/0x20c780 e +2 em 0x20e8b0. No personagem (0x24fb00, pela fase +0xB10): +0xB12 em 0x24f6d0, +0xB14 e a camara
@@ -195,10 +244,29 @@ float un5FpsWidgetScale()
 // contador por objeto o P2 podia andar um quadro depois do P1, e o P1 (que decide no B12 == 76, 0x24e490) via o P2 sem
 // escolha (B16 = 0) e ganhava sempre.
 int g_un5FpsJkp = 1;
+int un5FpsFrameStep();
+// What an item leaves where it bursts (Kankuro's poison cloud, bombs, smoke): a thing that stands still and
+// whose whole life is counted in calls of its update (+0x200: on at 1, off at 0x12, gone at 0x13; grows by +0x278 a call).
+// At 60 / 120 fps it ended 2 / 4 times sooner: the cloud was gone before it touched the victim. It runs on 30 fps frames.
+PS2Runtime::RecompiledFunction g_burstOrig[5];
+constexpr uint32_t kBurstEntry[5] = {0x007777B0u, 0x007775A0u, 0x007724B0u, 0x0075C5D0u, 0x00758400u};
+template <int N> void burstHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+{
+    if (g_un5FpsShift && ctx->pc == kBurstEntry[N] && !un5FpsFrameStep())
+    {
+        SET_GPR_S32(ctx, 2, 1);                        // still there
+        ctx->pc = GPR_U32(ctx, 31);
+        return;
+    }
+    g_burstOrig[N](rdram, ctx, runtime);
+}
+
+void un5FightCamInstall();                    // below: the fight cameras (BTL 0x6e95f0)
 uint64_t g_un5FpsVsyncTick = 0;               // vsync atual (onVsync)
 uint64_t g_un5PanelTick = 0;                   // [diag] ultimo vsync com o painel do Clear Conditions (0x390834)
 extern std::atomic<uint64_t> g_ps2GameFrames; // ps2_runtime.cpp: quadros do jogo (flip)
 extern bool g_ps2GuestUnwinding;              // ps2_runtime.cpp: a chamada recompilada voltou por preempcao
+int g_un5FpsNest = 0; // inside a callback of an animation's frame (0x1af6e0) or the gated effect tick (0x355730)
 int g_un5FpsAnimFull = 0; // 0x1bf9dc/0x1bfd88 sem o fator (funcao que roda numa de cada k chamadas)
 
 // Empurrao dos golpes (0x221b30, modo reserva $s0 = 1): aceita o quadro N quando anterior <= N < atual no bloco de
@@ -217,6 +285,244 @@ void ps2WatchArm(uint8_t *rdram, uint32_t guestAddr); // lib/Kernel/ee_watchpoin
 int un5WideOn(); // un5_overrides.cpp
 int un5FpsFrameStep(); // abaixo: anda neste quadro do jogo (paridade do contador do flip)
 
+// Friction and gravity of the fighters' speeds +0x994 (along) and +0x998 (up). At 30 fps a frame changes the
+// speed and then moves by it: v *= 1 - c, x += v, v -= g. In 1/k steps (v *= 1 - c/k, x += v/k, k times) the fighter went farther:
+// a blow with c = 0.35 threw its victim 27 % farther at 60 fps, and combos and jutsus lost their next hits. So the speed
+// changes once per 30 fps frame by the whole step, the friction on its first vsync and the gravity on its last; the moves
+// stay one per vsync. The frictions are calls of 0x181b30 on the field (v += (target - v) * c * dt).
+namespace
+{
+    struct { uint32_t c; uint64_t frame; } g_velFighter[8] = {};
+    const bool g_velGrid = [] { const char *e = std::getenv("PS2_UN5_FPS_VELGRID"); return !(e && *e == '0'); }();
+    void velFighterNote(uint32_t c)
+    {
+        const uint64_t f = g_ps2GameFrames.load(std::memory_order_relaxed);
+        auto *old = &g_velFighter[0];
+        for (auto &x : g_velFighter)
+        {
+            if (x.c == c) { x.frame = f; return; }
+            if (x.frame < old->frame) old = &x;
+        }
+        *old = {c, f};
+    }
+}
+void un5FpsVelFighter(uint32_t fighter) { velFighterNote(fighter & 0x01FFFFFFu); }
+static bool velField(uint32_t field)
+{
+    if (!g_un5FpsShift || !g_velGrid)
+        return false;
+    field &= 0x01FFFFFFu;
+    for (const auto &x : g_velFighter)
+        if (x.c && (field == x.c + 0x994u || field == x.c + 0x998u || field == x.c + 0x9B0u))
+            return true;
+    return false;
+}
+static bool velLastVsync()
+{
+    const uint64_t k = 1ull << g_un5FpsShift;
+    return g_ps2GameFrames.load(std::memory_order_relaxed) % k == k - 1u;
+}
+// ra: the calls of the move itself (0x252e90) come after it
+float un5FpsVelLerp(uint32_t field, float c, uint32_t ra)
+{
+    if (!(c > 0.0f && c < 1.0f) || !velField(field))
+        return c;
+    const bool step = ra >= 0x252E90u && ra < 0x253EF0u ? velLastVsync() : un5FpsFrameStep() != 0;
+    return step ? std::min(1.0f, c * static_cast<float>(1 << g_un5FpsShift)) : 0.0f;
+}
+// Gravity (0x21f790: v -= g * dt after the move): 0 = not in this vsync, else the times its dt is taken
+int un5FpsVelGravity(uint32_t field)
+{
+    return !velField(field) ? 1 : velLastVsync() ? 1 << g_un5FpsShift : 0;
+}
+// Speed changed by a whole step in every call (0x215c00, the flying fighters)
+float un5FpsVelRaw(const uint8_t *rdram, uint32_t field, float v)
+{
+    if (!g_un5FpsShift || !g_velGrid || un5FpsFrameStep())
+        return v;
+    std::memcpy(&v, rdram + (field & 0x01FFFFFFu), 4);
+    return v;
+}
+// Bodies pushing each other apart (0x228c10 adds the push to +0x4E0 of both fighters, the next update moves them by
+// it and clears it): the push is that of a whole frame, taken from where they are at its end. So once per 30 fps frame, on its last
+// vsync. Of its cases, those of an attack (0x228e84, 0x229298) multiply it by the fighter's +0x1AC, 1/k here: taken back in the
+// patches (Itachi's forward + circle left its victim near, and its second hit missed).
+int un5FpsBodyPush()
+{
+    const uint64_t k = 1ull << g_un5FpsShift;
+    return !g_un5FpsShift || !g_un5FpsHit || g_ps2GameFrames.load(std::memory_order_relaxed) % k == k - 1u;
+}
+// The push of a jutsu on its owner and its victim (skill slot 0x140, 0x7aad20, every vsync): it gives them the
+// speeds +0x364/+0x374/+0x514/+0x524, adds the accelerations (only two of the six sums use the owner's dt) and moves the
+// owner. The accelerations and the push on the victim (whose friction comes in the next frame) are those of one call per
+// 30 fps frame: done on its last vsync, a whole step; the other vsyncs push and move only the owner.
+// The contacts of a jutsu (its own spheres, slot 0x104, the owner's body, 0x227030, and the hitbox 0x227880) are placed
+// where the body or its bones were before that move. On the last vsync, whose hitbox is the one
+// tested, the part of the step already done is taken off (young Naruto's dash hit one step too early).
+namespace
+{
+    const uint32_t kPushField[] = {0x364, 0x368, 0x36C, 0x370, 0x374, 0x378, 0x37C,
+                                   0x514, 0x518, 0x51C, 0x520, 0x524, 0x528, 0x52C};
+    constexpr int kPushFields = 14;
+    struct PushLatch
+    {
+        uint64_t group = ~0ull;
+        uint32_t v[kPushFields] = {};
+    };
+    std::unordered_map<uint32_t, PushLatch> g_pushLatch; // skill -> its fields at the start of the 30 fps frame
+    uint32_t g_pushSaved[kPushFields];
+    int g_pushHeld = 0;
+    uint32_t g_pushOwner = 0;
+    std::unordered_map<uint32_t, std::array<float, 3>> g_pushSphere; // sphere -> the place given to it here
+    float g_pushFrom[3];
+    struct PushMove
+    {
+        uint32_t skill = 0;
+        int calls = 0; // vsyncs since the last whole step (a pause can leave the frame in two pieces)
+        float d[3] = {};
+    };
+    int g_pushTimes = 1;      // the vsyncs of the frame done by this call: more than one when the jutsu began inside it
+    uint32_t g_pushDt = 0;    // the owner's +0x1AC while it is that many times larger
+    std::unordered_map<uint32_t, PushMove> g_pushMove; // fighter -> moved by its jutsu in this frame, before its last vsync
+    const bool g_pushGrid = [] { const char *e = std::getenv("PS2_UN5_FPS_PUSHGRID"); return !(e && *e == '0'); }();
+}
+bool un5FpsPushOn() { return g_un5FpsShift && g_pushGrid; }
+// the owner's dt (1/k, or what the call stands for) to the whole step of the accelerations
+float un5FpsPushScale() { return un5FpsPushOn() ? static_cast<float>(1 << g_un5FpsShift) / static_cast<float>(g_pushTimes) : 1.0f; }
+void un5FpsPushBegin(uint8_t *rdram, uint32_t skill)
+{
+    g_pushHeld = 0;
+    g_pushOwner = 0;
+    skill &= 0x01FFFFFFu;
+    if (!un5FpsPushOn() || skill >= 0x2000000u - 0x600u)
+        return;
+    uint32_t owner;
+    std::memcpy(&owner, rdram + skill + 0x31Cu, 4);
+    owner &= 0x01FFFFFFu;
+    if (owner && owner < 0x2000000u - 0x1000u)
+    {
+        g_pushOwner = owner;
+        std::memcpy(g_pushFrom, rdram + owner + 0x30u, 12);
+    }
+    for (int i = 0; i < kPushFields; ++i)
+        std::memcpy(&g_pushSaved[i], rdram + skill + kPushField[i], 4);
+    PushLatch &l = g_pushLatch[skill];
+    const uint64_t group = g_ps2GameFrames.load(std::memory_order_relaxed) >> g_un5FpsShift;
+    if (l.group != group || un5FpsFrameStep())
+    {
+        l.group = group;
+        std::memcpy(l.v, g_pushSaved, sizeof l.v);
+    }
+    // the jutsu gave itself new speeds inside the frame: they start in the next one
+    const bool changed = std::memcmp(l.v, g_pushSaved, sizeof l.v) != 0;
+    if (changed)
+        for (int i = 0; i < kPushFields; ++i)
+            std::memcpy(rdram + skill + kPushField[i], &l.v[i], 4);
+    if (velLastVsync())
+    {
+        g_pushHeld = changed;
+        PushMove &m = g_pushMove[g_pushOwner];
+        const int k = 1 << g_un5FpsShift;
+        g_pushTimes = m.skill == skill ? std::max(1, k - m.calls) : k;
+        if (g_pushOwner && g_pushTimes > 1)
+        {
+            float dt;
+            std::memcpy(&g_pushDt, rdram + g_pushOwner + 0x1ACu, 4);
+            std::memcpy(&dt, &g_pushDt, 4);
+            dt *= static_cast<float>(g_pushTimes);
+            std::memcpy(rdram + g_pushOwner + 0x1ACu, &dt, 4);
+        }
+        return;
+    }
+    const uint32_t none = 2u, off = 1u;
+    std::memcpy(rdram + skill + 0x520u, &none, 4);
+    std::memcpy(rdram + skill + 0x52Cu, &off, 4);
+    g_pushHeld = 1;
+}
+void un5FpsPushEnd(uint8_t *rdram, uint32_t skill)
+{
+    if (g_pushOwner)
+    {
+        PushMove &m = g_pushMove[g_pushOwner];
+        if (velLastVsync())
+        {
+            if (g_pushTimes > 1)
+                std::memcpy(rdram + g_pushOwner + 0x1ACu, &g_pushDt, 4);
+            g_pushTimes = 1;
+            m = PushMove{skill & 0x01FFFFFFu, 0, {}};
+        }
+        else
+        {
+            if (m.skill != (skill & 0x01FFFFFFu))
+                m = PushMove{skill & 0x01FFFFFFu, 0, {}};
+            float to[3];
+            std::memcpy(to, rdram + g_pushOwner + 0x30u, 12);
+            for (int i = 0; i < 3; ++i)
+                m.d[i] += to[i] - g_pushFrom[i];
+            ++m.calls;
+        }
+    }
+    g_pushOwner = 0;
+    if (!g_pushHeld)
+        return;
+    g_pushHeld = 0;
+    skill &= 0x01FFFFFFu;
+    for (int i = 0; i < kPushFields; ++i)
+        std::memcpy(rdram + skill + kPushField[i], &g_pushSaved[i], 4);
+}
+void un5FpsHitboxPlace(uint8_t *rdram, uint32_t fighter, uint32_t center)
+{
+    if (!un5FpsPushOn() || !velLastVsync())
+        return;
+    auto it = g_pushMove.find(fighter & 0x01FFFFFFu);
+    if (it == g_pushMove.end() || !it->second.calls)
+        return;
+    center &= 0x01FFFFFFu;
+    std::array<float, 3> p;
+    std::memcpy(p.data(), rdram + center, 12);
+    auto was = g_pushSphere.find(center);
+    if (was != g_pushSphere.end() && was->second == p)
+        return; // not placed again since the last time
+    for (int i = 0; i < 3; ++i)
+        p[i] -= it->second.d[i];
+    std::memcpy(rdram + center, p.data(), 12);
+    g_pushSphere[center] = p;
+}
+// The spheres of the jutsu itself: colliders skill +0xF30 (five of 0x24: active, .., +0x18 first node; node: +0x20
+// next, +0x24 the sphere, its center at +0x20). Those far from the owner are something it threw.
+void un5FpsSkillSpheres(uint8_t *rdram, uint32_t skill)
+{
+    skill &= 0x01FFFFFFu;
+    if (!un5FpsPushOn() || !velLastVsync() || skill >= 0x2000000u - 0x1100u)
+        return;
+    const auto word = [&](uint32_t a) {
+        uint32_t v = 0;
+        if (a < 0x2000000u - 4u)
+            std::memcpy(&v, rdram + a, 4);
+        return v & 0x01FFFFFFu;
+    };
+    const uint32_t owner = word(skill + 0x31Cu);
+    if (!owner || owner >= 0x2000000u - 0x1000u || !g_pushMove.count(owner))
+        return;
+    float o[3];
+    std::memcpy(o, rdram + owner + 0x30u, 12);
+    for (uint32_t c = skill + 0xF30u; c < skill + 0xF30u + 5u * 0x24u; c += 0x24u)
+    {
+        if (word(c) != 1u)
+            continue;
+        uint32_t n = word(c + 0x18u);
+        for (int i = 0; n && i < 8; ++i, n = word(n + 0x20u))
+        {
+            const uint32_t sph = word(n + 0x24u);
+            if (!sph || (sph & 15u) || sph >= 0x2000000u - 0x30u)
+                continue;
+            float p[3];
+            std::memcpy(p, rdram + sph + 0x20u, 12);
+            if (std::fabs(p[0] - o[0]) < 200.0f && std::fabs(p[1] - o[1]) < 200.0f)
+                un5FpsHitboxPlace(rdram, owner, sph + 0x20u);
+        }
+    }
+}
 // Jutsus (ccSkill, update 0x7ada90 no BTL): a logica do skill so roda quando o acumulador +0x1E4 (+= 1AC do dono) passa
 // de 1.0; em 60/120 o 1AC e 1/k, entao ela fica na grade de 30 fps (contador da fase skill+4 e eventos "quadro == N" no
 // tempo certo). g_un5FpsSkill: 2 (padrao) = os avancos de animacao (0x1bf9a0) feitos no tick andam 1/k e sao repetidos
@@ -241,7 +547,7 @@ void un5FpsSkillClock(uint8_t *rdram, uint32_t skill, int hide)
         std::memcpy(rdram + s_skill + 0x1DCu, &s_saved, 4);
         s_skill = 0;
     }
-    if (!hide || !rdram || skill >= 0x2000000u - 0x600u || !un5FpsSkillClockHold())
+    if (!hide || skill >= 0x2000000u - 0x600u || !un5FpsSkillClockHold())
         return;
     std::memcpy(&s_saved, rdram + skill + 0x1DCu, 4);
     const int32_t off = -0x40000000;
@@ -285,7 +591,7 @@ uint64_t g_skillLastVsync = 0;
 void un5FpsSkillSeekNote(uint8_t *rdram, uint32_t motion, uint32_t target, uint32_t flags, uint32_t ra)
 {
     FILE *f = skillLog();
-    if (!f || !rdram || ra < 0x6C6D00u || ra >= 0x8F3D00u || g_un5FpsVsyncTick - g_skillLastVsync > 4u ||
+    if (!f || ra < 0x6C6D00u || ra >= 0x8F3D00u || g_un5FpsVsyncTick - g_skillLastVsync > 4u ||
         motion >= 0x2000000u - 0x200u)
         return;
     uint32_t cur;
@@ -295,9 +601,9 @@ void un5FpsSkillSeekNote(uint8_t *rdram, uint32_t motion, uint32_t target, uint3
 }
 int32_t un5FpsSkillAnimNote(uint8_t *rdram, uint32_t motion, uint32_t delta, uint32_t a2, uint32_t ra)
 {
-    const int32_t normal = static_cast<int32_t>(delta >> g_un5FpsShift);
+    const int32_t normal = static_cast<int32_t>(delta >> (g_un5FpsAnimFull ? 0 : g_un5FpsShift));
     // so os chamados do codigo do jutsu (BTL); os internos do motor (0x1bfd70 etc.) ja vem dentro deles
-    if (!g_skillCur || !rdram || motion >= 0x2000000u - 0x200u || ra < 0x6C6D00u || ra >= 0x8F3D00u)
+    if (!g_skillCur || motion >= 0x2000000u - 0x200u || ra < 0x6C6D00u || ra >= 0x8F3D00u)
         return normal;
     uint32_t anim;
     std::memcpy(&anim, rdram + motion + 0x90u, 4);
@@ -324,6 +630,19 @@ uint32_t g_skillForce = 0;
 void un5FpsSkillForceNow(uint32_t skill)
 {
     g_skillForce = skill;
+}
+// a motion request of the skill (0x7abd30: which 0 = its own motion, 1 = the other's) is being applied: a full update
+// when what is asked for is new, since the last vsync (`held` is what the trigger has now)
+void un5FpsSkillTrigger(uint32_t skill, int which, uint32_t held, uint32_t asked)
+{
+    static std::unordered_map<uint32_t, std::pair<uint64_t, uint32_t>> s_last;
+    if (s_last.size() > 64)
+        s_last.clear();
+    auto &l = s_last[skill * 2u + static_cast<uint32_t>(which)];
+    const bool same = l.second == asked && l.first && g_un5FpsVsyncTick - l.first <= 1u;
+    l = {g_un5FpsVsyncTick, asked};
+    if (held != asked && !same)
+        un5FpsSkillForceNow(skill);
 }
 // Objetos de jutsu que rodam inteiros na grade de 30 fps (furacao da Temari TS): cada funcao (site) roda no maximo uma
 // vez a cada k quadros do jogo, contados da ultima vez que rodou; no update a animacao anda o passo inteiro
@@ -359,6 +678,49 @@ int un5FpsObjOwned(uint32_t obj)
     auto it = g_objBorn.find(obj & 0x01FFFFFFu);
     return it != g_objBorn.end() && it->second.skill ? 1 : 0;
 }
+// [diag] PS2_UN5_ACTLOG=1
+void un5FpsActLog(const uint8_t *rdram, uint32_t obj, uint32_t fn)
+{
+    static const bool s_on = std::getenv("PS2_UN5_ACTLOG") != nullptr;
+    if (!s_on)
+        return;
+    obj &= 0x01FFFFFFu;
+    uint32_t vt, st;
+    int16_t wait, age, n294, n298;
+    float dt, pos[4];
+    std::memcpy(&vt, rdram + obj + 0x50u, 4);
+    std::memcpy(&st, rdram + obj + 0x80u, 4);
+    std::memcpy(&wait, rdram + obj + 0x84u, 2);
+    std::memcpy(&age, rdram + obj + 0x200u, 2);
+    std::memcpy(&n294, rdram + obj + 0x294u, 2);
+    std::memcpy(&n298, rdram + obj + 0x298u, 2);
+    std::memcpy(&dt, rdram + obj + 0x278u, 4);
+    std::memcpy(pos, rdram + obj + 0x30u, 16);
+    std::fprintf(stderr, "[act] f %llu %06x vt %06x fn %06x +80 %x wait %d age %d %d %d dt %.3f pos %.1f %.1f %.1f\n",
+                 (unsigned long long)g_ps2GameFrames.load(std::memory_order_relaxed), obj, vt, fn, st, wait, age, n294, n298, dt, pos[0], pos[1], pos[2]);
+}
+// What a jutsu or one of its objects adds to its accumulator (they step when it reaches 1.0) with its owner in
+// real time (1AC = 1/k): exactly what makes the step fall on the last vsync of each 30 fps frame. With another
+// time scale (slow motion) the game's own sum.
+int un5FpsFrameStep();
+float un5FpsGridAcc(const uint8_t *rdram, uint32_t accAddr, float dt, bool first)
+{
+    static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_FPS_SKGRID"); return !(e && e[0] == '0'); }();
+    if (!s_on || !g_un5FpsShift || g_un5FpsSkill != 2 || dt != 1.0f / static_cast<float>(1 << g_un5FpsShift))
+        return dt;
+    float acc;
+    std::memcpy(&acc, rdram + (accAddr & 0x01FFFFFFu), 4);
+    if (!(acc >= 0.0f && acc < 1.0f))
+        return dt;
+    // in a 30 fps frame the fighters' hits are resolved, then they move and are animated, then the jutsus step: the last
+    // vsync of the frame (on the first the owner's animation is between two frames, and it ended before the 4th blow of
+    // GAV001). `first`: the objects that look at their contacts themselves, which last one vsync (Shikamaru's paper bombs): with the hits.
+    const uint64_t k = 1ull << g_un5FpsShift;
+    if (g_ps2GameFrames.load(std::memory_order_relaxed) % k == (first ? 0u : k - 1u))
+        return 1.0f - acc;
+    return acc + dt < 1.0f ? dt : 0.0f;
+}
+static const bool g_objGrid = [] { const char *e = std::getenv("PS2_UN5_FPS_OBJGRID"); return !(e && e[0] == '0'); }();
 int un5FpsObjRun(uint32_t obj, int site)
 {
     if (!g_un5FpsShift || site < 0 || site > 3)
@@ -371,6 +733,15 @@ int un5FpsObjRun(uint32_t obj, int site)
     int r = 1;
     if (last == f)
         r = 1; // mais de uma chamada no mesmo quadro
+    else if (site == 2 && g_objGrid)
+    {
+        // on the grid of the hit pipeline (hit stop, reactions), not on one of its own from the object's first
+        // frame: half of the objects stepped between two grid frames, saw the victim's pending stop already started, and
+        // the second blow was lost (JRB001's rock, GAV001)
+        r = un5FpsFrameStep();
+        if (r)
+            last = f;
+    }
     else if (last != ~0ull && f - last < (1ull << g_un5FpsShift) && f >= last)
         r = 0;
     else
@@ -401,10 +772,10 @@ int un5FpsObjBegin(uint32_t obj)
 // Objetos de jutsu com o update proprio (slot 21) sem o acumulador da base 0x7992a0 (+0xADC += 1AC do dono +0x944,
 // a logica so roda ao passar de 1.0): o atraso +0xAD8 desconta por chamada e o update (slot 2) e os contadores
 // (slot 4, pela flag +0xAE4 bit 0) rodavam a todo vsync. 1 = roda a logica neste quadro; 0 = pula (flag de pulo ligada).
-int un5FpsObjStep(uint8_t *rdram, uint32_t obj)
+int un5FpsObjStep(uint8_t *rdram, uint32_t obj, int first)
 {
     obj &= 0x01FFFFFFu;
-    if (!g_un5FpsShift || !rdram || !obj || obj >= 0x2000000u - 0xB00u)
+    if (!g_un5FpsShift || !obj || obj >= 0x2000000u - 0xB00u)
         return 1;
     uint32_t owner;
     std::memcpy(&owner, rdram + obj + 0x944u, 4);
@@ -416,7 +787,7 @@ int un5FpsObjStep(uint8_t *rdram, uint32_t obj)
     std::memcpy(&dt, rdram + owner + 0x1ACu, 4);
     if (!(acc >= 0.0f && acc < 4.0f))
         acc = 0.0f;
-    acc += dt;
+    acc += un5FpsGridAcc(rdram, obj + 0xADCu, dt, first != 0);
     const int run = acc >= 0.999f;
     if (run)
         acc -= 1.0f;
@@ -432,7 +803,7 @@ void un5FpsObjDiag(uint8_t *rdram, uint32_t fn, uint32_t obj, uint32_t ra)
 {
     FILE *f = skillLog();
     obj &= 0x01FFFFFFu;
-    if (!f || !rdram || !obj || obj >= 0x2000000u - 0xC60u)
+    if (!f || !obj || obj >= 0x2000000u - 0xC60u)
         return;
     int32_t life, st, t930;
     uint32_t vt;
@@ -479,7 +850,7 @@ void un5FpsObjEnd()
 void un5FpsSkillObjHitPre(uint8_t *rdram, uint32_t victim)
 {
     victim &= 0x01FFFFFFu;
-    if (!g_un5FpsShift || !g_un5FpsSkill || !rdram || victim >= 0x2000000u - 0x400u)
+    if (!g_un5FpsShift || !g_un5FpsSkill || victim >= 0x2000000u - 0x400u)
         return;
     int32_t t;
     uint16_t fl;
@@ -509,7 +880,7 @@ void un5FpsSkillObjHitPre(uint8_t *rdram, uint32_t victim)
 void un5FpsObjTargetSync(uint8_t *rdram, uint32_t obj, int run)
 {
     obj &= 0x01FFFFFFu;
-    if (!g_un5FpsShift || !rdram || obj >= 0x2000000u - 0xA00u)
+    if (!g_un5FpsShift || obj >= 0x2000000u - 0xA00u)
         return;
     auto it = g_objBorn.find(obj);
     if (it == g_objBorn.end() || it->second.skill)
@@ -532,14 +903,19 @@ void un5FpsObjTargetSync(uint8_t *rdram, uint32_t obj, int run)
             o.hold = 0; // o segurar ja foi trocado (ou sobrescrito): o proximo pendente e da reacao
         return;
     }
-    ++o.runs;
+    // the count of the hold waits for the end of the victim's hit stop (+0x200 block): let go before it, the second blow of
+    // Kabuto's dead soldier came inside the pause of the first and was lost
+    int32_t stop;
+    std::memcpy(&stop, rdram + c + 0x20Cu, 4);
+    if (stop == 0)
+        ++o.runs;
     if (o.pend < 0 && !(fl & 4u) && t > 0 && t <= -o.pend && t >= -o.pend - (1 << g_un5FpsShift))
     {
         t = -o.pend;
         std::memcpy(rdram + c + 0x230u, &t, 4);
         un5FpsSkillObjHitPre(rdram, c); // grava -N pendente (flag 4)
     }
-    else if (o.pend == 0 && o.holdN > 0 && o.runs >= o.holdN + 2 && !(fl & 4u) && t > 0 && t <= o.holdN)
+    else if (stop == 0 && o.pend == 0 && o.holdN > 0 && o.runs >= o.holdN + 2 && !(fl & 4u) && t > 0 && t <= o.holdN)
     {
         // so o segurar do passo: em 30 fps ele (-N, trocado para +N e contado 1.0 por quadro) chega a 0 no passo N + 2
         // (areia do Gaara: hit a cada 3 quadros); em 60/120 a troca e a contagem 1/k acabavam um quadro depois (4)
@@ -573,7 +949,7 @@ void un5FpsObjAnimOpen(uint8_t *rdram, uint32_t obj, int base)
 {
     un5FpsObjEnd();
     obj &= 0x01FFFFFFu;
-    if (!g_un5FpsShift || !rdram || obj >= 0x2000000u - 0xB00u)
+    if (!g_un5FpsShift || obj >= 0x2000000u - 0xB00u)
         return;
     // base com +0x948 != 0: sem o acumulador, roda a todo vsync (meio passo e o certo)
     if (base && (rdram[obj + 0x948u] | rdram[obj + 0x949u] | rdram[obj + 0x94Au] | rdram[obj + 0x94Bu]))
@@ -585,7 +961,7 @@ void un5FpsObjAnimOpen(uint8_t *rdram, uint32_t obj, int base)
 float un5FpsCharDt(uint8_t *rdram, uint32_t ch)
 {
     ch &= 0x01FFFFFFu;
-    if (!rdram || !ch || ch >= 0x2000000u - 0x200u)
+    if (!ch || ch >= 0x2000000u - 0x200u)
         return 1.0f;
     float f;
     std::memcpy(&f, rdram + ch + 0x1ACu, 4);
@@ -784,13 +1160,183 @@ int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint
         ctx->r[6] = _mm_set_epi64x(0, static_cast<int64_t>(e.a2));
         ctx->r[31] = _mm_set_epi64x(0, static_cast<int64_t>(0x7ADED8u));
         ctx->pc = 0x001BF9A0u;
+        // A jutsu hides a piece of its model by zeroing the axes of its root bone after each step (matrix at
+        // +0x40, +0x8D = to be recomputed): Crimson Splash folds the body's own four tails away and draws another four. The
+        // advance writes the bone again, so the piece was back on every vsync between two steps, flickering: it is folded again.
+        const uint32_t parts = READ32(e.motion + 0x100u), count = parts ? READ32(anim + 0x1Cu) : 0u;
+        std::vector<uint32_t> folded;
+        for (uint32_t i = 0; i < count && i < 1024u; ++i)
+        {
+            const uint32_t bone = READ32(parts + i * 0x10u) & 0x01FFFFFFu;
+            if ((READ32(parts + i * 0x10u + 8u) & 0xFFFFu) != 0x100u || bone < 0x100000u || bone > 0x1FFFF00u)
+                continue;
+            static const uint8_t kZero[0x30] = {};
+            if (std::memcmp(rdram + bone + 0x40u, kZero, sizeof kZero) == 0)
+                folded.push_back(bone);
+        }
         if (!runtime->dispatchGuestBranch(rdram, ctx, 0x001BF9A0u, 0x7ADED4u, 0x7ADED8u,
                                           PS2Runtime::GuestBranchKind::IndirectCall, "JAL"))
             return 1;
+        for (const uint32_t bone : folded)
+        {
+            std::memset(rdram + bone + 0x40u, 0, 0x30u);
+            rdram[bone + 0x8Du] = 1;
+        }
     }
     sa.replaying = false;
     ctx->pc = 0x7ADED8u;
     return 0;
+}
+// Jutsu cut-in 0x88c070 on a vsync between two 30 fps frames: only the portraits' animation advances
+// (bands at +0x450, 0x1C0 apart: +0 the animation object, +0x110 playing; the object's +0xF0 = still playing).
+void un5FpsCutInAnim(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+{
+    GuestCallScope keep(ctx);
+    const uint32_t self = GPR_U32(ctx, 4);
+    for (uint32_t band = 0; band < 2; ++band)
+    {
+        const uint32_t b = self + 0x450u + band * 0x1C0u;
+        const uint32_t obj = READ32(b);
+        if (!obj || static_cast<int32_t>(READ32(b + 0x170u)) < 0 || READ8(b + 0x110u) == 0)
+            continue;
+        ctx->r[4] = _mm_set_epi64x(0, static_cast<int64_t>(obj));
+        ctx->r[31] = _mm_set_epi64x(0, static_cast<int64_t>(0x88C420u));
+        ctx->pc = 0x00888940u;
+        runtime->dispatchGuestBranch(rdram, ctx, 0x00888940u, 0x88C418u, 0x88C420u, PS2Runtime::GuestBranchKind::IndirectCall, "JAL");
+        WRITE8(b + 0x110u, READ8(obj + 0xF0u));
+    }
+}
+// Update of a thing thrown in a fight, called by the list's tick (0x74b4c4, jalr $t9; the thing in $s2). The 99
+// classes made on 0x743030 steer to their target, add forces, count and play sounds per call. At 60 / 120 fps the whole
+// update runs on the first vsync of each 30 fps frame with a whole step (its +0x278 and the time of its side, 1/k, are 1
+// meanwhile); on each vsync the picture (matrix, model, effect) is made at a place between the last step's and this one's.
+namespace
+{
+    struct Thrown
+    {
+        uint32_t obj;
+        uint64_t at;                  // frame of its last step
+        float from[9], to[9];         // +0x30..38, angles +0xE0..E8, +0x1E8, +0x1EC, spare
+        float shown[9];               // what is in the object now, between two steps
+        bool held = false;
+    };
+    std::unordered_map<uint32_t, Thrown> g_thrown;
+    int g_actorAnimHold = 0;
+    constexpr uint32_t kThrownFld[8] = {0x30u, 0x34u, 0x38u, 0xE0u, 0xE4u, 0xE8u, 0x1E8u, 0x1ECu};
+    void thrownRead(const uint8_t *rdram, uint32_t o, float *v)
+    {
+        for (int i = 0; i < 8; ++i)
+            std::memcpy(&v[i], rdram + o + kThrownFld[i], 4);
+    }
+    void thrownWrite(uint8_t *rdram, uint32_t o, const float *v)
+    {
+        for (int i = 0; i < 8; ++i)
+            std::memcpy(rdram + o + kThrownFld[i], &v[i], 4);
+    }
+    void scaleF(uint8_t *rdram, uint32_t a, float k)
+    {
+        float f;
+        std::memcpy(&f, rdram + a, 4);
+        f *= k;
+        std::memcpy(rdram + a, &f, 4);
+    }
+    void guestCall(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t fn, uint32_t a0)
+    {
+        ctx->r[4] = _mm_set_epi64x(0, static_cast<int64_t>(static_cast<int32_t>(a0)));
+        ctx->r[31] = _mm_set_epi64x(0, static_cast<int64_t>(0x74B4CCu));
+        ctx->pc = fn;
+        runtime->dispatchGuestBranch(rdram, ctx, fn, 0x74B4C4u, 0x74B4CCu, PS2Runtime::GuestBranchKind::IndirectCall, "JALR");
+    }
+}
+int un5FpsActorAnimHeld() { return g_actorAnimHold; }
+void un5FpsActLog(const uint8_t *rdram, uint32_t obj, uint32_t fn);
+static int actorUpdate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0 = over
+{
+    static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_FPS_THROWN"); return !(e && e[0] == '0'); }();
+    const uint32_t self = GPR_U32(ctx, 18), fn = GPR_U32(ctx, 25), o = self & 0x01FFFFFFu;
+    const uint32_t vt = READ32(self + 0x50u);
+    if (!s_on || !g_un5FpsShift || !g_un5FpsActorDt || READ32(vt + 0x10u) != 0x71EBB0u || fn < 0x740000u || fn >= 0x790000u)
+    {
+        un5FpsActLog(rdram, self, fn);
+        guestCall(rdram, ctx, runtime, fn, self);
+        return GPR_U32(ctx, 2) != 0u;
+    }
+    const uint64_t f = g_ps2GameFrames.load(std::memory_order_relaxed), k = 1ull << g_un5FpsShift;
+    const float kf = static_cast<float>(k);
+    // The place in between stays in the object until its next update: what follows it (the glow around a thrown shuriken)
+    // reads it later in the frame, and with the end of the step back there at once it flew ahead of the shuriken. The step
+    // itself starts from the real place (fields somebody else changed meanwhile are left as they are).
+    if (auto h = g_thrown.find(o); h != g_thrown.end() && h->second.held)
+    {
+        for (int i = 0; i < 8; ++i)
+        {
+            float now;
+            std::memcpy(&now, rdram + o + kThrownFld[i], 4);
+            if (std::memcmp(&now, &h->second.shown[i], 4) == 0)
+                std::memcpy(rdram + o + kThrownFld[i], &h->second.to[i], 4);
+        }
+        h->second.held = false;
+    }
+    if (un5FpsFrameStep())
+    {
+        un5FpsActLog(rdram, self, fn);
+        Thrown t{};
+        t.obj = o;
+        t.at = f;
+        thrownRead(rdram, o, t.from);
+        const uint32_t side = READ32(GPR_U32(ctx, 28) + 0x50u) & 0x01FFFFFFu;
+        scaleF(rdram, o + 0x278u, kf);
+        scaleF(rdram, side + 0xC8u, kf);
+        scaleF(rdram, side + 0xCCu, kf);
+        g_un5FpsActorDt = 0;
+        guestCall(rdram, ctx, runtime, fn, self);
+        g_un5FpsActorDt = 1;
+        scaleF(rdram, side + 0xC8u, 1.0f / kf);
+        scaleF(rdram, side + 0xCCu, 1.0f / kf);
+        scaleF(rdram, o + 0x278u, 1.0f / kf);
+        if (GPR_U32(ctx, 2) == 0u)
+        {
+            g_thrown.erase(o);        // the caller deletes it
+            return 0;
+        }
+        thrownRead(rdram, o, t.to);
+        g_thrown[o] = t;
+    }
+    const int16_t state = static_cast<int16_t>(READ16(self + 0x7Eu));
+    auto it = g_thrown.find(o);
+    if (it != g_thrown.end() && f - it->second.at < k && static_cast<int16_t>(READ16(self + 0x84u)) <= 0 && READ8(self + 0x89u) && state != 6 && state != 7)
+    {
+        GuestCallScope keep(ctx);
+        Thrown &t = it->second;
+        const float u = static_cast<float>(f - t.at + 1u) / kf;
+        float v[9];
+        for (int i = 0; i < 8; ++i)
+        {
+            float d = t.to[i] - t.from[i];
+            if (i >= 3 && i <= 5)     // angles: the short way
+                d = std::remainder(d, 6.2831853f);
+            v[i] = std::fabs(d) < 400.0f ? t.to[i] - d * (1.0f - u) : t.to[i];
+        }
+        thrownRead(rdram, o, t.to);
+        thrownWrite(rdram, o, v);
+        std::memcpy(t.shown, v, sizeof v);
+        t.held = true;
+        guestCall(rdram, ctx, runtime, READ32(vt + 0x4Cu), self);
+        g_actorAnimHold = f == t.at;  // the update itself moved the model's animation on
+        guestCall(rdram, ctx, runtime, 0x742E90u, self);
+        g_actorAnimHold = 0;
+        if (state == 2)
+            guestCall(rdram, ctx, runtime, READ32(vt + 0x2Cu), self);
+    }
+    return 1;
+}
+static int g_actorGone = 0;
+int un5FpsActorGone() { return g_actorGone; }
+void un5FpsActorUpdate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+{
+    GuestNoPreempt hold;
+    g_actorGone = !actorUpdate(rdram, ctx, runtime);
+    SET_GPR_S32(ctx, 25, 0x71EBB0);
 }
 int un5FpsObjTracked(uint32_t obj); // acima: objeto de jutsu na grade de 30 fps
 int un5FpsHitStep(); // abaixo: 1 = o pipeline de hit anda neste vsync
@@ -2183,6 +2729,7 @@ namespace
                 std::fprintf(stderr, "[UN5 fps] estado da luta: %u\n", st);
         }
         g_battle = st != 0u;
+        un5FightCamInstall();
         const bool uj = inUltimateJutsu(rdram);
         // instalados no primeiro UJ (por cima das variantes do modulo NTSC, que ja estao na tabela nessa hora)
         static const bool s_ujLogOn = std::getenv("PS2_UN5_UJLOG") != nullptr;
@@ -2655,6 +3202,22 @@ void un5FpsLeeDiag(uint8_t *rdram, uint32_t c)
     if ((s_lines & 255u) == 0u)
         std::fflush(s_f);
 }
+// A test "the animation is at frame N" of an update that runs every vsync: true once per 30 fps frame, on the
+// first vsync it is seen (as many times as at 30 fps when the animation is slow, and for an update held to that grid).
+bool un5FpsOnce(uint32_t site, uint32_t obj)
+{
+    if (!g_un5FpsShift)
+        return true;
+    static std::unordered_map<uint64_t, uint64_t> s_last;
+    const uint64_t now = g_ps2GameFrames.load(std::memory_order_relaxed), key = uint64_t(site) << 32 | obj;
+    auto it = s_last.find(key);
+    if (it != s_last.end() && now >= it->second && now - it->second < (1ull << g_un5FpsShift))
+        return false;
+    if (s_last.size() > 512)
+        s_last.clear();
+    s_last[key] = now;
+    return true;
+}
 int un5FpsFrameStep()
 {
     // [diag] PS2_UN5_PADWATCH=1: na luta, watchpoint de leitura no gatilho do P1 (*(gp-0x3F4) + 0x84): imprime cada pc
@@ -2678,6 +3241,179 @@ int un5FpsFrameStep()
         return (f + 1u) * 25u / static_cast<uint64_t>(fps) != f * 25u / static_cast<uint64_t>(fps) ? 1 : 0;
     }
     return g_un5FpsShift && !jkpStepNow() ? 0 : 1;
+}
+
+// The cameras of a fight at 60/120. Every one of them (the follow camera 0x6ea5a0, the scripted ones of the
+// jutsus 0x6ecd70...) updates through 0x6e95f0(camera): step, shake, then the view from the eye (+0x30 + shake +0x90) and
+// the target (+0x80). All of it counts calls: easing by a factor (0x6ec990), frame counters (+0x244), shake; at 120 the
+// camera ran up to four times as fast and a jutsu's camera flew past its marks. It steps on the 30 fps frames, and the
+// view of each vsync lies between the last two steps; a cut is shown at once. PS2_UN5_FPS_CAM=0: as before.
+namespace
+{
+    struct CamLerp
+    {
+        uint32_t obj = 0, since = 0;
+        uint64_t frame = 0;
+        bool ran = false, has = false, shown = false; // stepped; has a view (is on); that view is the one set
+        float prev[7], cur[7], move = 0.0f, fovShown = 0.0f; // eye, target, field of view
+    };
+    PS2Runtime::RecompiledFunction g_fightCamOrig = nullptr;
+    void fightCamView(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, CamLerp &c)
+    {
+        const uint32_t cam = READ32(c.obj + 0xA4u), scr = READ32(c.obj + 0xA8u);
+        if (!cam || !scr)
+            return;
+        const float t = std::min(1.0f, static_cast<float>(c.since) / static_cast<float>(1 << g_un5FpsShift));
+        float eye[4], at[4];
+        float v[7];
+        for (int i = 0; i < 7; ++i)
+            v[i] = c.prev[i] + (c.cur[i] - c.prev[i]) * t;
+        for (int i = 0; i < 3; ++i)
+            eye[i] = v[i], at[i] = v[3 + i];
+        eye[3] = at[3] = 1.0f;
+        std::memcpy(rdram + cam + 0xCu, &v[6], 4);
+        c.fovShown = v[6];
+        c.shown = true;
+        GuestCallScope keep(ctx);
+        ctx->r[4] = _mm_set_epi64x(0, static_cast<int64_t>(cam));
+        // the two vectors on the game's stack, below what is in use
+        const uint32_t sp = (GPR_U32(ctx, 29) - 0x40u) & ~0xFu;
+        std::memcpy(rdram + (sp & 0x01FFFFFFu), eye, 16);
+        std::memcpy(rdram + ((sp + 0x10u) & 0x01FFFFFFu), at, 16);
+        SET_GPR_U32(ctx, 29, sp);
+        ctx->r[5] = _mm_set_epi64x(0, static_cast<int64_t>(sp));
+        ctx->r[6] = _mm_set_epi64x(0, static_cast<int64_t>(sp + 0x10u));
+        ctx->pc = 0x0019F990u;
+        runtime->dispatchGuestBranch(rdram, ctx, 0x0019F990u, 0x6E96B4u, 0x6E96BCu, PS2Runtime::GuestBranchKind::IndirectCall, "JAL");
+        ctx->r[4] = _mm_set_epi64x(0, static_cast<int64_t>(READ32(scr + 0x3Cu)));
+        ctx->r[5] = _mm_set_epi64x(0, static_cast<int64_t>(cam));
+        ctx->r[6] = _mm_setzero_si128();
+        ctx->pc = 0x0010E430u;
+        runtime->dispatchGuestBranch(rdram, ctx, 0x0010E430u, 0x6E96C4u, 0x6E96CCu, PS2Runtime::GuestBranchKind::IndirectCall, "JAL");
+    }
+    void fightCamHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // BTL 0x6e95f0
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_FPS_CAM"); return !(e && e[0] == '0'); }();
+        static CamLerp s_cam[64]; // (every jutsu has its own, all of them step in every frame)
+        static unsigned s_next = 0;
+        if (ctx->pc != 0x006E95F0u) // resumed inside the function
+        {
+            g_fightCamOrig(rdram, ctx, runtime);
+            return;
+        }
+        if (!g_un5FpsShift || !s_on)
+        {
+            for (CamLerp &c : s_cam) c.obj = 0;
+            g_fightCamOrig(rdram, ctx, runtime);
+            return;
+        }
+        GuestNoPreempt hold;
+        const uint32_t obj = GPR_U32(ctx, 4), ra = GPR_U32(ctx, 31);
+        const uint64_t now = g_un5FpsVsyncTick;
+        CamLerp *c = nullptr;
+        for (CamLerp &e : s_cam)
+            if (e.obj == obj) c = &e;
+        if (c && now - c->frame > 16u) // another camera may live at this address by now
+            c->ran = c->has = c->shown = false;
+        if (!un5FpsFrameStep() && c && c->ran)
+        {
+            c->frame = now;
+            ++c->since;
+            if (c->has) fightCamView(rdram, ctx, runtime, *c);
+            SET_GPR_S32(ctx, 2, 0);
+            ctx->pc = ra;
+            return;
+        }
+        if (!c)
+        {
+            c = &s_cam[s_next++ & 63u];
+            *c = CamLerp{};
+            c->obj = obj;
+        }
+        const uint32_t cam = READ32(obj + 0xA4u);
+        if (c->shown && cam) // the step starts from its own field of view, not from the one shown in between
+        {
+            float f;
+            std::memcpy(&f, rdram + cam + 0xCu, 4);
+            if (f == c->fovShown) std::memcpy(rdram + cam + 0xCu, &c->cur[6], 4);
+        }
+        g_fightCamOrig(rdram, ctx, runtime);
+        c->frame = now;
+        c->shown = false;
+        c->ran = (GPR_U32(ctx, 2) & 0xFFu) == 0;
+        if (!c->ran || !READ32(obj + 0xA4u) || !READ32(obj + 0xA8u) || READ8(obj + 0x60u) == 0)
+        {
+            c->has = false;
+            return;
+        }
+        float v[7], e[3], sh[3];
+        std::memcpy(e, rdram + obj + 0x30u, 12);
+        std::memcpy(sh, rdram + obj + 0x90u, 12);
+        std::memcpy(v + 3, rdram + obj + 0x80u, 12);
+        std::memcpy(v + 6, rdram + READ32(obj + 0xA4u) + 0xCu, 4);
+        for (int i = 0; i < 3; ++i) v[i] = e[i] + sh[i];
+        float d = 0.0f;
+        for (int i = 0; i < 6; ++i) d = std::max(d, std::fabs(v[i] - c->cur[i]));
+        // a cut: far from the last step, and not a movement that was already that fast
+        const bool cut = !c->has || !(d < 150.0f || d < 3.0f * c->move);
+        c->move = cut ? 0.0f : d;
+        std::memcpy(c->prev, cut ? v : c->cur, sizeof v);
+        std::memcpy(c->cur, v, sizeof v);
+        c->has = true;
+        c->since = 1;
+        fightCamView(rdram, ctx, runtime, *c);
+    }
+}
+
+void un5FightCamInstall()
+{
+    static bool s_done = false;
+    if (s_done) return;
+    s_done = true;
+    g_fightCamOrig = ps2_game_overrides::lookupOverlayFunction("BTL", 0x006E95F0u);
+    if (!g_fightCamOrig || !ps2_game_overrides::replaceOverlayFunction("BTL", 0x006E95F0u, &fightCamHook))
+        std::fprintf(stderr, "[UN5 fps] BTL 0x6e95f0 not found (fight cameras)\n");
+    g_burstOrig[0] = ps2_game_overrides::lookupOverlayFunction("BTL", 0x007777B0u);
+    ps2_game_overrides::replaceOverlayFunction("BTL", 0x007777B0u, &burstHook<0>);
+    g_burstOrig[1] = ps2_game_overrides::lookupOverlayFunction("BTL", 0x007775A0u);
+    ps2_game_overrides::replaceOverlayFunction("BTL", 0x007775A0u, &burstHook<1>);
+    g_burstOrig[2] = ps2_game_overrides::lookupOverlayFunction("BTL", 0x007724B0u);
+    ps2_game_overrides::replaceOverlayFunction("BTL", 0x007724B0u, &burstHook<2>);
+    g_burstOrig[3] = ps2_game_overrides::lookupOverlayFunction("BTL", 0x0075C5D0u);
+    ps2_game_overrides::replaceOverlayFunction("BTL", 0x0075C5D0u, &burstHook<3>);
+    g_burstOrig[4] = ps2_game_overrides::lookupOverlayFunction("BTL", 0x00758400u);
+    ps2_game_overrides::replaceOverlayFunction("BTL", 0x00758400u, &burstHook<4>);
+    for (auto f : g_burstOrig)
+        if (!f)
+            std::fprintf(stderr, "[UN5 fps] an item burst was not found\n");
+}
+
+// a time scale (float bits) at the rate in use: / k
+uint32_t un5FpsScaleBits(uint32_t f)
+{
+    return g_un5FpsShift && (f & 0x7F800000u) ? f - (static_cast<uint32_t>(g_un5FpsShift) << 23) : f;
+}
+
+// 0x30f5a0: the buttons pressed since the last 30 fps step, for the timer `block` they shorten
+int32_t un5FpsMashBits(uint32_t block, uint32_t bits)
+{
+    static struct { uint32_t block, bits; uint64_t at; } s_m[32];
+    static unsigned s_next = 0;
+    if (!g_un5FpsShift)
+        return static_cast<int32_t>(bits);
+    auto *m = &s_m[0];
+    int i = 0;
+    while (i < 32 && s_m[i].block != block) ++i;
+    m = &s_m[i < 32 ? i : s_next++ & 31u];
+    if (i == 32 || g_un5FpsVsyncTick - m->at > 8u)
+        *m = {block, 0u, 0u};
+    m->at = g_un5FpsVsyncTick;
+    m->bits |= bits;
+    if (!un5FpsFrameStep())
+        return 0;
+    const uint32_t r = m->bits;
+    m->bits = 0u;
+    return static_cast<int32_t>(r);
 }
 
 // [diag] PS2_UN5_FPS_ETC=0: desliga as correcoes de ritmo do overlay ETC (Shop/Collection/...) do un5_fps.cpppatch
@@ -2761,9 +3497,51 @@ void un5FpsLoopWrap(uint8_t *rdram, uint32_t c, uint32_t newFrame, uint32_t oldF
         *freeSlot = {c, mot};
 }
 // delta do avanco (8.8) deste vsync: 0 enquanto segura a volta
+// An animation put after another that had ended (+0xB88) is held on its first frame for one update (0x255a40 gives it
+// speed 0): a whole frame at 30 fps, 1/k of one here. Its clock then ran k-1/k of a frame ahead of the 30 fps grid, and a
+// jutsu's animation ended before its last blow (GAV001). Changed by a jutsu's step (last vsync of the frame before): held
+// for the whole frame. Not for the attacks (state 7), which have their own alignment.
+namespace
+{
+    struct NewAnimHold
+    {
+        uint32_t c;
+        uint64_t until; // last vsync held
+    } g_newAnimHold[8] = {};
+}
+static bool newAnimHeld(const uint8_t *rdram, uint32_t c, bool ended = false)
+{
+    static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_FPS_ANIMHOLD"); return !(e && e[0] == '0'); }();
+    if (!s_on || !g_un5FpsShift)
+        return false;
+    const uint64_t f = g_ps2GameFrames.load(std::memory_order_relaxed), k = 1ull << g_un5FpsShift;
+    int16_t cur, old, kind;
+    std::memcpy(&cur, rdram + c + 0xB8Cu, 2);
+    std::memcpy(&old, rdram + c + 0xB8Eu, 2);
+    std::memcpy(&kind, rdram + c + 0x18Eu, 2);
+    NewAnimHold *slot = &g_newAnimHold[0];
+    for (NewAnimHold &x : g_newAnimHold)
+    {
+        if (x.c == c) { slot = &x; break; }
+        if (x.until < slot->until) slot = &x;
+    }
+    if (ended && f % k == 0u && kind != 7)
+        *slot = {c, f + k - 1u};
+    static const bool s_log = std::getenv("PS2_UN5_STLOG") != nullptr;
+    if (s_log && (cur != old || ended || f <= slot->until))
+        std::fprintf(stderr, "[anim] f %llu %06x: %d <- %d end %d kind %d until %llu\n", (unsigned long long)f, c, cur, old, ended, kind, (unsigned long long)(slot->c == c ? slot->until : 0));
+    return slot->c == c && f <= slot->until && f + k > slot->until;
+}
+// The same for the update that is skipped after the end of an animation (+0xB88), the one after a jutsu put another there.
+void un5FpsAnimEnded(const uint8_t *rdram, uint32_t c)
+{
+    if (g_un5FpsShift)
+        newAnimHeld(rdram, c & 0x01FFFFFFu, true);
+}
 uint32_t un5FpsLoopDelta(uint8_t *rdram, uint32_t c, uint32_t m, uint32_t delta) // m = motion (+0xE70)
 {
-    c &= 0x01FFFFFFu;
+    if (newAnimHeld(rdram, c))
+        return 0u;
     for (Un5LoopHold &h : g_loopHold)
     {
         if (h.c != c)
@@ -2807,8 +3585,11 @@ namespace
         return (a & 0xFFFF0000u) | (b & 0xFFFFu);
     }
 }
-// So segura o hitbox que ligou dentro deste grupo (borda de subida no grupo): o que ja vinha ligado do grupo anterior foi
-// testado no passo e seguraria um hit a mais. E so no mesmo golpe (estado igual ao de quando ligou).
+// At 30 fps the window is worked out once per frame, with the clock of that moment, and the contact is tested
+// at the start of the next one. So here: worked out on the first vsync of the 30 fps frame, where the clock is the same as at
+// 30 (un5FpsHbPrev gives it the frame the clock was in one 30 fps frame before), and that answer holds until the last vsync, whose
+// hitbox is the one tested. Worked out again on every vsync, a window that ended inside the frame was off by then: Choji's
+// down + circle went through its victim (5 hits out of 8 distances at 30 fps, 0 at 60, 1 at 120).
 int un5FpsHbLatch(const uint8_t *rdram, uint32_t c, uint32_t slot, uint32_t idx, int on)
 {
     if (!hbLatchOn())
@@ -2816,33 +3597,61 @@ int un5FpsHbLatch(const uint8_t *rdram, uint32_t c, uint32_t slot, uint32_t idx,
     const uint64_t k = 1ull << g_un5FpsShift, f = g_ps2GameFrames.load(std::memory_order_relaxed), g = f / k + 1u;
     const uint32_t st = hbState(rdram, c);
     int free = -1, old = 0;
-    for (int i = 0; i < 32; ++i)
+    HbLatch *e = nullptr;
+    for (int i = 0; i < 32 && !e; ++i)
     {
-        HbLatch &e = g_hbLatch[i];
-        if (e.c == c && e.slot == slot)
-        {
-            const bool cont = e.on && e.lastF + 1u >= f && e.state == st; // continuacao do mesmo ligado
-            int r = on;
-            if (on && !cont)
-            {
-                e.group = g;
-                e.idx = idx;
-                e.state = st;
-            }
-            else if (!on && e.group == g && e.state == st && f % k == k - 1u)
-                r = 1;
-            e.lastF = f;
-            e.on = on != 0;
-            return r;
-        }
-        if (e.group + 2u < g || !e.c)
+        if (g_hbLatch[i].c == c && g_hbLatch[i].slot == slot)
+            e = &g_hbLatch[i];
+        else if (g_hbLatch[i].group + 2u < g || !g_hbLatch[i].c)
             free = i;
-        else if (e.group < g_hbLatch[old].group)
+        else if (g_hbLatch[i].group < g_hbLatch[old].group)
             old = i;
     }
-    if (on)
-        g_hbLatch[free >= 0 ? free : old] = {c, slot, idx, st, g, f, true};
+    if (e && f % k != 0 && e->group == g && e->state == st)
+    {
+        e->lastF = f;
+        return e->on;
+    }
+    if (f % k != 0) // first asked for inside the frame: as it is
+        return on;
+    if (!e)
+        e = &g_hbLatch[free >= 0 ? free : old];
+    *e = {c, slot, idx, st, g, f, on != 0};
     return on;
+}
+// The clock block of a blow (+8 = the frame it was in at the last call, +0xC = now): for the window worked out on the first
+// vsync, +8 is the frame of one 30 fps frame before, so a window the clock jumps over is seen as at 30. begin = 0 puts it back.
+void un5FpsHbPrev(uint8_t *rdram, uint32_t block, int begin)
+{
+    struct Seen { uint64_t group; int32_t frame, before; };
+    static std::unordered_map<uint32_t, Seen> s_seen;
+    static uint32_t s_block = 0;
+    static int32_t s_was = 0;
+    block &= 0x01FFFFFFu;
+    if (!begin)
+    {
+        if (s_block)
+            std::memcpy(rdram + s_block + 8u, &s_was, 4);
+        s_block = 0;
+        return;
+    }
+    s_block = 0;
+    const uint64_t k = 1ull << g_un5FpsShift, f = g_ps2GameFrames.load(std::memory_order_relaxed), g = f / k + 1u;
+    if (!hbLatchOn() || f % k != 0 || !block || block >= 0x2000000u - 0x20u)
+        return;
+    int32_t now;
+    std::memcpy(&now, rdram + block + 0xCu, 4);
+    std::memcpy(&s_was, rdram + block + 8u, 4);
+    if (s_seen.size() > 256)
+        s_seen.clear();
+    Seen &e = s_seen[block];
+    if (e.group != g) // (several hitboxes ask for one block: the first one notes it)
+        e = {g, now, e.group + 1u == g && e.frame <= s_was ? e.frame : s_was};
+    if (e.before < s_was && s_was <= now) // (a blow that began again, or runs backwards, keeps its own)
+    {
+        std::memcpy(rdram + block + 8u, &e.before, 4);
+        s_block = block;
+    }
 }
 
 namespace
@@ -2894,6 +3703,9 @@ namespace
             MoveAlign *a = moveAlignSlot(c, true);
             const uint32_t st = hbState(rdram, c), kind = st >> 16;
             const uint64_t k = 1ull << g_un5FpsShift, f = g_ps2GameFrames.load(std::memory_order_relaxed);
+            static const bool s_log = std::getenv("PS2_UN5_STLOG") != nullptr;
+            if (s_log && st != a->ran)
+                std::fprintf(stderr, "[state] f %llu off %llu %06x: %08x -> %08x\n", (unsigned long long)f, (unsigned long long)(f % k), c, a->ran, st);
             if (st != a->ran && a->ran != 0xFFFFFFFFu && (kind == 7u || kind == 8u) && f % k != 0)
             {
                 a->holdF = f;
@@ -2947,8 +3759,9 @@ namespace
         auto rd = [&](uint32_t a) { uint32_t v; std::memcpy(&v, rdram + (a & 0x01FFFFFFu), 4); return v; };
         for (HbLatch &e : g_hbLatch)
         {
-            if (e.c != c || e.group != g || e.lastF == f || e.state != hbState(rdram, c))
+            if (e.c != c || !e.on || e.group != g || e.lastF == f || e.state != hbState(rdram, c))
                 continue;
+            GuestNoPreempt hold;
             R5900Context x = *ctx;
             set(x, 4, c);
             set(x, 5, e.slot);
@@ -5053,7 +5866,7 @@ int un5FpsCmdWindow(int w)
 void un5DashLog(const uint8_t *rdram, uint32_t ch)
 {
     static FILE *s_f = std::getenv("PS2_UN5_DASHLOG") ? std::fopen("un5_dash.log", "w") : nullptr;
-    if (!s_f || !rdram || !ch)
+    if (!s_f || !ch)
         return;
     auto r32 = [&](uint32_t a) { uint32_t v; std::memcpy(&v, rdram + (a & 0x01FFFFFFu), 4); return v; };
     auto r16 = [&](uint32_t a) { int16_t v; std::memcpy(&v, rdram + (a & 0x01FFFFFFu), 2); return (int)v; };
@@ -5704,7 +6517,8 @@ namespace
         static uint32_t s_obj = 0;
         static int16_t s_22, s_24;
         static uint8_t s_26;
-        static float s_18, s_1c;
+        static float s_14, s_18, s_1c;
+        static uint8_t s_20;
         if (ctx->pc == 0x006C82C0u)
         {
             s_obj = hudObj(ctx);
@@ -5713,6 +6527,8 @@ namespace
                 std::memcpy(&s_22, rdram + s_obj + 0x22u, 2);
                 std::memcpy(&s_24, rdram + s_obj + 0x24u, 2);
                 s_26 = rdram[s_obj + 0x26u];
+                s_20 = rdram[s_obj + 0x20u];
+                s_14 = shkRdF(rdram, s_obj + 0x14u);
                 s_18 = shkRdF(rdram, s_obj + 0x18u);
                 s_1c = shkRdF(rdram, s_obj + 0x1Cu);
             }
@@ -5749,6 +6565,21 @@ namespace
             if (n1c > s_1c)
                 hudWrF(rdram, o + 0x1Cu, s_1c + (n1c - s_1c) * inv);
         }
+        // Fade out: +0x14 -= 0.15 per frame, and the prompt is off (+0x20 = 0) once it gets to zero.
+        const float n14 = shkRdF(rdram, o + 0x14u);
+        if (s_20 && s_14 > 0.0f && n14 < s_14)
+        {
+            const float v = s_14 - 0.15f * inv;
+            if (v > 0.0f)
+            {
+                hudWrF(rdram, o + 0x14u, v);
+                rdram[o + 0x20u] = s_20;
+            }
+        }
+        // The pulse is a second copy of the text (scale +0x1C, opacity +0x18). The divided steps can end just below zero,
+        // and a negative opacity wraps to an opaque, 1.5x text on top of the real one.
+        if (shkRdF(rdram, o + 0x18u) < 0.0f)
+            hudWrF(rdram, o + 0x18u, 0.0f);
         if (!step)
         {
             std::memcpy(rdram + o + 0x22u, &s_22, 2);

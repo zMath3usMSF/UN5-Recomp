@@ -17,6 +17,7 @@
 #ifdef PS2X_GS_PARALLEL
 #include "gs/gs_parallel_backend.h"
 #endif
+#include "ps2_ui_lang.h"
 #include "ps2_video_settings.h"
 #include "runtime/gs/gs_texreplace.h"
 #include "ps2_pad_config.h"
@@ -859,8 +860,8 @@ static void DrawPauseOverlay()
 {
     if (!g_ps2Paused.load(std::memory_order_relaxed))
         return;
-    const char *title = "PAUSADO";
-    const char *hint = "P continua  |  F7 avanca um vsync";
+    const char *title = ps2Tr("PAUSED", "PAUSADO");
+    const char *hint = ps2Tr("P goes on  |  F7 steps one vsync", "P continua  |  F7 avanca um vsync");
     const int big = std::max(24, GetScreenHeight() / 14);
     const int small = std::max(12, big / 3);
     const int tw = MeasureText(title, big), hw = MeasureText(hint, small);
@@ -898,6 +899,13 @@ static void ApplyHostVsync()
 }
 // Widescreen 16:9 (camera do jogo, aplicado pelo override do UN5): F1 > Video; gravado como widescreen=1.
 std::atomic<bool> g_ps2Widescreen{false};
+// Options that only change when the game starts: what F1 has now (saved in the .ini), next to what is in use
+// (ps2VideoSettings().fps, g_ps2Widescreen, g_ps2Card100).
+std::atomic<int> g_ps2FpsNext{30};
+std::atomic<bool> g_ps2WideNext{false};
+// Memory card with everything unlocked: <game folder>/card100 in place of mc0 / mc1.
+std::atomic<bool> g_ps2Card100{false}, g_ps2Card100Next{false};
+std::atomic<int> g_ps2UiLang{kPs2LangEn};
 // Tela cheia (F11 ou F1 > Video): janela sem borda do tamanho do monitor, sem trocar o modo de video; gravado como
 // fullscreen=1. Aplicado na thread principal antes de cada quadro.
 std::atomic<bool> g_ps2Fullscreen{false};
@@ -1201,6 +1209,8 @@ bool PS2Runtime::initialize(const char *title)
         InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title);
         ps2GpuPresentInitHost(); // resolucao interna: o contexto da GS divide as texturas com o da janela
         InitAudioDevice();
+        if (std::getenv("PS2_MUTE")) // tests
+            SetMasterVolume(0.0f);
         m_audioBackend.setAudioReady(IsAudioDeviceReady());
 #endif
 #ifdef PS2X_GS_PARALLEL
@@ -1554,6 +1564,7 @@ namespace
 
     void videoSettingsLoad(Ps2VideoSettings &s)
     {
+        g_ps2UiLang = ps2SystemLangIsPortuguese() ? kPs2LangPt : kPs2LangEn;
         std::ifstream in(videoSettingsPath());
         std::string line;
         while (std::getline(in, line))
@@ -1613,7 +1624,14 @@ namespace
                 g_ps2NoJankenpon = value != "0";
             else if (key == "no_support")
                 g_ps2NoSupport = value != "0";
+            else if (key == "card100")
+                g_ps2Card100 = value != "0";
+            else if (key == "language")
+                g_ps2UiLang = value == "pt" ? kPs2LangPt : kPs2LangEn;
         }
+        g_ps2FpsNext = s.fps.load();
+        g_ps2WideNext = g_ps2Widescreen.load();
+        g_ps2Card100Next = g_ps2Card100.load();
     }
 }
 
@@ -1646,18 +1664,22 @@ static std::string buildSettingsIni()
 {
     const Ps2VideoSettings &s = ps2VideoSettings();
     std::ostringstream out;
-    const int aspect = s.aspect.load();
-    out << "# PS2Recomp: configuracoes (janela do F1, gravadas sozinhas)\n[video]\n";
+    int aspect = s.aspect.load();
+    // the widescreen that starts (or ends) with the next run takes the window's shape with it
+    if (g_ps2WideNext != g_ps2Widescreen && aspect != kPs2AspectStretch)
+        aspect = g_ps2WideNext ? kPs2Aspect16x9 : kPs2Aspect4x3;
+    out << "# PS2Recomp: settings (F1 window, saved by themselves)\n[interface]\n";
+    out << "language=" << (g_ps2UiLang.load() == kPs2LangPt ? "pt" : "en") << "\n[video]\n";
     out << "aspect=" << (aspect == kPs2Aspect16x9 ? "16:9" : aspect == kPs2AspectStretch ? "stretch" : "4:3") << "\n";
     out << "filter=" << (s.linearFilter.load() ? "linear" : "nearest") << "\n";
     out << "render_scale=" << s.renderScale.load() << "\n";
-    out << "fps=" << s.fps.load() << "\n";
+    out << "fps=" << g_ps2FpsNext.load() << "\n";
     out << "uj_interp=" << (s.ujInterp.load() ? 1 : 0) << "\n";
     out << "show_fps=" << (g_ps2ShowFps.load() ? 1 : 0) << "\n";
     out << "vsync=" << (g_ps2HostVsync.load() ? 1 : 0) << "\n";
     for (int i = 0; i < kOsdItemCount; ++i)
         out << "osd_" << ps2OsdItemKey(i) << "=" << (g_ps2OsdItems[i].load() ? 1 : 0) << "\n";
-    out << "widescreen=" << (g_ps2Widescreen.load() ? 1 : 0) << "\n";
+    out << "widescreen=" << (g_ps2WideNext.load() ? 1 : 0) << "\n";
     out << "fullscreen=" << (g_ps2Fullscreen.load() ? 1 : 0) << "\n";
     out << "texture_replace=" << (ps2TexReplaceSettings().replace.load() ? 1 : 0) << "\n";
     out << "texture_dump=" << (ps2TexReplaceSettings().dump.load() ? 1 : 0) << "\n";
@@ -1666,6 +1688,7 @@ static std::string buildSettingsIni()
     out << "no_extra_hit=" << (g_ps2NoExtraHit.load() ? 1 : 0) << "\n";
     out << "no_jankenpon=" << (g_ps2NoJankenpon.load() ? 1 : 0) << "\n";
     out << "no_support=" << (g_ps2NoSupport.load() ? 1 : 0) << "\n";
+    out << "card100=" << (g_ps2Card100Next.load() ? 1 : 0) << "\n";
     ps2PadConfigWrite(out);
     return out.str();
 }
@@ -1721,6 +1744,16 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
     }
 
     setIoPaths(paths);
+    ps2VideoSettings(); // the .ini is in the folder just set
+    std::error_code ec;
+    if (g_ps2Card100 && !paths.elfDirectory.empty() && std::filesystem::is_directory(paths.elfDirectory / "card100" / "mc0", ec))
+    {
+        paths.mcRoot = paths.elfDirectory / "card100" / "mc0";
+        setIoPaths(paths);
+        std::fprintf(stderr, "[mc] memory card: card100\n");
+    }
+    else
+        g_ps2Card100 = false;
 }
 
 namespace
@@ -1889,6 +1922,20 @@ bool ps2_game_overrides::replaceOverlayFunction(const char *overlayName, uint32_
         return true;
     }
     return false;
+}
+
+ps2_game_overrides::RecompiledFn ps2_game_overrides::lookupOverlayFunction(const char *overlayName, uint32_t address)
+{
+    for (const PS2OverlayTable &overlay : overlayTables())
+    {
+        if (!overlay.name || !overlayName || std::strcmp(overlay.name, overlayName) != 0)
+            continue;
+        if (address < overlay.tableBase || address >= overlay.tableEnd || (address & 3u) != 0u)
+            return nullptr;
+        const uint32_t slot = (address - overlay.tableBase) >> 2;
+        return slot < overlay.slotCount ? overlay.table[slot] : nullptr;
+    }
+    return nullptr;
 }
 
 bool PS2Runtime::replaceFunction(uint32_t address, RecompiledFunction func)
@@ -2208,7 +2255,7 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
 }
 
 // [diag] PS2_CALL_ORDER=arquivo: grava a primeira chamada de cada funcao (ordem, alvo, origem) para saber o que o jogo
-// executa e em que ordem (priorizar a decompilacao).
+// executa e em que ordem.
 static std::FILE *const g_ps2CallOrderFile = []() -> std::FILE *
 {
     const char *e = std::getenv("PS2_CALL_ORDER");
@@ -3610,7 +3657,7 @@ void PS2Runtime::run()
         if (gpuFrame)
             ps2GpuPresentRelease();
 
-        if (WindowShouldClose())
+        if (WindowShouldClose() || ps2RestartAsked())
         {
             RUNTIME_LOG("[run] window close requested, breaking out of loop");
             requestStop();
@@ -3638,9 +3685,3 @@ void PS2Runtime::run()
 
     RUNTIME_LOG("[run] exiting loop");
 }
-
-// [UN5] tela de idioma com a logica do decomp (PS2_UN5_DECOMP_LANG=1); incluido aqui para nao exigir novo arquivo no CMake.
-// Not part of the public tree (it follows the private UN5-Decomp project): optional.
-#if __has_include("un5_decomp_lang.inl")
-#include "un5_decomp_lang.inl"
-#endif

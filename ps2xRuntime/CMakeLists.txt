@@ -396,6 +396,7 @@ add_library(ps2_runtime STATIC
     src/lib/ps2_runtime.cpp
     src/lib/ps2_osd.cpp
     src/lib/ps2_osd_win.cpp
+    src/lib/ps2_host_win.cpp
     src/lib/ps2_vif1_interpreter.cpp
     src/lib/vu/ps2_vu1_core.cpp
     src/lib/vu/ps2_vu1_upper.cpp
@@ -503,7 +504,10 @@ endif()
 
 # Windows launcher: asks for the game's ISO, checks the executable CRC, extracts it and starts ps2EntryRunner.
 if(WIN32)
-    add_executable(UN5Launcher WIN32 src/launcher/launcher.cpp)
+    add_executable(UN5Launcher WIN32 src/launcher/launcher.cpp res/un5launcher.rc)
+    if(MSVC)
+        target_compile_options(UN5Launcher PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
+    endif()
     target_compile_features(UN5Launcher PRIVATE cxx_std_20)
     target_compile_definitions(UN5Launcher PRIVATE UNICODE _UNICODE)
     set_target_properties(UN5Launcher PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:ps2EntryRunner>")
@@ -563,8 +567,23 @@ if(PS2X_ENABLE_DEBUG_UI AND NOT PS2X_IS_VITA AND NOT PS2X_IS_ANDROID)
     target_sources(ps2EntryRunner PRIVATE
         src/lib/ps2_debug_panel.cpp
     )
+    # its texts are UTF-8 (a file with its own options is built apart from the unity build and the precompiled header)
+    if(MSVC)
+        set_source_files_properties(src/lib/ps2_debug_panel.cpp PROPERTIES COMPILE_OPTIONS "/utf-8" SKIP_PRECOMPILE_HEADERS ON)
+    endif()
     target_link_libraries(ps2EntryRunner PRIVATE rlImGui imgui)
     target_compile_definitions(ps2EntryRunner PRIVATE PS2X_ENABLE_DEBUG_UI=1)
+endif()
+
+# Icon of the program and of its window (GLFW takes the resource named GLFW_ICON)
+if(WIN32)
+    enable_language(RC)
+    add_library(un5_icon OBJECT res/un5.rc) # apart: the C++ options are not for the resource compiler
+    target_sources(ps2EntryRunner PRIVATE $<TARGET_OBJECTS:un5_icon>)
+endif()
+if(MSVC)
+    set_source_files_properties(src/lib/Kernel/pad_config.cpp src/lib/ps2_osd.cpp src/lib/ps2_runtime.cpp src/lib/ps2_host_win.cpp
+        PROPERTIES COMPILE_OPTIONS "/utf-8")
 endif()
 
 ps2x_stage_ffmpeg_runtime_dlls(ps2EntryRunner)

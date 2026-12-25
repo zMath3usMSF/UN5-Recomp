@@ -53,6 +53,8 @@ namespace ps2_game_overrides
     // overlay ou o endereco nao existem. Antes do jogo rodar (override do jogo).
     using RecompiledFn = void (*)(uint8_t *, R5900Context *, PS2Runtime *);
     bool replaceOverlayFunction(const char *overlayName, uint32_t address, RecompiledFn fn);
+    // The function in that table now (nullptr = no such overlay or address), for a hook to call.
+    RecompiledFn lookupOverlayFunction(const char *overlayName, uint32_t address);
 
     // Funcao chamada pelo EeScheduler em cada VBlankStart, na thread do jogo (modulos do jogo: ritmo, patches).
     using VsyncHook = void (*)(PS2Runtime &runtime, uint8_t *rdram, uint64_t vsyncTick);

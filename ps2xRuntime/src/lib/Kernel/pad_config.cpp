@@ -1,3 +1,4 @@
+#include "../ps2_ui_lang.h"
 #include "ps2_pad_config.h"
 
 #include "raylib.h"
@@ -13,43 +14,43 @@ namespace
 struct ButtonInfo
 {
     const char *name;     // tambem o sufixo das chaves do .ini (minusculas)
-    const char *label;
+    const char *label, *labelPt; // labelPt: null = the same
     uint16_t mask;        // bit do PS2 (nivel baixo = apertado)
     int defKey1, defKey2; // teclado padrao do P1 e do P2
     int defPad;           // botao do controle (raylib)
 };
 
 constexpr ButtonInfo kButtons[kPadButtonCount] = {
-    {"up", "D-Pad cima", 1u << 4, KEY_UP, KEY_I, GAMEPAD_BUTTON_LEFT_FACE_UP},
-    {"down", "D-Pad baixo", 1u << 6, KEY_DOWN, KEY_K, GAMEPAD_BUTTON_LEFT_FACE_DOWN},
-    {"left", "D-Pad esquerda", 1u << 7, KEY_LEFT, KEY_J, GAMEPAD_BUTTON_LEFT_FACE_LEFT},
-    {"right", "D-Pad direita", 1u << 5, KEY_RIGHT, KEY_L, GAMEPAD_BUTTON_LEFT_FACE_RIGHT},
-    {"cross", "Cross (X)", 1u << 14, KEY_X, KEY_KP_5, GAMEPAD_BUTTON_RIGHT_FACE_DOWN},
-    {"circle", "Circle (O)", 1u << 13, KEY_C, KEY_KP_6, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT},
-    {"square", "Square", 1u << 15, KEY_Z, KEY_KP_4, GAMEPAD_BUTTON_RIGHT_FACE_LEFT},
-    {"triangle", "Triangle", 1u << 12, KEY_V, KEY_KP_8, GAMEPAD_BUTTON_RIGHT_FACE_UP},
-    {"l1", "L1", 1u << 10, KEY_Q, KEY_KP_7, GAMEPAD_BUTTON_LEFT_TRIGGER_1},
-    {"r1", "R1", 1u << 11, KEY_E, KEY_KP_9, GAMEPAD_BUTTON_RIGHT_TRIGGER_1},
-    {"l2", "L2", 1u << 8, KEY_ONE, KEY_KP_1, GAMEPAD_BUTTON_LEFT_TRIGGER_2},
-    {"r2", "R2", 1u << 9, KEY_THREE, KEY_KP_3, GAMEPAD_BUTTON_RIGHT_TRIGGER_2},
-    {"l3", "L3", 1u << 1, KEY_LEFT_CONTROL, 0, GAMEPAD_BUTTON_LEFT_THUMB},
-    {"r3", "R3", 1u << 2, KEY_RIGHT_CONTROL, 0, GAMEPAD_BUTTON_RIGHT_THUMB},
-    {"select", "Select", 1u << 0, KEY_RIGHT_SHIFT, KEY_KP_0, GAMEPAD_BUTTON_MIDDLE_LEFT},
-    {"start", "Start", 1u << 3, KEY_ENTER, KEY_KP_ENTER, GAMEPAD_BUTTON_MIDDLE_RIGHT},
+    {"up", "D-Pad up", "D-Pad cima", 1u << 4, KEY_UP, KEY_I, GAMEPAD_BUTTON_LEFT_FACE_UP},
+    {"down", "D-Pad down", "D-Pad baixo", 1u << 6, KEY_DOWN, KEY_K, GAMEPAD_BUTTON_LEFT_FACE_DOWN},
+    {"left", "D-Pad left", "D-Pad esquerda", 1u << 7, KEY_LEFT, KEY_J, GAMEPAD_BUTTON_LEFT_FACE_LEFT},
+    {"right", "D-Pad right", "D-Pad direita", 1u << 5, KEY_RIGHT, KEY_L, GAMEPAD_BUTTON_LEFT_FACE_RIGHT},
+    {"cross", "Cross (X)", nullptr, 1u << 14, KEY_X, KEY_KP_5, GAMEPAD_BUTTON_RIGHT_FACE_DOWN},
+    {"circle", "Circle (O)", nullptr, 1u << 13, KEY_C, KEY_KP_6, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT},
+    {"square", "Square", nullptr, 1u << 15, KEY_Z, KEY_KP_4, GAMEPAD_BUTTON_RIGHT_FACE_LEFT},
+    {"triangle", "Triangle", nullptr, 1u << 12, KEY_V, KEY_KP_8, GAMEPAD_BUTTON_RIGHT_FACE_UP},
+    {"l1", "L1", nullptr, 1u << 10, KEY_Q, KEY_KP_7, GAMEPAD_BUTTON_LEFT_TRIGGER_1},
+    {"r1", "R1", nullptr, 1u << 11, KEY_E, KEY_KP_9, GAMEPAD_BUTTON_RIGHT_TRIGGER_1},
+    {"l2", "L2", nullptr, 1u << 8, KEY_ONE, KEY_KP_1, GAMEPAD_BUTTON_LEFT_TRIGGER_2},
+    {"r2", "R2", nullptr, 1u << 9, KEY_THREE, KEY_KP_3, GAMEPAD_BUTTON_RIGHT_TRIGGER_2},
+    {"l3", "L3", nullptr, 1u << 1, KEY_LEFT_CONTROL, 0, GAMEPAD_BUTTON_LEFT_THUMB},
+    {"r3", "R3", nullptr, 1u << 2, KEY_RIGHT_CONTROL, 0, GAMEPAD_BUTTON_RIGHT_THUMB},
+    {"select", "Select", nullptr, 1u << 0, KEY_RIGHT_SHIFT, KEY_KP_0, GAMEPAD_BUTTON_MIDDLE_LEFT},
+    {"start", "Start", nullptr, 1u << 3, KEY_ENTER, KEY_KP_ENTER, GAMEPAD_BUTTON_MIDDLE_RIGHT},
 };
 
 struct StickInfo
 {
     const char *name;
-    const char *label;
+    const char *label, *labelPt; // labelPt: null = the same
     int defKey1;
 };
 
 constexpr StickInfo kSticks[kStickKeyCount] = {
-    {"l_up", "Analogico esquerdo: cima", KEY_W},     {"l_down", "Analogico esquerdo: baixo", KEY_S},
-    {"l_left", "Analogico esquerdo: esquerda", KEY_A}, {"l_right", "Analogico esquerdo: direita", KEY_D},
-    {"r_up", "Analogico direito: cima", 0},          {"r_down", "Analogico direito: baixo", 0},
-    {"r_left", "Analogico direito: esquerda", 0},    {"r_right", "Analogico direito: direita", 0},
+    {"l_up", "Left stick: up", "Analógico esquerdo: cima", KEY_W},     {"l_down", "Left stick: down", "Analógico esquerdo: baixo", KEY_S},
+    {"l_left", "Left stick: left", "Analógico esquerdo: esquerda", KEY_A}, {"l_right", "Left stick: right", "Analógico esquerdo: direita", KEY_D},
+    {"r_up", "Right stick: up", "Analógico direito: cima", 0},          {"r_down", "Right stick: down", "Analógico direito: baixo", 0},
+    {"r_left", "Right stick: left", "Analógico direito: esquerda", 0},    {"r_right", "Right stick: right", "Analógico direito: direita", 0},
 };
 
 Ps2PadPlayerConfig g_cfg[kPadPlayers];
@@ -153,13 +154,13 @@ Ps2PadSample ps2PadConfigPoll(int player, bool allowKeyboardAnalog)
     return out;
 }
 
-const char *ps2PadButtonName(int b) { return b >= 0 && b < kPadButtonCount ? kButtons[b].label : "?"; }
-const char *ps2PadStickKeyName(int s) { return s >= 0 && s < kStickKeyCount ? kSticks[s].label : "?"; }
+const char *ps2PadButtonName(int b) { return b >= 0 && b < kPadButtonCount ? ps2Tr(kButtons[b].label, kButtons[b].labelPt ? kButtons[b].labelPt : kButtons[b].label) : "?"; }
+const char *ps2PadStickKeyName(int s) { return s >= 0 && s < kStickKeyCount ? ps2Tr(kSticks[s].label, kSticks[s].labelPt) : "?"; }
 
 std::string ps2KeyName(int key)
 {
     if (key <= 0)
-        return "(nenhuma)";
+        return ps2Tr("(none)", "(nenhuma)");
     if ((key >= KEY_A && key <= KEY_Z) || (key >= KEY_ZERO && key <= KEY_NINE))
         return std::string(1, static_cast<char>(key));
     if (key >= KEY_F1 && key <= KEY_F12)
@@ -168,11 +169,11 @@ std::string ps2KeyName(int key)
         return "Num " + std::to_string(key - KEY_KP_0);
     struct N { int k; const char *n; };
     static const N names[] = {
-        {KEY_UP, "Seta acima"}, {KEY_DOWN, "Seta abaixo"}, {KEY_LEFT, "Seta esquerda"}, {KEY_RIGHT, "Seta direita"},
-        {KEY_ENTER, "Enter"}, {KEY_KP_ENTER, "Num Enter"}, {KEY_SPACE, "Espaco"}, {KEY_ESCAPE, "Esc"}, {KEY_TAB, "Tab"},
+        {KEY_UP, ps2Tr("Up arrow", "Seta para cima")}, {KEY_DOWN, ps2Tr("Down arrow", "Seta para baixo")}, {KEY_LEFT, ps2Tr("Left arrow", "Seta esquerda")}, {KEY_RIGHT, ps2Tr("Right arrow", "Seta direita")},
+        {KEY_ENTER, "Enter"}, {KEY_KP_ENTER, "Num Enter"}, {KEY_SPACE, ps2Tr("Space", "Espaço")}, {KEY_ESCAPE, "Esc"}, {KEY_TAB, "Tab"},
         {KEY_BACKSPACE, "Backspace"}, {KEY_INSERT, "Insert"}, {KEY_DELETE, "Delete"}, {KEY_HOME, "Home"}, {KEY_END, "End"},
-        {KEY_PAGE_UP, "Page Up"}, {KEY_PAGE_DOWN, "Page Down"}, {KEY_LEFT_SHIFT, "Shift esq."}, {KEY_RIGHT_SHIFT, "Shift dir."},
-        {KEY_LEFT_CONTROL, "Ctrl esq."}, {KEY_RIGHT_CONTROL, "Ctrl dir."}, {KEY_LEFT_ALT, "Alt esq."}, {KEY_RIGHT_ALT, "Alt dir."},
+        {KEY_PAGE_UP, "Page Up"}, {KEY_PAGE_DOWN, "Page Down"}, {KEY_LEFT_SHIFT, ps2Tr("Left Shift", "Shift esq.")}, {KEY_RIGHT_SHIFT, ps2Tr("Right Shift", "Shift dir.")},
+        {KEY_LEFT_CONTROL, ps2Tr("Left Ctrl", "Ctrl esq.")}, {KEY_RIGHT_CONTROL, ps2Tr("Right Ctrl", "Ctrl dir.")}, {KEY_LEFT_ALT, ps2Tr("Left Alt", "Alt esq.")}, {KEY_RIGHT_ALT, ps2Tr("Right Alt", "Alt dir.")},
         {KEY_KP_DECIMAL, "Num ,"}, {KEY_KP_DIVIDE, "Num /"}, {KEY_KP_MULTIPLY, "Num *"}, {KEY_KP_SUBTRACT, "Num -"},
         {KEY_KP_ADD, "Num +"}, {KEY_COMMA, ","}, {KEY_PERIOD, "."}, {KEY_SLASH, "/"}, {KEY_SEMICOLON, ";"}, {KEY_APOSTROPHE, "'"},
         {KEY_MINUS, "-"}, {KEY_EQUAL, "="}, {KEY_LEFT_BRACKET, "["}, {KEY_RIGHT_BRACKET, "]"}, {KEY_BACKSLASH, "\\"}, {KEY_GRAVE, "`"},
@@ -181,21 +182,21 @@ std::string ps2KeyName(int key)
     for (const N &n : names)
         if (n.k == key)
             return n.n;
-    return "Tecla " + std::to_string(key);
+    return ps2Tr("Key ", "Tecla ") + std::to_string(key);
 }
 
 std::string ps2GamepadButtonName(int b)
 {
     switch (b)
     {
-    case GAMEPAD_BUTTON_LEFT_FACE_UP: return "D-Pad cima";
-    case GAMEPAD_BUTTON_LEFT_FACE_RIGHT: return "D-Pad direita";
-    case GAMEPAD_BUTTON_LEFT_FACE_DOWN: return "D-Pad baixo";
-    case GAMEPAD_BUTTON_LEFT_FACE_LEFT: return "D-Pad esquerda";
-    case GAMEPAD_BUTTON_RIGHT_FACE_UP: return "Face cima (Y / Triangle)";
-    case GAMEPAD_BUTTON_RIGHT_FACE_RIGHT: return "Face direita (B / Circle)";
-    case GAMEPAD_BUTTON_RIGHT_FACE_DOWN: return "Face baixo (A / Cross)";
-    case GAMEPAD_BUTTON_RIGHT_FACE_LEFT: return "Face esquerda (X / Square)";
+    case GAMEPAD_BUTTON_LEFT_FACE_UP: return ps2Tr("D-Pad up", "D-Pad cima");
+    case GAMEPAD_BUTTON_LEFT_FACE_RIGHT: return ps2Tr("D-Pad right", "D-Pad direita");
+    case GAMEPAD_BUTTON_LEFT_FACE_DOWN: return ps2Tr("D-Pad down", "D-Pad baixo");
+    case GAMEPAD_BUTTON_LEFT_FACE_LEFT: return ps2Tr("D-Pad left", "D-Pad esquerda");
+    case GAMEPAD_BUTTON_RIGHT_FACE_UP: return "Y / Triangle";
+    case GAMEPAD_BUTTON_RIGHT_FACE_RIGHT: return "B / Circle";
+    case GAMEPAD_BUTTON_RIGHT_FACE_DOWN: return "A / Cross";
+    case GAMEPAD_BUTTON_RIGHT_FACE_LEFT: return "X / Square";
     case GAMEPAD_BUTTON_LEFT_TRIGGER_1: return "LB / L1";
     case GAMEPAD_BUTTON_LEFT_TRIGGER_2: return "LT / L2";
     case GAMEPAD_BUTTON_RIGHT_TRIGGER_1: return "RB / R1";
@@ -203,9 +204,9 @@ std::string ps2GamepadButtonName(int b)
     case GAMEPAD_BUTTON_MIDDLE_LEFT: return "Select / Back";
     case GAMEPAD_BUTTON_MIDDLE: return "Guide";
     case GAMEPAD_BUTTON_MIDDLE_RIGHT: return "Start";
-    case GAMEPAD_BUTTON_LEFT_THUMB: return "L3 (analogico esq.)";
-    case GAMEPAD_BUTTON_RIGHT_THUMB: return "R3 (analogico dir.)";
-    default: return "(nenhum)";
+    case GAMEPAD_BUTTON_LEFT_THUMB: return ps2Tr("L3 (left stick)", "L3 (analógico esq.)");
+    case GAMEPAD_BUTTON_RIGHT_THUMB: return ps2Tr("R3 (right stick)", "R3 (analógico dir.)");
+    default: return ps2Tr("(none)", "(nenhum)");
     }
 }
 

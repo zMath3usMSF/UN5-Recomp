@@ -1,5 +1,6 @@
 #include "ps2_debug_panel.h"
 #include "ps2_video_settings.h"
+#include "ps2_ui_lang.h"
 #include "ps2_pad_config.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
@@ -43,6 +44,8 @@ extern std::atomic<bool> g_ps2Widescreen; // ps2_runtime.cpp
 extern std::atomic<bool> g_ps2Fullscreen; // ps2_runtime.cpp: tela cheia (F11)
 extern std::atomic<int> g_ps2DrawDist; // ps2_runtime.cpp: draw distance do RPG (1..10)
 extern std::atomic<bool> g_ps2NoExtraHit, g_ps2NoJankenpon, g_ps2NoSupport; // ps2_runtime.cpp: cheats do UN5
+extern std::atomic<int> g_ps2FpsNext;
+extern std::atomic<bool> g_ps2WideNext, g_ps2Card100, g_ps2Card100Next;
 const char *ps2VideoSettingsAutoSave(); // ps2_runtime.cpp: grava o .ini se algo mudou (nullptr = nada novo)
 
 namespace
@@ -764,14 +767,14 @@ namespace
         ImGui::SameLine();
         textHex32("GP", gp);
 
-        if (ImGui::Button("Copy PC/RA/SP/GP"))
+        if (ImGui::Button(ps2Tr("Copy PC/RA/SP/GP", "Copiar PC/RA/SP/GP")))
         {
             char buf[256]{};
             std::snprintf(buf, sizeof(buf), "pc=0x%08X ra=0x%08X sp=0x%08X gp=0x%08X", pc, ra, sp, gp);
             ImGui::SetClipboardText(buf);
         }
 
-        ImGui::TextDisabled("full context snapshot is best-effort while guest is running");
+        ImGui::TextDisabled(ps2Tr("full context snapshot is best-effort while guest is running", "com o jogo rodando, os registradores são aproximados"));
 
         if (showRegisters)
         {
@@ -816,7 +819,7 @@ namespace
     void drawThreadsTab(PS2Runtime &runtime)
     {
         const EeKernelSnapshot snapshot = runtime.eeScheduler().snapshot();
-        ImGui::Text("Threads: %zu running=%d", snapshot.threads.size(), snapshot.runningThreadId);
+        ImGui::Text(ps2Tr("Threads: %zu running=%d", "Threads: %zu rodando=%d"), snapshot.threads.size(), snapshot.runningThreadId);
         ImGui::Text("EE cycle: %llu  slice end: %llu  next event: %llu",
                     static_cast<unsigned long long>(snapshot.eeCycle),
                     static_cast<unsigned long long>(snapshot.sliceEndCycle),
@@ -824,8 +827,8 @@ namespace
         if (ImGui::BeginTable("threads", 15, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY, ImVec2(0, 320)))
         {
             ImGui::TableSetupColumn("ID");
-            ImGui::TableSetupColumn("Status");
-            ImGui::TableSetupColumn("Wait");
+            ImGui::TableSetupColumn(ps2Tr("Status", "Estado"));
+            ImGui::TableSetupColumn(ps2Tr("Wait", "Espera"));
             ImGui::TableSetupColumn("WaitId");
             ImGui::TableSetupColumn("PC");
             ImGui::TableSetupColumn("RA");
@@ -835,7 +838,7 @@ namespace
             ImGui::TableSetupColumn("Stack");
             ImGui::TableSetupColumn("GP");
             ImGui::TableSetupColumn("Prio");
-            ImGui::TableSetupColumn("Wake");
+            ImGui::TableSetupColumn(ps2Tr("Wake", "Acordar"));
             ImGui::TableSetupColumn("Susp");
             ImGui::TableSetupColumn("Inv");
             ImGui::TableHeadersRow();
@@ -880,17 +883,17 @@ namespace
     void drawKernelTab(PS2Runtime &runtime)
     {
         const EeKernelSnapshot snapshot = runtime.eeScheduler().snapshot();
-        ImGui::SeparatorText("Semaphores");
+        ImGui::SeparatorText(ps2Tr("Semaphores", "Semáforos"));
         {
             if (ImGui::BeginTable("semas", 7, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable))
             {
                 ImGui::TableSetupColumn("ID");
-                ImGui::TableSetupColumn("Count");
+                ImGui::TableSetupColumn(ps2Tr("Count", "Contagem"));
                 ImGui::TableSetupColumn("Max");
                 ImGui::TableSetupColumn("Init");
-                ImGui::TableSetupColumn("Waiters");
+                ImGui::TableSetupColumn(ps2Tr("Waiters", "Esperando"));
                 ImGui::TableSetupColumn("Attr");
-                ImGui::TableSetupColumn("Deleted");
+                ImGui::TableSetupColumn(ps2Tr("Deleted", "Apagado"));
                 ImGui::TableHeadersRow();
                 for (const EeSemaphoreSnapshot &sema : snapshot.semaphores)
                 {
@@ -914,16 +917,16 @@ namespace
             }
         }
 
-        ImGui::SeparatorText("Event flags");
+        ImGui::SeparatorText(ps2Tr("Event flags", "Flags de evento"));
         {
             if (ImGui::BeginTable("evf", 6, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable))
             {
                 ImGui::TableSetupColumn("ID");
                 ImGui::TableSetupColumn("Bits");
                 ImGui::TableSetupColumn("Init");
-                ImGui::TableSetupColumn("Waiters");
+                ImGui::TableSetupColumn(ps2Tr("Waiters", "Esperando"));
                 ImGui::TableSetupColumn("Attr");
-                ImGui::TableSetupColumn("Deleted");
+                ImGui::TableSetupColumn(ps2Tr("Deleted", "Apagado"));
                 ImGui::TableHeadersRow();
                 for (const EeEventFlagSnapshot &evf : snapshot.eventFlags)
                 {
@@ -1047,22 +1050,22 @@ namespace
                                { return row.sid == sid; });
         };
 
-        ImGui::SeparatorText("IOP / SIF modules");
+        ImGui::SeparatorText(ps2Tr("IOP / SIF modules", "Módulos do IOP / SIF"));
         ImGui::Text("Tracked modules: %zu loaded=%zu nextId=%d moduleLogs=%u",
                     modules.size(),
                     static_cast<size_t>(std::count_if(modules.begin(), modules.end(), [](const ModuleRow &row)
                                                       { return row.loaded; })),
                     nextModuleId,
                     moduleLogCount);
-        ImGui::TextDisabled("This table is fed by SifLoadModule/SifLoadModuleBuffer/SifStopModule tracking.");
+        ImGui::TextDisabled(ps2Tr("This table is fed by SifLoadModule/SifLoadModuleBuffer/SifStopModule tracking.", "Esta tabela vem de SifLoadModule/SifLoadModuleBuffer/SifStopModule."));
 
         if (ImGui::BeginTable("iop_modules", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY, ImVec2(0, 180)))
         {
             ImGui::TableSetupColumn("ID");
-            ImGui::TableSetupColumn("Loaded");
+            ImGui::TableSetupColumn(ps2Tr("Loaded", "Carregado"));
             ImGui::TableSetupColumn("Refs");
-            ImGui::TableSetupColumn("Key");
-            ImGui::TableSetupColumn("Path");
+            ImGui::TableSetupColumn(ps2Tr("Key", "Chave"));
+            ImGui::TableSetupColumn(ps2Tr("Path", "Caminho"));
             ImGui::TableHeadersRow();
             for (const ModuleRow &row : modules)
             {
@@ -1081,14 +1084,14 @@ namespace
             ImGui::EndTable();
         }
 
-        ImGui::SeparatorText("ps2xIOP HLE services");
+        ImGui::SeparatorText(ps2Tr("ps2xIOP HLE services", "Serviços HLE do ps2xIOP"));
         if (ImGui::BeginTable("iop_hle_services", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable))
         {
-            ImGui::TableSetupColumn("Service");
-            ImGui::TableSetupColumn("Active");
+            ImGui::TableSetupColumn(ps2Tr("Service", "Serviço"));
+            ImGui::TableSetupColumn(ps2Tr("Active", "Ativo"));
             ImGui::TableSetupColumn("SID");
-            ImGui::TableSetupColumn("EE server");
-            ImGui::TableSetupColumn("Metrics");
+            ImGui::TableSetupColumn(ps2Tr("EE server", "Servidor do EE"));
+            ImGui::TableSetupColumn(ps2Tr("Metrics", "Medidas"));
             ImGui::TableHeadersRow();
             for (const ps2x::iop::DebugService &service : iopSnapshot.services)
             {
@@ -1157,7 +1160,7 @@ namespace
             ImGui::TextDisabled("%s", diagnostic.c_str());
         }
 
-        ImGui::SeparatorText("SIF RPC state");
+        ImGui::SeparatorText(ps2Tr("SIF RPC state", "Estado do SIF RPC"));
         ImGui::Text("initialized=%u servers=%zu clients=%zu nextId=%u packetIndex=%u serverIndex=%u activeQueue=0x%08X",
                     rpcInitialized ? 1u : 0u,
                     servers.size(),
@@ -1170,7 +1173,7 @@ namespace
         if (ImGui::BeginTable("rpc_servers", 10, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY, ImVec2(0, 180)))
         {
             ImGui::TableSetupColumn("SID");
-            ImGui::TableSetupColumn("Name");
+            ImGui::TableSetupColumn(ps2Tr("Name", "Nome"));
             ImGui::TableSetupColumn("sd*");
             ImGui::TableSetupColumn("func");
             ImGui::TableSetupColumn("buf");
@@ -1212,8 +1215,8 @@ namespace
         {
             ImGui::TableSetupColumn("client*");
             ImGui::TableSetupColumn("SID");
-            ImGui::TableSetupColumn("Name");
-            ImGui::TableSetupColumn("Busy");
+            ImGui::TableSetupColumn(ps2Tr("Name", "Nome"));
+            ImGui::TableSetupColumn(ps2Tr("Busy", "Ocupado"));
             ImGui::TableSetupColumn("LastRpc");
             ImGui::TableSetupColumn("cmd");
             ImGui::TableSetupColumn("buf");
@@ -1268,19 +1271,19 @@ namespace
         std::sort(events.begin(), events.end(), [](const SifRpcDebugEvent &a, const SifRpcDebugEvent &b)
                   { return a.seq > b.seq; });
 
-        ImGui::Text("RPC events: %zu captured, nextSeq=%llu", events.size(), static_cast<unsigned long long>(nextSeq));
-        ImGui::TextDisabled("Ring buffer fed by SifInitRpc/SifBindRpc/SifRegisterRpc/SifCallRpc.");
+        ImGui::Text(ps2Tr("RPC events: %zu captured, nextSeq=%llu", "Eventos RPC: %zu guardados, nextSeq=%llu"), events.size(), static_cast<unsigned long long>(nextSeq));
+        ImGui::TextDisabled(ps2Tr("Ring buffer fed by SifInitRpc/SifBindRpc/SifRegisterRpc/SifCallRpc.", "Histórico de SifInitRpc/SifBindRpc/SifRegisterRpc/SifCallRpc."));
 
         static bool onlyCalls = false;
         static bool hideBindNoise = false;
-        ImGui::Checkbox("Only CallRpc", &onlyCalls);
+        ImGui::Checkbox(ps2Tr("Only CallRpc", "Só CallRpc"), &onlyCalls);
         ImGui::SameLine();
-        ImGui::Checkbox("Hide bind/register/init", &hideBindNoise);
+        ImGui::Checkbox(ps2Tr("Hide bind/register/init", "Esconder bind/register/init"), &hideBindNoise);
 
-        ImGui::SeparatorText("IOP/RPC tracer");
-        ImGui::TextDisabled("Unhandled rows are RPC calls that no HLE service or EE server callback consumed; the runtime used copy/zero fallback.");
+        ImGui::SeparatorText(ps2Tr("IOP/RPC tracer", "Rastro do IOP/RPC"));
+        ImGui::TextDisabled(ps2Tr("Unhandled rows are RPC calls that no HLE service or EE server callback consumed; the runtime used copy/zero fallback.", "As linhas não tratadas são chamadas que nenhum serviço HLE nem servidor do EE atendeu; o programa copiou ou zerou a resposta."));
         static bool tracerOnlyUnhandled = true;
-        ImGui::Checkbox("Only unhandled", &tracerOnlyUnhandled);
+        ImGui::Checkbox(ps2Tr("Only unhandled", "Só não tratadas"), &tracerOnlyUnhandled);
         if (ImGui::BeginTable("iop_rpc_tracer", 9,
                               ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable |
                                   ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp,
@@ -1288,7 +1291,7 @@ namespace
         {
             ImGui::TableSetupColumn("Seq");
             ImGui::TableSetupColumn("SID");
-            ImGui::TableSetupColumn("Name");
+            ImGui::TableSetupColumn(ps2Tr("Name", "Nome"));
             ImGui::TableSetupColumn("Rpc#");
             ImGui::TableSetupColumn("PC");
             ImGui::TableSetupColumn("Send");
@@ -1348,16 +1351,16 @@ namespace
             ImGui::TableSetupColumn("PC");
             ImGui::TableSetupColumn("RA");
             ImGui::TableSetupColumn("SID");
-            ImGui::TableSetupColumn("Name");
+            ImGui::TableSetupColumn(ps2Tr("Name", "Nome"));
             ImGui::TableSetupColumn("Rpc#");
-            ImGui::TableSetupColumn("Client");
-            ImGui::TableSetupColumn("Server");
+            ImGui::TableSetupColumn(ps2Tr("Client", "Cliente"));
+            ImGui::TableSetupColumn(ps2Tr("Server", "Servidor"));
             ImGui::TableSetupColumn("Send");
             ImGui::TableSetupColumn("SSize");
             ImGui::TableSetupColumn("Recv");
             ImGui::TableSetupColumn("RSize");
             ImGui::TableSetupColumn("ResultPtr");
-            ImGui::TableSetupColumn("Mode");
+            ImGui::TableSetupColumn(ps2Tr("Mode", "Modo"));
             ImGui::TableSetupColumn("EndFunc");
             ImGui::TableSetupColumn("EndParam");
             ImGui::TableSetupColumn("Sema");
@@ -1439,7 +1442,7 @@ namespace
     {
         const ps2_stubs::PadDebugSnapshot snapshot = ps2_stubs::getPadDebugSnapshot();
 
-        ImGui::SeparatorText("PAD global state");
+        ImGui::SeparatorText(ps2Tr("PAD global state", "Estado geral do controle"));
         ImGui::Text("override=%u readLogCount=%d", snapshot.overrideEnabled ? 1u : 0u, snapshot.readLogCount);
         ImGui::SameLine();
         ImGui::Text("override buttons=0x%04X lx=%u ly=%u rx=%u ry=%u",
@@ -1448,25 +1451,25 @@ namespace
                     snapshot.overrideLy,
                     snapshot.overrideRx,
                     snapshot.overrideRy);
-        ImGui::Text("override pressed: %s", pressedPadButtons(snapshot.overrideButtons).c_str());
+        ImGui::Text(ps2Tr("override pressed: %s", "apertados (forçado): %s"), pressedPadButtons(snapshot.overrideButtons).c_str());
 
         if (ImGui::BeginTable("pad_ports", 15, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable))
         {
-            ImGui::TableSetupColumn("Port");
+            ImGui::TableSetupColumn(ps2Tr("Port", "Porta"));
             ImGui::TableSetupColumn("Slot");
-            ImGui::TableSetupColumn("Open");
-            ImGui::TableSetupColumn("Mode");
-            ImGui::TableSetupColumn("Pressure");
+            ImGui::TableSetupColumn(ps2Tr("Open", "Aberto"));
+            ImGui::TableSetupColumn(ps2Tr("Mode", "Modo"));
+            ImGui::TableSetupColumn(ps2Tr("Pressure", "Pressão"));
             ImGui::TableSetupColumn("Req");
             ImGui::TableSetupColumn("DMA");
             ImGui::TableSetupColumn("Read#");
             ImGui::TableSetupColumn("ReadAddr");
-            ImGui::TableSetupColumn("Source");
-            ImGui::TableSetupColumn("Buttons raw");
-            ImGui::TableSetupColumn("Pressed");
+            ImGui::TableSetupColumn(ps2Tr("Source", "Origem"));
+            ImGui::TableSetupColumn(ps2Tr("Buttons raw", "Botões (bruto)"));
+            ImGui::TableSetupColumn(ps2Tr("Pressed", "Apertados"));
             ImGui::TableSetupColumn("LX/LY");
             ImGui::TableSetupColumn("RX/RY");
-            ImGui::TableSetupColumn("Mask");
+            ImGui::TableSetupColumn(ps2Tr("Mask", "Máscara"));
             ImGui::TableHeadersRow();
 
             for (size_t port = 0; port < ps2_stubs::kPadDebugPortCount; ++port)
@@ -1510,7 +1513,7 @@ namespace
             ImGui::EndTable();
         }
 
-        ImGui::SeparatorText("Last scePadRead bytes");
+        ImGui::SeparatorText(ps2Tr("Last scePadRead bytes", "Últimos bytes do scePadRead"));
         for (size_t port = 0; port < ps2_stubs::kPadDebugPortCount; ++port)
         {
             for (size_t slot = 0; slot < ps2_stubs::kPadDebugSlotCount; ++slot)
@@ -1522,8 +1525,8 @@ namespace
             }
         }
 
-        ImGui::SeparatorText("PS2 active-low button layout");
-        ImGui::TextUnformatted("byte[2:3] raw is active-low: 0 means pressed, 1 means released.");
+        ImGui::SeparatorText(ps2Tr("PS2 active-low button layout", "Ordem dos botões do PS2 (0 = apertado)"));
+        ImGui::TextUnformatted(ps2Tr("byte[2:3] raw is active-low: 0 means pressed, 1 means released.", "byte[2:3]: 0 quer dizer apertado, 1 solto."));
         ImGui::TextUnformatted("bits: Select,L3,R3,Start,Up,Right,Down,Left,L2,R2,L1,R1,Triangle,Circle,Cross,Square");
     }
 
@@ -1532,7 +1535,7 @@ namespace
         GSRegisters &regs = runtime.memory().gs();
         const GSDebugSnapshot gs = runtime.gs().getDebugSnapshot();
 
-        ImGui::SeparatorText("GS private registers");
+        ImGui::SeparatorText(ps2Tr("GS private registers", "Registradores privados do GS"));
         if (ImGui::BeginTable("gspriv", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable))
         {
             auto row64 = [](const char *name, uint64_t value)
@@ -1566,7 +1569,7 @@ namespace
             ImGui::EndTable();
         }
 
-        ImGui::SeparatorText("GS draw state");
+        ImGui::SeparatorText(ps2Tr("GS draw state", "Estado de desenho do GS"));
         ImGui::Text("PRIM type=%s iip=%u tme=%u fge=%u abe=%u aa1=%u fst=%u ctxt=%u fix=%u",
                     primTypeName(gs.prim.type), gs.prim.iip, gs.prim.tme, gs.prim.fge, gs.prim.abe,
                     gs.prim.aa1, gs.prim.fst, gs.prim.ctxt, gs.prim.fix);
@@ -1597,7 +1600,7 @@ namespace
         drawGsContext("Context 0", gs.ctx[0]);
         drawGsContext("Context 1", gs.ctx[1]);
 
-        ImGui::SeparatorText("GS history");
+        ImGui::SeparatorText(ps2Tr("GS history", "Histórico do GS"));
         bool gsHistoryPaused = runtime.gs().isDebugHistoryPaused();
         std::vector<GSDebugHistoryEntry> history = runtime.gs().getDebugHistory();
         uint32_t latestFrame = 0u;
@@ -1611,21 +1614,21 @@ namespace
         static std::string s_lastGsDumpPath;
         static std::string s_lastGsDumpError;
 
-        ImGui::Text("Ring entries: %zu / 512%s", history.size(), gsHistoryPaused ? " (paused)" : "");
+        ImGui::Text(ps2Tr("Ring entries: %zu / 512%s", "Entradas: %zu / 512%s"), history.size(), gsHistoryPaused ? " (paused)" : "");
         ImGui::SameLine();
-        if (ImGui::Button("Clear GS history"))
+        if (ImGui::Button(ps2Tr("Clear GS history", "Limpar histórico do GS")))
         {
             runtime.gs().clearDebugHistory();
             history.clear();
             latestFrame = 0u;
         }
         ImGui::SameLine();
-        if (ImGui::Checkbox("Pause capture", &gsHistoryPaused))
+        if (ImGui::Checkbox(ps2Tr("Pause capture", "Pausar captura"), &gsHistoryPaused))
         {
             runtime.gs().setDebugHistoryPaused(gsHistoryPaused);
         }
         ImGui::SameLine();
-        if (ImGui::Button("Dump GS TXT"))
+        if (ImGui::Button(ps2Tr("Dump GS TXT", "Gravar GS em TXT")))
         {
             s_lastGsDumpError.clear();
             const std::filesystem::path dumpPath = makeDebugDumpPath("gs_history", latestFrame);
@@ -1642,27 +1645,27 @@ namespace
         if (gsHistoryPaused)
         {
             ImGui::SameLine();
-            ImGui::TextDisabled("history capture stopped");
+            ImGui::TextDisabled(ps2Tr("history capture stopped", "captura do histórico parada"));
         }
 
-        ImGui::Checkbox("Current frame only", &s_gsHistoryCurrentFrameOnly);
+        ImGui::Checkbox(ps2Tr("Current frame only", "Só o quadro atual"), &s_gsHistoryCurrentFrameOnly);
         ImGui::SameLine();
-        ImGui::Checkbox("Draws only", &s_gsHistoryDrawsOnly);
+        ImGui::Checkbox(ps2Tr("Draws only", "Só desenhos"), &s_gsHistoryDrawsOnly);
         if (!s_lastGsDumpPath.empty())
         {
-            ImGui::TextDisabled("Last dump copied to clipboard: %s", s_lastGsDumpPath.c_str());
+            ImGui::TextDisabled(ps2Tr("Last dump copied to clipboard: %s", "Último arquivo copiado para a área de transferência: %s"), s_lastGsDumpPath.c_str());
         }
         if (!s_lastGsDumpError.empty())
         {
-            ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "Dump failed: %s", s_lastGsDumpError.c_str());
+            ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), ps2Tr("Dump failed: %s", "Falha ao gravar: %s"), s_lastGsDumpError.c_str());
         }
 
         if (ImGui::BeginTable("gs_history", 16, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX, ImVec2(0, 260)))
         {
             ImGui::TableSetupColumn("Seq");
-            ImGui::TableSetupColumn("Frame");
+            ImGui::TableSetupColumn(ps2Tr("Frame", "Quadro"));
             ImGui::TableSetupColumn("Tick");
-            ImGui::TableSetupColumn("Kind");
+            ImGui::TableSetupColumn(ps2Tr("Kind", "Tipo"));
             ImGui::TableSetupColumn("Prim");
             ImGui::TableSetupColumn("Ctx");
             ImGui::TableSetupColumn("FBP/PSM");
@@ -1777,7 +1780,7 @@ namespace
         (void)runtime;
 
         const PS2Runtime::IoPaths &ioPaths = PS2Runtime::getIoPaths();
-        ImGui::SeparatorText("Runtime IO paths");
+        ImGui::SeparatorText(ps2Tr("Runtime IO paths", "Pastas do programa"));
         textPath("ELF", ioPaths.elfPath);
         textPath("ELF dir", ioPaths.elfDirectory);
         textPath("Host root", ioPaths.hostRoot);
@@ -1801,7 +1804,7 @@ namespace
             cwdDevice = g_ps2_cwd_device;
         }
 
-        ImGui::SeparatorText("PS2 path resolver");
+        ImGui::SeparatorText(ps2Tr("PS2 path resolver", "Caminhos do PS2"));
         ImGui::Text("initialized=%u cwdDevice=%s", pathsInitialized ? 1u : 0u, cwdDevice.c_str());
         textPath("host base", hostBase);
         textPath("cdrom base", cdromBase);
@@ -1823,13 +1826,13 @@ namespace
         std::sort(fds.begin(), fds.end(), [](const FdRow &a, const FdRow &b)
                   { return a.fd < b.fd; });
 
-        ImGui::SeparatorText("FileIO descriptors");
-        ImGui::Text("Open VFS descriptors: %zu", fds.size());
+        ImGui::SeparatorText(ps2Tr("FileIO descriptors", "Arquivos abertos"));
+        ImGui::Text(ps2Tr("Open VFS descriptors: %zu", "Descritores abertos: %zu"), fds.size());
         if (ImGui::BeginTable("fileio_fds", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable, ImVec2(0, 90)))
         {
             ImGui::TableSetupColumn("FD");
-            ImGui::TableSetupColumn("Device");
-            ImGui::TableSetupColumn("Path");
+            ImGui::TableSetupColumn(ps2Tr("Device", "Dispositivo"));
+            ImGui::TableSetupColumn(ps2Tr("Path", "Caminho"));
             ImGui::TableHeadersRow();
             for (const FdRow &row : fds)
             {
@@ -1845,7 +1848,7 @@ namespace
         }
 
         const ps2_stubs::CdDebugSnapshot cd = ps2_stubs::getCdDebugSnapshot();
-        ImGui::SeparatorText("CDVD / sceCd state");
+        ImGui::SeparatorText(ps2Tr("CDVD / sceCd state", "Estado do CDVD / sceCd"));
         ImGui::Text("initialized=%u lastError=%d mode=0x%08X streamingLbn=0x%08X endLbn=0x%08X nextPseudoLbn=0x%08X",
                     cd.initialized ? 1u : 0u,
                     cd.lastError,
@@ -1867,12 +1870,12 @@ namespace
 
         if (ImGui::BeginTable("cd_files", 6, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY, ImVec2(0, 180)))
         {
-            ImGui::TableSetupColumn("Key");
-            ImGui::TableSetupColumn("Base LBN");
-            ImGui::TableSetupColumn("End LBN");
-            ImGui::TableSetupColumn("Sectors");
+            ImGui::TableSetupColumn(ps2Tr("Key", "Chave"));
+            ImGui::TableSetupColumn(ps2Tr("Base LBN", "LBN inicial"));
+            ImGui::TableSetupColumn(ps2Tr("End LBN", "LBN final"));
+            ImGui::TableSetupColumn(ps2Tr("Sectors", "Setores"));
             ImGui::TableSetupColumn("Bytes");
-            ImGui::TableSetupColumn("Host path");
+            ImGui::TableSetupColumn(ps2Tr("Host path", "Caminho no PC"));
             ImGui::TableHeadersRow();
             for (const ps2_stubs::CdDebugFileEntry &row : cd.files)
             {
@@ -1896,7 +1899,7 @@ namespace
         }
 
         const ps2_stubs::MemoryCardDebugSnapshot mc = ps2_stubs::getMemoryCardDebugSnapshot();
-        ImGui::SeparatorText("Memory card state");
+        ImGui::SeparatorText(ps2Tr("Memory card state", "Estado do memory card"));
         ImGui::Text("lastCmd=0x%X lastResult=%d nextFd=%d cvCursor=%d openFiles=%zu",
                     mc.lastCmd,
                     mc.lastResult,
@@ -1906,10 +1909,10 @@ namespace
 
         if (ImGui::BeginTable("mc_ports", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable))
         {
-            ImGui::TableSetupColumn("Port");
-            ImGui::TableSetupColumn("Formatted");
-            ImGui::TableSetupColumn("Current dir");
-            ImGui::TableSetupColumn("Host root");
+            ImGui::TableSetupColumn(ps2Tr("Port", "Porta"));
+            ImGui::TableSetupColumn(ps2Tr("Formatted", "Formatado"));
+            ImGui::TableSetupColumn(ps2Tr("Current dir", "Pasta atual"));
+            ImGui::TableSetupColumn(ps2Tr("Host root", "Pasta no PC"));
             ImGui::TableHeadersRow();
             for (const ps2_stubs::MemoryCardDebugPort &port : mc.ports)
             {
@@ -1930,8 +1933,8 @@ namespace
         if (ImGui::BeginTable("mc_open_files", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY, ImVec2(0, 120)))
         {
             ImGui::TableSetupColumn("FD");
-            ImGui::TableSetupColumn("Port");
-            ImGui::TableSetupColumn("Host path");
+            ImGui::TableSetupColumn(ps2Tr("Port", "Porta"));
+            ImGui::TableSetupColumn(ps2Tr("Host path", "Caminho no PC"));
             ImGui::TableHeadersRow();
             for (const ps2_stubs::MemoryCardDebugOpenFile &row : mc.openFiles)
             {
@@ -1951,7 +1954,7 @@ namespace
     void drawIoTab(PS2Runtime &runtime)
     {
         PS2Memory &mem = runtime.memory();
-        ImGui::SeparatorText("DMA/VIF/GIF IO registers");
+        ImGui::SeparatorText(ps2Tr("DMA/VIF/GIF IO registers", "Registradores de DMA/VIF/GIF"));
         struct RegRow
         {
             const char *name;
@@ -1983,9 +1986,9 @@ namespace
 
         if (ImGui::BeginTable("ioregs", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable))
         {
-            ImGui::TableSetupColumn("Name");
-            ImGui::TableSetupColumn("Addr");
-            ImGui::TableSetupColumn("Value");
+            ImGui::TableSetupColumn(ps2Tr("Name", "Nome"));
+            ImGui::TableSetupColumn(ps2Tr("Addr", "Endereço"));
+            ImGui::TableSetupColumn(ps2Tr("Value", "Valor"));
             ImGui::TableHeadersRow();
             for (const auto &row : rows)
             {
@@ -2055,31 +2058,31 @@ namespace
         bool paused = ps2_log::is_runtime_log_paused();
         std::vector<ps2_log::RuntimeLogEntry> entries = ps2_log::snapshot_runtime_log_entries();
 
-        ImGui::SeparatorText("Runtime log ring buffer");
-        ImGui::Text("Entries: %zu / %zu%s", entries.size(), ps2_log::kMaxRuntimeLogEntries, paused ? " (paused)" : "");
-        ImGui::TextDisabled("Captures RUNTIME_LOG(...) calls. Direct std::cerr/std::cout writes are still console-only unless routed through RUNTIME_LOG.");
-        ImGui::TextDisabled("Aggressive call trace file: %s", ps2_log::log_path().c_str());
+        ImGui::SeparatorText(ps2Tr("Runtime log ring buffer", "Registro do programa"));
+        ImGui::Text(ps2Tr("Entries: %zu / %zu%s", "Entradas: %zu / %zu%s"), entries.size(), ps2_log::kMaxRuntimeLogEntries, paused ? " (paused)" : "");
+        ImGui::TextDisabled(ps2Tr("Captures RUNTIME_LOG(...) calls. Direct std::cerr/std::cout writes are still console-only unless routed through RUNTIME_LOG.", "Guarda as chamadas de RUNTIME_LOG(...). O que é escrito direto em std::cerr/std::cout só aparece no console."));
+        ImGui::TextDisabled(ps2Tr("Aggressive call trace file: %s", "Arquivo do rastro completo de chamadas: %s"), ps2_log::log_path().c_str());
 
-        if (ImGui::Button("Clear logs"))
+        if (ImGui::Button(ps2Tr("Clear logs", "Limpar registro")))
         {
             ps2_log::clear_runtime_log_entries();
             entries.clear();
         }
         ImGui::SameLine();
-        if (ImGui::Checkbox("Pause capture", &paused))
+        if (ImGui::Checkbox(ps2Tr("Pause capture", "Pausar captura"), &paused))
         {
             ps2_log::set_runtime_log_paused(paused);
         }
         ImGui::SameLine();
-        ImGui::Checkbox("Auto-scroll", &s_autoScroll);
+        ImGui::Checkbox(ps2Tr("Auto-scroll", "Rolar sozinho"), &s_autoScroll);
         ImGui::SameLine();
-        ImGui::Checkbox("Wrap", &s_wrapText);
+        ImGui::Checkbox(ps2Tr("Wrap", "Quebrar linhas"), &s_wrapText);
         ImGui::SameLine();
-        ImGui::Checkbox("Latest first", &s_latestFirst);
+        ImGui::Checkbox(ps2Tr("Latest first", "Mais novos primeiro"), &s_latestFirst);
 
         s_logFilter.Draw("Filter", 260.0f);
         ImGui::SameLine();
-        if (ImGui::Button("Copy visible"))
+        if (ImGui::Button(ps2Tr("Copy visible", "Copiar visíveis")))
         {
             std::ostringstream out;
             auto appendEntry = [&](const ps2_log::RuntimeLogEntry &entry)
@@ -2113,7 +2116,7 @@ namespace
             ImGui::SetClipboardText(text.c_str());
         }
         ImGui::SameLine();
-        if (ImGui::Button("Dump logs TXT"))
+        if (ImGui::Button(ps2Tr("Dump logs TXT", "Gravar registro em TXT")))
         {
             s_lastLogDumpError.clear();
             const std::filesystem::path dumpPath = makeDebugDumpPath("runtime_log", 0u);
@@ -2130,11 +2133,11 @@ namespace
 
         if (!s_lastLogDumpPath.empty())
         {
-            ImGui::TextDisabled("Last dump: %s", s_lastLogDumpPath.c_str());
+            ImGui::TextDisabled(ps2Tr("Last dump: %s", "Último arquivo: %s"), s_lastLogDumpPath.c_str());
         }
         if (!s_lastLogDumpError.empty())
         {
-            ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "Dump failed: %s", s_lastLogDumpError.c_str());
+            ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), ps2Tr("Dump failed: %s", "Falha ao gravar: %s"), s_lastLogDumpError.c_str());
         }
 
         ImGui::Separator();
@@ -2142,7 +2145,7 @@ namespace
         if (ImGui::BeginTable("runtime_logs", 2, tableFlags, ImVec2(0, 430)))
         {
             ImGui::TableSetupColumn("Seq", ImGuiTableColumnFlags_WidthFixed, 80.0f);
-            ImGui::TableSetupColumn("Text", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn(ps2Tr("Text", "Texto"), ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableHeadersRow();
 
             auto drawEntry = [&](const ps2_log::RuntimeLogEntry &entry)
@@ -2237,26 +2240,26 @@ static void applyUiStyle()
     st.SeparatorTextBorderSize = 2.0f;
     st.SeparatorTextPadding = ImVec2(12.0f, 4.0f);
 
-    const ImVec4 accent(0.95f, 0.55f, 0.16f, 1.0f);
+    const ImVec4 accent(0.81f, 0.20f, 0.26f, 1.0f); // the crimson of the logo
     auto withAlpha = [](ImVec4 c, float a) { c.w = a; return c; };
     ImVec4 *c = st.Colors;
     c[ImGuiCol_Text] = ImVec4(0.93f, 0.93f, 0.95f, 1.0f);
-    c[ImGuiCol_TextDisabled] = ImVec4(0.56f, 0.56f, 0.62f, 1.0f);
-    c[ImGuiCol_WindowBg] = ImVec4(0.08f, 0.08f, 0.10f, 0.97f);
-    c[ImGuiCol_ChildBg] = ImVec4(0.11f, 0.11f, 0.14f, 1.0f);
-    c[ImGuiCol_PopupBg] = ImVec4(0.10f, 0.10f, 0.13f, 0.98f);
-    c[ImGuiCol_Border] = ImVec4(0.26f, 0.26f, 0.32f, 0.70f);
-    c[ImGuiCol_FrameBg] = ImVec4(0.16f, 0.16f, 0.20f, 1.0f);
-    c[ImGuiCol_FrameBgHovered] = ImVec4(0.22f, 0.22f, 0.27f, 1.0f);
-    c[ImGuiCol_FrameBgActive] = ImVec4(0.27f, 0.27f, 0.33f, 1.0f);
-    c[ImGuiCol_TitleBg] = ImVec4(0.11f, 0.11f, 0.14f, 1.0f);
-    c[ImGuiCol_TitleBgActive] = ImVec4(0.14f, 0.13f, 0.17f, 1.0f);
-    c[ImGuiCol_TitleBgCollapsed] = ImVec4(0.11f, 0.11f, 0.14f, 0.80f);
-    c[ImGuiCol_MenuBarBg] = ImVec4(0.12f, 0.12f, 0.15f, 1.0f);
+    c[ImGuiCol_TextDisabled] = ImVec4(0.680f, 0.550f, 0.590f, 1.0f);
+    c[ImGuiCol_WindowBg] = ImVec4(0.085f, 0.045f, 0.060f, 0.97f);
+    c[ImGuiCol_ChildBg] = ImVec4(0.120f, 0.060f, 0.080f, 1.0f);
+    c[ImGuiCol_PopupBg] = ImVec4(0.110f, 0.055f, 0.075f, 0.98f);
+    c[ImGuiCol_Border] = ImVec4(0.440f, 0.230f, 0.280f, 0.70f);
+    c[ImGuiCol_FrameBg] = ImVec4(0.200f, 0.095f, 0.130f, 1.0f);
+    c[ImGuiCol_FrameBgHovered] = ImVec4(0.280f, 0.130f, 0.180f, 1.0f);
+    c[ImGuiCol_FrameBgActive] = ImVec4(0.350f, 0.160f, 0.220f, 1.0f);
+    c[ImGuiCol_TitleBg] = ImVec4(0.160f, 0.050f, 0.080f, 1.0f);
+    c[ImGuiCol_TitleBgActive] = ImVec4(0.380f, 0.070f, 0.130f, 1.0f);
+    c[ImGuiCol_TitleBgCollapsed] = ImVec4(0.160f, 0.050f, 0.080f, 0.80f);
+    c[ImGuiCol_MenuBarBg] = ImVec4(0.140f, 0.060f, 0.090f, 1.0f);
     c[ImGuiCol_CheckMark] = accent;
     c[ImGuiCol_SliderGrab] = accent;
-    c[ImGuiCol_SliderGrabActive] = ImVec4(1.0f, 0.68f, 0.32f, 1.0f);
-    c[ImGuiCol_Button] = ImVec4(0.19f, 0.19f, 0.24f, 1.0f);
+    c[ImGuiCol_SliderGrabActive] = ImVec4(0.930f, 0.360f, 0.410f, 1.0f);
+    c[ImGuiCol_Button] = ImVec4(0.270f, 0.110f, 0.160f, 1.0f);
     c[ImGuiCol_ButtonHovered] = withAlpha(accent, 0.75f);
     c[ImGuiCol_ButtonActive] = accent;
     c[ImGuiCol_Header] = withAlpha(accent, 0.30f);
@@ -2268,16 +2271,17 @@ static void applyUiStyle()
     c[ImGuiCol_ResizeGrip] = withAlpha(accent, 0.25f);
     c[ImGuiCol_ResizeGripHovered] = withAlpha(accent, 0.60f);
     c[ImGuiCol_ResizeGripActive] = accent;
-    c[ImGuiCol_Tab] = ImVec4(0.14f, 0.14f, 0.18f, 1.0f);
+    c[ImGuiCol_Tab] = ImVec4(0.180f, 0.080f, 0.110f, 1.0f);
     c[ImGuiCol_TabHovered] = withAlpha(accent, 0.70f);
-    c[ImGuiCol_TabSelected] = ImVec4(0.78f, 0.42f, 0.10f, 1.0f);
+    c[ImGuiCol_TabSelected] = ImVec4(0.650f, 0.130f, 0.200f, 1.0f);
     c[ImGuiCol_TabSelectedOverline] = accent;
-    c[ImGuiCol_TabDimmed] = ImVec4(0.12f, 0.12f, 0.15f, 1.0f);
-    c[ImGuiCol_TabDimmedSelected] = ImVec4(0.45f, 0.27f, 0.10f, 1.0f);
+    c[ImGuiCol_TabDimmed] = ImVec4(0.140f, 0.060f, 0.090f, 1.0f);
+    c[ImGuiCol_TabDimmedSelected] = ImVec4(0.380f, 0.100f, 0.150f, 1.0f);
     c[ImGuiCol_PlotHistogram] = accent;
-    c[ImGuiCol_TableHeaderBg] = ImVec4(0.14f, 0.14f, 0.18f, 1.0f);
+    c[ImGuiCol_TableHeaderBg] = ImVec4(0.190f, 0.080f, 0.120f, 1.0f);
     c[ImGuiCol_TextSelectedBg] = withAlpha(accent, 0.35f);
     c[ImGuiCol_NavCursor] = accent;
+    c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.04f, 0.0f, 0.02f, 0.60f);
 }
 #endif
 
@@ -2308,7 +2312,7 @@ void PS2DebugPanel::shutdown()
 }
 
 // Janela de configuracoes (F1), estilo BT3-Recomp: as opcoes de imagem valem na hora; "Salvar" grava em
-// <pasta do ELF>/ps2recomp_settings.ini (ps2_video_settings.h). Texto sem acento: a fonte padrao do ImGui e so ASCII.
+// <pasta do ELF>/ps2recomp_settings.ini (ps2_video_settings.h).
 #if defined(PS2X_ENABLE_DEBUG_UI) && !defined(PLATFORM_VITA)
 // Aba "Controles" do F1: dispositivo, zona morta e teclas/botoes de cada jogador, com teste ao vivo.
 static void drawControlsTab()
@@ -2329,53 +2333,53 @@ static void drawControlsTab()
     for (int p = 0; p < kPadPlayers; ++p)
     {
         char tab[16];
-        std::snprintf(tab, sizeof(tab), "Jogador %d", p + 1);
+        std::snprintf(tab, sizeof(tab), ps2Tr("Player %d", "Jogador %d"), p + 1);
         if (!ImGui::BeginTabItem(tab))
             continue;
         Ps2PadPlayerConfig &c = ps2PadConfig(p);
         ImGui::PushID(p);
 
-        ImGui::SeparatorText("Dispositivo");
-        ImGui::Checkbox("Usar teclado", &c.useKeyboard);
-        const char *preview = "Nenhum";
+        ImGui::SeparatorText(ps2Tr("Device", "Dispositivo"));
+        ImGui::Checkbox(ps2Tr("Use the keyboard", "Usar teclado"), &c.useKeyboard);
+        const char *preview = ps2Tr("None", "Nenhum");
         char previewBuf[96];
         if (c.gamepad >= 0)
         {
-            std::snprintf(previewBuf, sizeof(previewBuf), "Controle %d - %s", c.gamepad + 1,
-                          IsGamepadAvailable(c.gamepad) ? GetGamepadName(c.gamepad) : "(desconectado)");
+            std::snprintf(previewBuf, sizeof(previewBuf), ps2Tr("Controller %d - %s", "Controle %d - %s"), c.gamepad + 1,
+                          IsGamepadAvailable(c.gamepad) ? GetGamepadName(c.gamepad) : ps2Tr("(disconnected)", "(desconectado)"));
             preview = previewBuf;
         }
-        if (ImGui::BeginCombo("Controle", preview))
+        if (ImGui::BeginCombo(ps2Tr("Controller", "Controle"), preview))
         {
-            if (ImGui::Selectable("Nenhum", c.gamepad < 0))
+            if (ImGui::Selectable(ps2Tr("None", "Nenhum"), c.gamepad < 0))
                 c.gamepad = -1;
             for (int i = 0; i < 4; ++i)
             {
                 char item[96];
-                std::snprintf(item, sizeof(item), "Controle %d - %s", i + 1, IsGamepadAvailable(i) ? GetGamepadName(i) : "(desconectado)");
+                std::snprintf(item, sizeof(item), ps2Tr("Controller %d - %s", "Controle %d - %s"), i + 1, IsGamepadAvailable(i) ? GetGamepadName(i) : ps2Tr("(disconnected)", "(desconectado)"));
                 if (ImGui::Selectable(item, c.gamepad == i))
                     c.gamepad = i;
             }
             ImGui::EndCombo();
         }
-        ImGui::SliderFloat("Zona morta dos analogicos", &c.deadzone, 0.0f, 0.5f, "%.2f");
+        ImGui::SliderFloat(ps2Tr("Stick dead zone", "Zona morta dos analógicos"), &c.deadzone, 0.0f, 0.5f, "%.2f");
 
-        ImGui::SeparatorText("Teste ao vivo");
+        ImGui::SeparatorText(ps2Tr("Live test", "Teste ao vivo"));
         const Ps2PadSample live = ps2PadConfigPoll(p, true);
         std::string pressed;
         for (int i = 0; i < kPadButtonCount; ++i)
             if (!(live.buttons & masks[i]))
                 pressed += std::string(ps2PadButtonName(i)) + "  ";
-        ImGui::Text("Botoes: %s", pressed.empty() ? "-" : pressed.c_str());
-        ImGui::Text("Analogico esq.: %3d %3d    dir.: %3d %3d", live.lx, live.ly, live.rx, live.ry);
+        ImGui::Text(ps2Tr("Buttons: %s", "Botões: %s"), pressed.empty() ? "-" : pressed.c_str());
+        ImGui::Text(ps2Tr("Left stick: %3d %3d    right: %3d %3d", "Analógico esq.: %3d %3d    dir.: %3d %3d"), live.lx, live.ly, live.rx, live.ry);
 
-        ImGui::SeparatorText("Botoes");
-        ImGui::TextDisabled("Clique e aperte a tecla/botao novo. Esc cancela, Backspace/Delete remove.");
+        ImGui::SeparatorText(ps2Tr("Buttons", "Botões"));
+        ImGui::TextDisabled(ps2Tr("Click and press the new key/button. Esc cancels, Backspace/Delete clears.", "Clique e aperte a tecla/botão novo. Esc cancela, Backspace/Delete remove."));
         if (ImGui::BeginTable("binds", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV))
         {
             ImGui::TableSetupColumn("PS2", ImGuiTableColumnFlags_WidthFixed, 130.0f);
-            ImGui::TableSetupColumn("Teclado");
-            ImGui::TableSetupColumn("Controle");
+            ImGui::TableSetupColumn(ps2Tr("Keyboard", "Teclado"));
+            ImGui::TableSetupColumn(ps2Tr("Controller", "Controle"));
             ImGui::TableHeadersRow();
             for (int i = 0; i < kPadButtonCount; ++i)
             {
@@ -2385,7 +2389,7 @@ static void drawControlsTab()
                 ImGui::TableSetColumnIndex(1);
                 ImGui::PushID(i);
                 const bool capKey = cap.active && cap.player == p && cap.kind == 0 && cap.index == i;
-                if (ImGui::Button(capKey ? "Pressione uma tecla..." : ps2KeyName(c.key[i]).c_str(), ImVec2(-1.0f, 0.0f)))
+                if (ImGui::Button(capKey ? ps2Tr("Press a key...", "Pressione uma tecla...") : ps2KeyName(c.key[i]).c_str(), ImVec2(-1.0f, 0.0f)))
                 {
                     while (GetKeyPressed()) {}
                     cap = {true, p, 0, i};
@@ -2393,7 +2397,7 @@ static void drawControlsTab()
                 ImGui::TableSetColumnIndex(2);
                 ImGui::PushID(1000);
                 const bool capPad = cap.active && cap.player == p && cap.kind == 2 && cap.index == i;
-                if (ImGui::Button(capPad ? "Pressione um botao..." : ps2GamepadButtonName(c.padButton[i]).c_str(), ImVec2(-1.0f, 0.0f)))
+                if (ImGui::Button(capPad ? ps2Tr("Press a button...", "Pressione um botão...") : ps2GamepadButtonName(c.padButton[i]).c_str(), ImVec2(-1.0f, 0.0f)))
                 {
                     // (borda de subida: nada para limpar)
                     cap = {true, p, 2, i};
@@ -2404,7 +2408,7 @@ static void drawControlsTab()
             ImGui::EndTable();
         }
 
-        ImGui::SeparatorText("Analogicos pelo teclado");
+        ImGui::SeparatorText(ps2Tr("Sticks on the keyboard", "Analógicos pelo teclado"));
         if (ImGui::BeginTable("sticks", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV))
         {
             for (int i = 0; i < kStickKeyCount; ++i)
@@ -2415,7 +2419,7 @@ static void drawControlsTab()
                 ImGui::TableSetColumnIndex(1);
                 ImGui::PushID(2000 + i);
                 const bool capStick = cap.active && cap.player == p && cap.kind == 1 && cap.index == i;
-                if (ImGui::Button(capStick ? "Pressione uma tecla..." : ps2KeyName(c.stickKey[i]).c_str(), ImVec2(-1.0f, 0.0f)))
+                if (ImGui::Button(capStick ? ps2Tr("Press a key...", "Pressione uma tecla...") : ps2KeyName(c.stickKey[i]).c_str(), ImVec2(-1.0f, 0.0f)))
                 {
                     while (GetKeyPressed()) {}
                     cap = {true, p, 1, i};
@@ -2425,7 +2429,7 @@ static void drawControlsTab()
             ImGui::EndTable();
         }
 
-        if (ImGui::Button("Restaurar padrao deste jogador"))
+        if (ImGui::Button(ps2Tr("Restore this player's defaults", "Restaurar padrão deste jogador")))
         {
             ps2PadConfigReset(p);
             cap.active = false;
@@ -2477,6 +2481,172 @@ static void drawControlsTab()
 }
 #endif
 
+#if defined(PS2X_ENABLE_DEBUG_UI) && !defined(PLATFORM_VITA)
+// The options that change the game itself (60/120 fps, widescreen) and the memory card: they are taken when the game
+// starts. The first two are experimental: a window says so, and its OK can only be pressed after five seconds.
+static int g_askKind = -1; // 0 widescreen, 1 frames per second
+static int g_askValue = 0;
+static double g_askSince = 0.0;
+static bool g_openRestart = false;
+static std::string g_cardError;
+
+static bool restartPending()
+{
+    return g_ps2FpsNext != ps2VideoSettings().fps || g_ps2WideNext != g_ps2Widescreen || g_ps2Card100Next != g_ps2Card100;
+}
+
+static void setAsked(int kind, int value)
+{
+    if (kind == 0)
+        g_ps2WideNext = value != 0;
+    else
+        g_ps2FpsNext = value;
+    if (restartPending())
+        g_openRestart = true;
+}
+
+static void askExperimental(int kind, int value)
+{
+    const bool experimental = kind == 0 ? value != 0 : value > 30;
+    const bool inUse = kind == 0 ? (value != 0) == g_ps2Widescreen.load() : value == ps2VideoSettings().fps.load();
+    if (!experimental || inUse)
+    {
+        setAsked(kind, value);
+        return;
+    }
+    g_askKind = kind;
+    g_askValue = value;
+    g_askSince = -1.0;
+}
+
+static void drawRestartPopups()
+{
+    const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove;
+    if (g_askKind >= 0 && g_askSince < 0.0)
+    {
+        g_askSince = ImGui::GetTime();
+        ImGui::OpenPopup("###experimental");
+    }
+    ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal(ps2Tr("Experimental option###experimental", "Opção experimental###experimental"), nullptr, flags))
+    {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 460.0f);
+        if (g_askKind == 0)
+            ImGui::TextUnformatted(ps2Tr("Widescreen (16:9) is experimental.", "O widescreen (16:9) é experimental."));
+        else
+            ImGui::Text(ps2Tr("%d frames per second is experimental.", "%d quadros por segundo é experimental."), g_askValue);
+        ImGui::Spacing();
+        ImGui::TextUnformatted(ps2Tr("The game was made for 4:3 and 30 frames per second. With this option some things may look or behave "
+                                     "wrong: scenes, effects, menus, hits, or even a crash. If something goes wrong, turn it off here.",
+                                     "O jogo foi feito para 4:3 e 30 quadros por segundo. Com esta opção algumas coisas podem aparecer ou "
+                                     "funcionar errado: cenas, efeitos, menus, golpes, ou até o jogo fechar. Se algo der errado, desligue aqui."));
+        ImGui::Spacing();
+        ImGui::TextUnformatted(ps2Tr("It is applied when the game starts again.", "Ela só é aplicada quando o jogo é reiniciado."));
+        ImGui::PopTextWrapPos();
+        ImGui::Spacing();
+        const double left = 5.0 - (ImGui::GetTime() - g_askSince);
+        char ok[32];
+        if (left > 0.0)
+            std::snprintf(ok, sizeof(ok), "OK (%d)###ok", static_cast<int>(std::ceil(left)));
+        else
+            std::snprintf(ok, sizeof(ok), "OK###ok");
+        ImGui::BeginDisabled(left > 0.0);
+        if (ImGui::Button(ok, ImVec2(140.0f, 0.0f)))
+        {
+            setAsked(g_askKind, g_askValue);
+            g_askKind = -1;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button(ps2Tr("Cancel", "Cancelar"), ImVec2(140.0f, 0.0f)))
+        {
+            g_askKind = -1;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    if (g_openRestart)
+    {
+        g_openRestart = false;
+        ImGui::OpenPopup("###restart");
+    }
+    ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal(ps2Tr("Restart the game###restart", "Reiniciar o jogo###restart"), nullptr, flags))
+    {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 460.0f);
+        ImGui::TextUnformatted(ps2Tr("The game has to restart to apply the change. What was not saved on the memory card is lost.",
+                                     "O jogo precisa reiniciar para aplicar a mudança. O que não foi salvo no memory card se perde."));
+        ImGui::PopTextWrapPos();
+        ImGui::Spacing();
+        if (ImGui::Button(ps2Tr("Restart now", "Reiniciar agora"), ImVec2(180.0f, 0.0f)))
+        {
+            ps2VideoSettingsAutoSave();
+            ps2AskRestart(); // the main loop (ps2_runtime.cpp) closes the game and main.cpp starts it again
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(ps2Tr("Save my game first", "Salvar meu jogo antes"), ImVec2(200.0f, 0.0f)))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
+// The 100% save is a folder of the user's (a memory card folder, as PCSX2 and mymc make): nothing of it comes with the
+// program. It is copied once to <game folder>/card100, so the original and the normal card are never written to.
+static bool installCard100(std::filesystem::path from)
+{
+    namespace fs = std::filesystem;
+    static const char *const kSave = "BESLES-55605NARUTO5";
+    std::error_code ec;
+    if (!fs::is_regular_file(from / kSave, ec) && fs::is_directory(from / kSave, ec))
+        from /= kSave;
+    if (!fs::is_regular_file(from / kSave, ec) || !fs::is_regular_file(from / "icon.sys", ec))
+        return false;
+    const fs::path to = PS2Runtime::getIoPaths().elfDirectory / "card100" / "mc0" / kSave;
+    fs::create_directories(to, ec);
+    fs::copy(from, to, fs::copy_options::overwrite_existing, ec);
+    return !ec && fs::is_regular_file(to / kSave, ec);
+}
+
+static void drawCard100()
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path game = PS2Runtime::getIoPaths().elfDirectory;
+    bool on = g_ps2Card100Next.load();
+    if (ImGui::Checkbox(ps2Tr("Use the 100% save (everything unlocked)", "Usar o save 100% (tudo desbloqueado)"), &on))
+    {
+        g_cardError.clear();
+        bool ready = !on || fs::is_directory(game / "card100" / "mc0" / "BESLES-55605NARUTO5", ec);
+        if (!ready) // next to the program, put there with it
+            ready = installCard100(game.parent_path() / "save100") || installCard100(game / "save100");
+        if (!ready)
+        {
+            const std::string dir = ps2PickFolder(ps2Tr("Folder of the 100% save (BESLES-55605NARUTO5)", "Pasta do save 100% (BESLES-55605NARUTO5)"));
+            if (!dir.empty())
+            {
+                ready = installCard100(fs::path(std::u8string(dir.begin(), dir.end())));
+                if (!ready)
+                    g_cardError = ps2Tr("That folder does not hold a save of this game.", "Essa pasta não tem um save deste jogo.");
+            }
+        }
+        if (ready)
+        {
+            g_ps2Card100Next = on;
+            if (restartPending())
+                g_openRestart = true;
+        }
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", ps2Tr("A second memory card with your 100% save. Your normal save is not touched:\nturn this off to have it back.",
+                                      "Um segundo memory card com o seu save 100%. O seu save normal não é alterado:\ndesligue para voltar a ele."));
+    if (!g_cardError.empty())
+        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", g_cardError.c_str());
+}
+#endif
+
 void PS2DebugPanel::drawSettings()
 {
 #if defined(PS2X_ENABLE_DEBUG_UI) && !defined(PLATFORM_VITA)
@@ -2488,44 +2658,58 @@ void PS2DebugPanel::drawSettings()
     s_lastH = GetScreenHeight();
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), resized ? ImGuiCond_Always : ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSizeConstraints(ImVec2(520.0f, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
-    if (ImGui::Begin("Configuracoes (F1)", &m_settingsVisible, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings))
+    if (ImGui::Begin(ps2Tr("Settings (F1)###settings", "Configurações (F1)###settings"), &m_settingsVisible, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings))
     {
+        {
+            static const char *const s_langs[] = {"English", "Português"};
+            int lang = g_ps2UiLang.load();
+            ImGui::SetNextItemWidth(180.0f);
+            if (ImGui::Combo("Language / Idioma", &lang, s_langs, IM_ARRAYSIZE(s_langs)))
+                g_ps2UiLang = lang;
+        }
+        if (restartPending())
+        {
+            ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", ps2Tr("Restart the game to apply the changes.", "Reinicie o jogo para aplicar as mudanças."));
+            ImGui::SameLine();
+            if (ImGui::Button(ps2Tr("Restart...", "Reiniciar...")))
+                g_openRestart = true;
+        }
+        drawRestartPopups();
         if (ImGui::BeginTabBar("config-tabs"))
         {
-            if (ImGui::BeginTabItem("Video"))
+            if (ImGui::BeginTabItem(ps2Tr("Video", "Vídeo")))
             {
-                ImGui::SeparatorText("Janela");
+                ImGui::SeparatorText(ps2Tr("Window", "Janela"));
                 {
                     bool full = g_ps2Fullscreen.load();
-                    if (ImGui::Checkbox("Tela cheia (F11)", &full))
+                    if (ImGui::Checkbox(ps2Tr("Full screen (F11)", "Tela cheia (F11)"), &full))
                         g_ps2Fullscreen = full;
                 }
 
-                ImGui::SeparatorText("Imagem na janela");
+                ImGui::SeparatorText(ps2Tr("Picture in the window", "Imagem na janela"));
                 {
                     // indices do combo = kPs2Aspect4x3 / kPs2Aspect16x9 / kPs2AspectStretch
-                    static const char *const s_aspects[] = {"4:3 (como numa TV)", "16:9", "Esticar para preencher a janela"};
+                    const char *const s_aspects[] = {ps2Tr("4:3 (as on a TV)", "4:3 (como numa TV)"), "16:9", ps2Tr("Stretch to fill the window", "Esticar para preencher a janela")};
                     int aspect = std::clamp(s.aspect.load(), 0, 2);
                     ImGui::SetNextItemWidth(260.0f);
                     if (ImGui::Combo("##aspecto", &aspect, s_aspects, IM_ARRAYSIZE(s_aspects)))
                         s.aspect = aspect;
                 }
                 bool linear = s.linearFilter.load();
-                if (ImGui::Checkbox("Suavizar ao ampliar (bilinear)", &linear))
+                if (ImGui::Checkbox(ps2Tr("Smooth when enlarged (bilinear)", "Suavizar ao ampliar (bilinear)"), &linear))
                     s.linearFilter = linear;
                 {
-                    // Widescreen: so os patches do jogo (un5_overrides.cpp / un5_fps.cpppatch), em tempo real; o aspecto
-                    // da imagem fica como escolhido acima.
-                    bool wide = g_ps2Widescreen.load();
-                    if (ImGui::Checkbox("Widescreen 16:9 (camera do jogo, tempo real)", &wide))
-                        g_ps2Widescreen = wide;
+                    // The game's own cameras and menus in 16:9 (un5_overrides.cpp, un5_fps.cpppatch), from the next start on
+                    bool wide = g_ps2WideNext.load();
+                    if (ImGui::Checkbox(ps2Tr("Widescreen 16:9", "Widescreen 16:9 (tela larga)"), &wide))
+                        askExperimental(0, wide ? 1 : 0);
                     ImGui::SameLine();
-                    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "(EXPERIMENTAL)");
+                    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", ps2Tr("(EXPERIMENTAL)", "(EXPERIMENTAL)"));
                 }
                 bool showFps = g_ps2ShowFps.load();
-                if (ImGui::Checkbox("Mostrar estatisticas (F3)", &showFps))
+                if (ImGui::Checkbox(ps2Tr("Show statistics (F3)", "Mostrar estatísticas (F3)"), &showFps))
                     g_ps2ShowFps = showFps;
-                if (showFps && ImGui::TreeNode("Itens das estatisticas"))
+                if (showFps && ImGui::TreeNode(ps2Tr("Statistics shown", "Itens das estatísticas")))
                 {
                     // os grupos do PCSX2 (Interface > Exibicao na tela)
                     static const int kPerf[] = {kOsdSpeed, kOsdFps, kOsdVps, kOsdResolution, kOsdGsStats, kOsdCpu, kOsdGpu,
@@ -2542,19 +2726,21 @@ void PS2DebugPanel::drawSettings()
                                 g_ps2OsdItems[items[i]] = v;
                         }
                     };
-                    group("Desempenho", kPerf, static_cast<int>(std::size(kPerf)));
-                    group("Sistema", kSys, static_cast<int>(std::size(kSys)));
-                    group("Configuracoes e entradas", kCfg, static_cast<int>(std::size(kCfg)));
+                    group(ps2Tr("Performance", "Desempenho"), kPerf, static_cast<int>(std::size(kPerf)));
+                    group(ps2Tr("System", "Sistema"), kSys, static_cast<int>(std::size(kSys)));
+                    group(ps2Tr("Settings and inputs", "Configurações e entradas"), kCfg, static_cast<int>(std::size(kCfg)));
                     ImGui::TreePop();
                 }
                 bool vsync = g_ps2HostVsync.load();
                 if (ImGui::Checkbox("VSync", &vsync))
                     g_ps2HostVsync = vsync;
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("A janela espera o monitor para trocar a imagem (sem rasgos na tela).\n"
-                                      "Com 120 fps num monitor de 60 Hz mostra 1 de cada 2 quadros do jogo.");
+                    ImGui::SetTooltip("%s", ps2Tr("The window waits for the monitor to change the picture (no tearing).\n"
+                                                  "At 120 fps on a 60 Hz monitor every other frame is shown.",
+                                                  "A janela espera o monitor para trocar a imagem (sem rasgos na tela).\n"
+                                                  "Com 120 fps num monitor de 60 Hz mostra 1 de cada 2 quadros do jogo."));
 
-                ImGui::SeparatorText("Resolucao interna");
+                ImGui::SeparatorText(ps2Tr("Internal resolution", "Resolução interna"));
                 // como no PCSX2: multiplos da nativa, com o tamanho de um quadro de 512x448 e a classe de tela
                 static char s_labels[kPs2MaxRenderScale][64];
                 static const char *s_ptrs[kPs2MaxRenderScale] = {};
@@ -2564,7 +2750,7 @@ void PS2DebugPanel::drawSettings()
                         const int n = i + 1, h = 448 * n;
                         const char *cls = h >= 4320 ? "8K" : h >= 2880 ? "5K" : h >= 2160 ? "4K" : h >= 1440 ? "1440p QHD" : h >= 1080 ? "1080p Full HD" : "720p HD";
                         if (n == 1)
-                            std::snprintf(s_labels[i], sizeof(s_labels[i]), "1x  nativa (512x448)");
+                            std::snprintf(s_labels[i], sizeof(s_labels[i]), "1x  (512x448)");
                         else
                             std::snprintf(s_labels[i], sizeof(s_labels[i]), "%dx  %dx%d  (~%s)", n, 512 * n, h, cls);
                         s_ptrs[i] = s_labels[i];
@@ -2575,122 +2761,117 @@ void PS2DebugPanel::drawSettings()
                     s.renderScale = scale + 1;
                 const int want = s.renderScale.load(), active = s.activeScale.load(), maxScale = s.maxScale.load();
                 if (want > maxScale)
-                    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "nesta maquina vai ate %dx (em uso: %dx)", maxScale, active);
+                    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), ps2Tr("this computer goes up to %dx (in use: %dx)", "neste computador vai até %dx (em uso: %dx)"), maxScale, active);
                 else if (active != want)
-                    ImGui::TextDisabled("aplicando no proximo quadro... (em uso: %dx)", active);
+                    ImGui::TextDisabled(ps2Tr("applied on the next frame... (in use: %dx)", "aplicando no próximo quadro... (em uso: %dx)"), active);
 
                 // multiplica as distancias do overlay ADV (un5_fps.cpppatch): NPC 4000, bandidos 5000 (desenho e IA),
                 // itens especiais/baus/caixas e barris 4000, armadilhas 3000
-                ImGui::SeparatorText("Draw distance (Modo RPG)");
+                ImGui::SeparatorText(ps2Tr("Draw distance (Master Mode)", "Distância de visão (modo história)"));
                 {
                     int dist = g_ps2DrawDist.load();
                     ImGui::SetNextItemWidth(260.0f);
                     if (ImGui::SliderInt("##drawdist", &dist, 1, 10, "%dx", ImGuiSliderFlags_AlwaysClamp))
                         g_ps2DrawDist = dist;
                     if (ImGui::IsItemHovered())
-                        ImGui::SetTooltip("NPCs, bandidos, itens, baus, caixas, barris e armadilhas. 1x = original.");
-                    if (ps2ForcedVideoMode() != 2u)
-                        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "so vale no modo NTSC (patches do un5_fps.cpppatch)");
+                        ImGui::SetTooltip(ps2Tr("People, bandits, items, chests, crates, barrels and traps. 1x = original.", "NPCs, bandidos, itens, baús, caixas, barris e armadilhas. 1x = original."));
                 }
 
                 const bool ntsc = ps2ForcedVideoMode() == 2u;
                 if (ntsc)
                 {
                     // so no NTSC (com o NTSCMode.pnach): o jogo em PAL fica nos 25 dele
-                    ImGui::SeparatorText("Quadros por segundo (NTSC)");
-                    int fps = s.fps.load();
-                    ImGui::RadioButton("30", &fps, 30);
+                    ImGui::SeparatorText(ps2Tr("Frames per second", "Quadros por segundo"));
+                    const int fps = s.fps.load();
+                    int next = g_ps2FpsNext.load();
+                    ImGui::RadioButton("30", &next, 30);
                     ImGui::SameLine();
-                    ImGui::RadioButton("60", &fps, 60);
+                    ImGui::RadioButton("60", &next, 60);
                     ImGui::SameLine();
-                    ImGui::RadioButton("120", &fps, 120);
+                    ImGui::RadioButton("120", &next, 120);
                     ImGui::SameLine();
                     ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "(EXPERIMENTAL)");
-                    s.fps = fps;
+                    if (next != g_ps2FpsNext)
+                        askExperimental(1, next);
                     bool ujInterp = s.ujInterp.load();
-                    if (ImGui::Checkbox("Ultimate Jutsu interpolado", &ujInterp))
+                    if (ImGui::Checkbox(ps2Tr("Interpolated Ultimate Jutsu", "Ultimate Jutsu interpolado"), &ujInterp))
                         s.ujInterp = ujInterp;
                     if (ImGui::IsItemHovered())
-                        ImGui::SetTooltip("Ligado: os Ultimate Jutsu rodam no ritmo escolhido, com a animacao (gravada a 25\n"
-                                          "quadros) interpolada. Desligado: rodam a 25 fps como no PAL. Vale no proximo UJ.");
+                        ImGui::SetTooltip("%s", ps2Tr("On: Ultimate Jutsus run at the chosen rate, their animation (recorded at 25\n"
+                                                      "frames) interpolated. Off: 25 fps. From the next one on.",
+                                                      "Ligado: os Ultimate Jutsu rodam no ritmo escolhido, com a animação (gravada a 25\n"
+                                                      "quadros) interpolada. Desligado: rodam a 25 fps. Vale no próximo."));
                     const int active = s.activeFps.load();
                     if (active == 25)
-                        ImGui::TextDisabled("Ultimate Jutsu: 25 fps (PAL), como o audio dele");
+                        ImGui::TextDisabled(ps2Tr("Ultimate Jutsu: 25 fps, like its sound", "Ultimate Jutsu: 25 fps, como o áudio dele"));
                     else if (active > 0 && active != fps)
-                        ImGui::TextDisabled("agora %d fps (filmes ficam no ritmo deles)", active);
-                }
-
-                // aviso quando algo experimental esta ligado (widescreen e/ou 60/120 fps)
-                {
-                    const bool wideOn = g_ps2Widescreen.load();
-                    const bool fpsOn = ntsc && s.fps.load() > 30;
-                    if (wideOn || fpsOn)
-                    {
-                        ImGui::Spacing();
-                        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s ainda %s experimental e pode conter bugs.",
-                                           wideOn && fpsOn ? "Widescreen e 60/120 FPS" : wideOn ? "Widescreen" : "60/120 FPS",
-                                           wideOn && fpsOn ? "sao" : "e");
-                    }
+                        ImGui::TextDisabled(ps2Tr("now %d fps (movies keep their own rate)", "agora %d fps (filmes ficam no ritmo deles)"), active);
                 }
 
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Game"))
+            if (ImGui::BeginTabItem(ps2Tr("Game", "Jogo")))
             {
                 // modulo PNACH_CHEATS (tools/overlays/un5_cheats.cpppatch) + un5_overrides.cpp, nos dois modos de video
-                ImGui::SeparatorText("Luta");
+                ImGui::SeparatorText(ps2Tr("Memory card", "Memory card"));
+                drawCard100();
+                ImGui::SeparatorText(ps2Tr("Fight", "Luta"));
                 bool noExtraHit = g_ps2NoExtraHit.load();
-                if (ImGui::Checkbox("Sem Extra Hit", &noExtraHit))
+                if (ImGui::Checkbox(ps2Tr("No Extra Hit", "Sem Extra Hit"), &noExtraHit))
                     g_ps2NoExtraHit = noExtraHit;
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("O golpe que abriria o Extra Hit vira um golpe normal.");
+                    ImGui::SetTooltip(ps2Tr("The blow that would open the Extra Hit is a normal one.", "O golpe que abriria o Extra Hit vira um golpe normal."));
                 bool noJankenpon = g_ps2NoJankenpon.load();
-                if (ImGui::Checkbox("Sem JanKenPon", &noJankenpon))
+                if (ImGui::Checkbox(ps2Tr("No Jan Ken Pon", "Sem JanKenPon"), &noJankenpon))
                     g_ps2NoJankenpon = noJankenpon;
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("O choque de golpes nao abre o JanKenPon.");
+                    ImGui::SetTooltip(ps2Tr("Clashing blows do not open the Jan Ken Pon.", "O choque de golpes não abre o JanKenPon."));
                 bool noSupport = g_ps2NoSupport.load();
-                if (ImGui::Checkbox("Sem suporte", &noSupport))
+                if (ImGui::Checkbox(ps2Tr("No support character", "Sem suporte"), &noSupport))
                     g_ps2NoSupport = noSupport;
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("Personagens de suporte (linked character) desligados na selecao.");
+                    ImGui::SetTooltip(ps2Tr("Support (linked) characters are off in the character select.", "Personagens de suporte desligados na seleção."));
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Texturas HD"))
+            if (ImGui::BeginTabItem(ps2Tr("HD textures", "Texturas HD")))
             {
                 // pacotes do PCSX2 (gs_texreplace.cpp): mesmos nomes de arquivo, mesma pasta textures/<serial>/
                 Ps2TexReplaceSettings &tr = ps2TexReplaceSettings();
-                ImGui::SeparatorText("Texturas HD (pacotes do PCSX2)");
+                ImGui::SeparatorText(ps2Tr("HD textures (PCSX2 packs)", "Texturas HD (pacotes do PCSX2)"));
                 bool replace = tr.replace.load();
-                if (ImGui::Checkbox("Usar texturas HD", &replace))
+                if (ImGui::Checkbox(ps2Tr("Use HD textures", "Usar texturas HD"), &replace))
                 {
                     tr.replace = replace;
                     ++tr.gen;
                 }
                 bool dump = tr.dump.load();
-                if (ImGui::Checkbox("Gravar texturas originais (dump)", &dump))
+                if (ImGui::Checkbox(ps2Tr("Dump the original textures", "Gravar texturas originais (dump)"), &dump))
                 {
                     tr.dump = dump;
                     ++tr.gen;
                 }
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("Grava cada textura nova em dumps/ com o nome que o PCSX2 usaria: e so editar e\n"
-                                      "colocar em replacements/. Deixa o jogo mais lento enquanto estiver ligado.");
+                    ImGui::SetTooltip("%s", ps2Tr("Writes every new texture to dumps/ with the name PCSX2 would give it: edit it and\n"
+                                                  "put it in replacements/. The game is slower while this is on.",
+                                                  "Grava cada textura nova em dumps/ com o nome que o PCSX2 usaria: é só editar e\n"
+                                                  "colocar em replacements/. Deixa o jogo mais lento enquanto estiver ligado."));
                 const std::string dir = ps2texrep::packDir();
-                ImGui::TextWrapped("Pasta: %s", dir.c_str());
-                ImGui::Text("Serial: %s   |   %zu texturas no pacote", ps2texrep::serial().c_str(), ps2texrep::indexedCount());
-                ImGui::Text("Substituidas: %llu   |   dumps gravados: %llu", static_cast<unsigned long long>(ps2texrep::replacedCount()),
+                ImGui::TextWrapped(ps2Tr("Folder: %s", "Pasta: %s"), dir.c_str());
+                ImGui::Text(ps2Tr("Serial: %s   |   %zu textures in the pack", "Serial: %s   |   %zu texturas no pacote"), ps2texrep::serial().c_str(), ps2texrep::indexedCount());
+                ImGui::Text(ps2Tr("Replaced: %llu   |   dumped: %llu", "Substituídas: %llu   |   gravadas: %llu"), static_cast<unsigned long long>(ps2texrep::replacedCount()),
                             static_cast<unsigned long long>(ps2texrep::dumpedCount()));
-                if (ImGui::Button("Reler pasta"))
+                if (ImGui::Button(ps2Tr("Read the folder again", "Reler pasta")))
                     ps2texrep::rescan();
                 ImGui::SameLine();
-                if (ImGui::Button("Abrir pasta"))
+                if (ImGui::Button(ps2Tr("Open the folder", "Abrir pasta")))
                     OpenURL(dir.c_str());
-                ImGui::TextDisabled("Copie o conteudo do pacote (a pasta replacements do PCSX2) para dentro da pasta acima.\n"
-                                    "PNG e DDS (sem compressao ou BC1-BC3); subpastas valem.");
+                ImGui::TextDisabled("%s", ps2Tr("Copy the pack (PCSX2's replacements folder) into the folder above.\n"
+                                                "PNG and DDS (uncompressed or BC1-BC3); subfolders are read too.",
+                                                "Copie o conteúdo do pacote (a pasta replacements do PCSX2) para dentro da pasta acima.\n"
+                                                "PNG e DDS (sem compressão ou BC1-BC3); subpastas valem."));
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Controles"))
+            if (ImGui::BeginTabItem(ps2Tr("Controls", "Controles")))
             {
                 drawControlsTab();
                 ImGui::EndTabItem();
@@ -2705,8 +2886,8 @@ void PS2DebugPanel::drawSettings()
         }
         ImGui::Separator();
         if (m_settingsSaved && !*m_settingsSaved)
-            ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "nao consegui gravar o arquivo de configuracoes");
-        ImGui::TextDisabled("F1 fecha   |   F11 tela cheia   |   F3 estatisticas");
+            ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), ps2Tr("could not write the settings file", "não consegui gravar o arquivo de configurações"));
+        ImGui::TextDisabled(ps2Tr("F1 closes   |   F11 full screen   |   F3 statistics", "F1 fecha   |   F11 tela cheia   |   F3 estatísticas"));
     }
     ImGui::End();
 #endif
@@ -2748,11 +2929,11 @@ void PS2DebugPanel::draw(PS2Runtime &runtime)
     }
 
     ImGui::SetNextWindowSize(ImVec2(780.0f, 620.0f), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin("Runtime Debugger (F2)", &m_visible, ImGuiWindowFlags_MenuBar))
+    if (ImGui::Begin(ps2Tr("Runtime Debugger (F2)###debugger", "Depurador (F2)###debugger"), &m_visible, ImGuiWindowFlags_MenuBar))
     {
         if (ImGui::BeginMenuBar())
         {
-            ImGui::MenuItem("Registers", nullptr, &m_showRegisters);
+            ImGui::MenuItem(ps2Tr("Registers", "Registradores"), nullptr, &m_showRegisters);
             ImGui::EndMenuBar();
         }
 
@@ -2778,7 +2959,7 @@ void PS2DebugPanel::draw(PS2Runtime &runtime)
                 drawIopTab(runtime);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("RPC History"))
+            if (ImGui::BeginTabItem(ps2Tr("RPC History", "Histórico RPC")))
             {
                 drawRpcHistoryTab(runtime);
                 ImGui::EndTabItem();
@@ -2788,7 +2969,7 @@ void PS2DebugPanel::draw(PS2Runtime &runtime)
                 drawPadTab();
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("File/CD"))
+            if (ImGui::BeginTabItem(ps2Tr("File/CD", "Arquivos/CD")))
             {
                 drawFileCdTab(runtime);
                 ImGui::EndTabItem();
@@ -2803,15 +2984,15 @@ void PS2DebugPanel::draw(PS2Runtime &runtime)
                 drawIoTab(runtime);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Logs"))
+            if (ImGui::BeginTabItem(ps2Tr("Logs", "Registro")))
             {
                 drawLogsTab();
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Memory"))
+            if (ImGui::BeginTabItem(ps2Tr("Memory", "Memória")))
             {
                 uint32_t bytes = m_memoryBytes;
-                ImGui::InputScalar("Address", ImGuiDataType_U32, &m_memoryAddress, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal);
+                ImGui::InputScalar(ps2Tr("Address", "Endereço"), ImGuiDataType_U32, &m_memoryAddress, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal);
                 ImGui::InputScalar("Bytes", ImGuiDataType_U32, &bytes, nullptr, nullptr, "%u");
                 m_memoryBytes = std::clamp<unsigned int>(bytes, 16u, 0x1000u);
                 ImGui::SameLine();

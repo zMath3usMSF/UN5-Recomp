@@ -363,7 +363,7 @@ namespace
     // jogo inteiro (video, som) roda a ~70% da velocidade. Nesse caso o relogio do EE e adiantado
     // ate o vsync, como se o EE tivesse esperado por ele. Ligar: PS2_VSYNC_CATCHUP=1.
     // Desligado por padrao desde que a GS roda na propria thread: com o host um pouco lento o jogo se via
-    // sempre atrasado, os iWakeupThread do vsync acumulavam na Disp_FieldThread (prio 24), o SleepThread dela
+    // sempre atrasado, os iWakeupThread do vsync acumulavam na thread de campo da tela (prio 24), o SleepThread dela
     // nunca bloqueava e as threads ociosas do CRI (prio 126/127, leitura de arquivos) nunca rodavam: a cena do
     // inicio do modo historia ficava repetindo a camera esperando o carregamento.
     std::atomic<uint64_t> g_un5NextVblankCycle{0};
@@ -682,9 +682,14 @@ void EeScheduler::postEvent(EeEvent event)
     m_eventCv.notify_one();
 }
 
+// > 0: a hook of the game overrides is calling the game's code and has to finish (un5_fps.cpp, GuestNoPreempt)
+int g_ps2EeNoPreempt = 0;
+
 bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
 {
     accountCycles(cycles);
+    if (g_ps2EeNoPreempt > 0 && !m_stopRequested.load(std::memory_order_acquire))
+        return false;
 
     if (m_checkpointPending.load(std::memory_order_acquire) ||
         m_stopRequested.load(std::memory_order_acquire))
