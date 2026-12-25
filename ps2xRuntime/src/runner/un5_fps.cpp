@@ -2986,7 +2986,7 @@ namespace
             }
         s_c[slot] = c;
         const uint32_t kind = st >> 16;
-        if (kind == 7u || kind == 8u)
+        if (kind >= 7u)
             s_keep[slot] = 12u; // segue alguns vsyncs depois do golpe
         else if (s_keep[slot])
             --s_keep[slot];
@@ -3000,9 +3000,90 @@ namespace
                      m ? rd(m + 0x98u) : 0u, (rd(c + 0x60u) >> 8) & 0xFFu, (rd(c + 0x60u) >> 24) & 0xFFu, rd(c + 0xB98u) & 0xFFu,
                      static_cast<int32_t>(rd(c + 0x20Cu)));
     }
+    // [diag] procura do contador de hits: campos de 16 bits (personagens, gerenciador gp-0x1F0, HUDs gp-0x120) que so
+    // sobem de 1 em 1 enquanto um personagem esta num jutsu (+0x18E 8/3); no fim lista os que subiram 10+ vezes.
+    struct CntScan
+    {
+        uint32_t base[6], size[6];
+        int n;
+        std::vector<uint16_t> last;
+        std::vector<uint16_t> inc, bad;
+        uint64_t f0, lastGf;
+        bool on;
+    };
+    CntScan g_cs = {};
+    void cntScan(const uint8_t *rdram, R5900Context *ctx, uint32_t c)
+    {
+        if (!g_alF || !c)
+            return;
+        auto rd = [&](uint32_t a) { uint32_t v; std::memcpy(&v, rdram + (a & 0x01FFFFFFu), 4); return v; };
+        const uint64_t gf = g_ps2GameFrames.load(std::memory_order_relaxed);
+        const uint32_t st = hbState(rdram, c);
+        const bool jutsu = (st >> 16) == 8u && (st & 0xFFFFu) == 3u;
+        if (!g_cs.on)
+        {
+            if (!jutsu)
+                return;
+            const uint32_t gp = getRegU32(ctx, 28);
+            const uint32_t cand[6] = {c, rd(c + 0x20u), rd(gp - 0x1F0u), rd(gp - 0x120u), rd(gp - 0x11Cu), 0};
+            const uint32_t sz[6] = {0x1400u, 0x1400u, 0x1400u, 0x400u, 0x400u, 0};
+            g_cs = {};
+            for (int i = 0; i < 5; ++i)
+                if (cand[i] >= 0x00100000u && cand[i] < 0x01F00000u)
+                {
+                    g_cs.base[g_cs.n] = cand[i];
+                    g_cs.size[g_cs.n++] = sz[i];
+                }
+            size_t tot = 0;
+            for (int i = 0; i < g_cs.n; ++i)
+                tot += g_cs.size[i] / 2;
+            g_cs.last.assign(tot, 0);
+            g_cs.inc.assign(tot, 0);
+            g_cs.bad.assign(tot, 0);
+            size_t k = 0;
+            for (int i = 0; i < g_cs.n; ++i)
+                for (uint32_t o = 0; o < g_cs.size[i]; o += 2, ++k)
+                    std::memcpy(&g_cs.last[k], rdram + ((g_cs.base[i] + o) & 0x01FFFFFFu), 2);
+            g_cs.on = true;
+            g_cs.f0 = g_cs.lastGf = gf;
+            return;
+        }
+        if (c != g_cs.base[0])
+            return;
+        size_t k = 0;
+        for (int i = 0; i < g_cs.n; ++i)
+            for (uint32_t o = 0; o < g_cs.size[i]; o += 2, ++k)
+            {
+                uint16_t v;
+                std::memcpy(&v, rdram + ((g_cs.base[i] + o) & 0x01FFFFFFu), 2);
+                if (v == g_cs.last[k])
+                    continue;
+                if (v == static_cast<uint16_t>(g_cs.last[k] + 1u))
+                    ++g_cs.inc[k];
+                else
+                    ++g_cs.bad[k];
+                g_cs.last[k] = v;
+            }
+        if (jutsu)
+            g_cs.lastGf = gf;
+        else if (gf - g_cs.lastGf > 240u)
+        {
+            std::fprintf(g_alF, "gf %llu CNTSCAN jutsu gf %llu..%llu sh %d\n", static_cast<unsigned long long>(gf),
+                         static_cast<unsigned long long>(g_cs.f0), static_cast<unsigned long long>(g_cs.lastGf), g_un5FpsShift);
+            k = 0;
+            for (int i = 0; i < g_cs.n; ++i)
+                for (uint32_t o = 0; o < g_cs.size[i]; o += 2, ++k)
+                    if (g_cs.inc[k] >= 10u && g_cs.bad[k] <= 3u)
+                        std::fprintf(g_alF, "  CNT reg %d base 0x%x +0x%x inc %u outras %u final %u\n", i, g_cs.base[i], o, g_cs.inc[k], g_cs.bad[k],
+                                     g_cs.last[k]);
+            g_cs.on = false;
+        }
+    }
     void alUpdHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const uint32_t c = getRegU32(ctx, 4);
+        if (ctx->pc == 0x00254C70u)
+            cntScan(rdram, ctx, c);
         alLine(rdram, c, "upd>", getRegU32(ctx, 31));
         g_alUpd(rdram, ctx, runtime);
         if (!g_ps2GuestUnwinding)
@@ -3047,7 +3128,7 @@ namespace
         uint32_t ph1 = 0;
         std::memcpy(&ph1, rdram + ((c + 0x190u) & 0x01FFFFFFu), 4);
         const uint32_t st1 = hbState(rdram, c);
-        if ((st0 != st1 || ph0 != ph1) && ((st0 >> 16) == 8u || (st0 >> 16) == 7u || (st1 >> 16) == 8u || (st1 >> 16) == 7u))
+        if ((st0 != st1 || ph0 != ph1) && ((st0 >> 16) >= 7u || (st1 >> 16) >= 7u))
             std::fprintf(g_alF, "gf %llu PH fn 0x%x c 0x%x st %x/%x p%d -> %x/%x p%d%s\n",
                          static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), kPhFn[I], c, st0 >> 16,
                          st0 & 0xFFFFu, static_cast<int16_t>(ph0 >> 16), st1 >> 16, st1 & 0xFFFFu, static_cast<int16_t>(ph1 >> 16),
@@ -3086,11 +3167,78 @@ namespace
                      r32(m + 0x94u) & 0xFFFFu, mo ? r32(mo + 0xCu) : 0u, mo, g_ps2GuestUnwinding ? " (unw)" : "");
     }
 
+    // [diag] soma no contador de hits: 0x2412f0(personagem, n) soma em +0xA45 (o combo 0x213460 passa para a HUD);
+    // chamado por 0x23b330(vitima, flag) e 0x241280(personagem, tipo, flag) e por codigo do BTL
+    constexpr uint32_t kCaFn[] = {0x002412F0u, 0x0023B330u, 0x00241280u};
+    PS2Runtime::RecompiledFunction g_caOrig[3] = {};
+    template <int I> void caHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (g_alF && ctx->pc == kCaFn[I])
+        {
+            const uint32_t c = getRegU32(ctx, 4);
+            uint8_t pend = 0;
+            if (c >= 0x00100000u && c < 0x01FFF000u)
+                pend = rdram[(c + 0xA45u) & 0x01FFFFFFu];
+            std::fprintf(g_alF, "gf %llu CADD fn 0x%x ra 0x%x c 0x%x a1 %d a2 %d pend %d sh %d\n",
+                         static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), kCaFn[I], getRegU32(ctx, 31), c,
+                         static_cast<int>(getRegU32(ctx, 5)), static_cast<int>(getRegU32(ctx, 6)), static_cast<int>(static_cast<int8_t>(pend)),
+                         g_un5FpsShift);
+        }
+        g_caOrig[I](rdram, ctx, runtime);
+    }
+    template <int I> void caInstall(PS2Runtime &runtime)
+    {
+        g_caOrig[I] = runtime.lookupFunction(kCaFn[I]);
+        if (g_caOrig[I])
+            runtime.replaceFunction(kCaFn[I], &caHook<I>);
+        if constexpr (I + 1 < 3)
+            caInstall<I + 1>(runtime);
+    }
+    // [diag] apertos do controle: Pad_Update 0x113910 (um por quadro do jogo); porta 0 em *(gp-0x3F4): +0x80 segurado,
+    // +0x84 gatilho. Grava cada gatilho e cada soltura.
+    PS2Runtime::RecompiledFunction g_padLogOrig = nullptr;
+    void padLogHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const bool entry = ctx->pc == 0x00113910u;
+        const uint32_t gp = getRegU32(ctx, 28);
+        g_padLogOrig(rdram, ctx, runtime);
+        if (!entry || !g_alF || g_ps2GuestUnwinding)
+            return;
+        uint32_t pad = 0, held = 0, trg = 0;
+        std::memcpy(&pad, rdram + ((gp - 0x3F4u) & 0x01FFFFFFu), 4);
+        if (pad < 0x00100000u || pad >= 0x01FFF000u)
+            return;
+        std::memcpy(&held, rdram + ((pad + 0x80u) & 0x01FFFFFFu), 4);
+        std::memcpy(&trg, rdram + ((pad + 0x84u) & 0x01FFFFFFu), 4);
+        static uint32_t s_held = 0;
+        if (trg || held != s_held)
+            std::fprintf(g_alF, "gf %llu PAD seg 0x%x gat 0x%x sh %d\n", static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)),
+                         held, trg, g_un5FpsShift);
+        s_held = held;
+    }
+    // [diag] aviso do contador de hits da HUD 0x213b20(dados, tipo): quem chama e em que vsync
+    PS2Runtime::RecompiledFunction g_hitCntOrig = nullptr;
+    void hitCntHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (g_alF && ctx->pc == 0x00213B20u)
+            std::fprintf(g_alF, "gf %llu HITCNT ra 0x%x a0 0x%x tipo %d sh %d\n",
+                         static_cast<unsigned long long>(g_ps2GameFrames.load(std::memory_order_relaxed)), getRegU32(ctx, 31),
+                         getRegU32(ctx, 4), static_cast<int>(getRegU32(ctx, 5)), g_un5FpsShift);
+        g_hitCntOrig(rdram, ctx, runtime);
+    }
+
     void applyUn5HbLatch(PS2Runtime &runtime)
     {
         if (std::getenv("PS2_UN5_ALIGNLOG") && (g_alF = std::fopen("un5_align.log", "w")) != nullptr)
         {
             phInstall<0>(runtime);
+            g_padLogOrig = runtime.lookupFunction(0x00113910u);
+            if (g_padLogOrig)
+                runtime.replaceFunction(0x00113910u, &padLogHook);
+            caInstall<0>(runtime);
+            g_hitCntOrig = runtime.lookupFunction(0x00213B20u);
+            if (g_hitCntOrig)
+                runtime.replaceFunction(0x00213B20u, &hitCntHook);
             g_leeShOrig = runtime.lookupFunction(0x002C6FE0u);
             if (g_leeShOrig)
                 runtime.replaceFunction(0x002C6FE0u, &leeShHook);

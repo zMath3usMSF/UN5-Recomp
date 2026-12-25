@@ -117,6 +117,13 @@ uint32_t un5DrawDistBits(float base)
     std::memcpy(&bits, &v, sizeof(bits));
     return bits;
 }
+// Cheats (F1 > Game), dos .pnach NoExtraHit / NoJankenpon / NoLinkedCharacter do UN5 Modding Workshop. As trocas de
+// instrucao ficam no modulo PNACH_CHEATS (tools/overlays/un5_cheats.cpppatch, lidas por estas funcoes a cada execucao);
+// as escritas de dados do "sem suporte" ficam em un5CheatsVsync, abaixo.
+extern std::atomic<bool> g_ps2NoExtraHit, g_ps2NoJankenpon, g_ps2NoSupport; // ps2_runtime.cpp
+int un5CheatNoExtraHit() { return g_ps2NoExtraHit.load(std::memory_order_relaxed) ? 1 : 0; }
+int un5CheatNoJankenpon() { return g_ps2NoJankenpon.load(std::memory_order_relaxed) ? 1 : 0; }
+int un5CheatNoSupport() { return g_ps2NoSupport.load(std::memory_order_relaxed) ? 1 : 0; }
 // c.lt.s do EE (usado pelos patches de tools/overlays/un5_fixes.cpppatch): comparacao numerica sem NaN. No EE o expoente 255 e
 // um numero grande (+-2^128..2^129) e o expoente 0 vale zero; o "<" do host da falso com esses operandos.
 int un5Ps2FLt(float a, float b)
@@ -133,6 +140,45 @@ int un5Ps2FLt(float a, float b)
     return key(a) < key(b) ? 1 : 0;
 }
 
+namespace
+{
+    // NoLinkedCharacter: 0x25 no byte 0x5DD731 (ELF), uma entrada nova "%__" na tabela de 3 bytes do BTL em 0x8E9510
+    // (0x8E9576 = entrada 0x22, os limites 0x22/0x24 viram 0x26 no cpppatch) e 0x25 no ultimo byte das 62 entradas
+    // de 8 bytes em 0x8E9300. Ligado: a cada vsync, como o patch=1 do PCSX2 (o BTL e recarregado a cada luta).
+    // Desligado depois de ligado: volta os bytes originais (0 no ELF e no BTL.BIN) uma vez.
+    bool un5BtlLoaded(const uint8_t *rdram)
+    {
+        uint32_t h[2];
+        std::memcpy(h, rdram + 0x6C6D00u, sizeof(h));
+        return h[0] == 0x336F574Du && h[1] == 1u; // 'MWo3', overlay 1 = BTL
+    }
+
+    void un5NoSupportWrite(uint8_t *rdram, bool on)
+    {
+        rdram[0x5DD731u] = on ? 0x25u : 0u;
+        if (!un5BtlLoaded(rdram))
+            return;
+        const uint32_t entry = on ? 0x005F5F25u : 0u;
+        std::memcpy(rdram + 0x8E9576u, &entry, 4);
+        for (uint32_t a = 0x8E9307u; a <= 0x8E94EFu; a += 8u)
+            rdram[a] = on ? 0x25u : 0u;
+    }
+
+    bool g_un5NoSupportApplied = false;
+    void un5CheatsVsync(PS2Runtime &, uint8_t *rdram, uint64_t)
+    {
+        if (un5CheatNoSupport())
+        {
+            un5NoSupportWrite(rdram, true);
+            g_un5NoSupportApplied = true;
+        }
+        else if (g_un5NoSupportApplied)
+        {
+            un5NoSupportWrite(rdram, false);
+            g_un5NoSupportApplied = false;
+        }
+    }
+}
 // barra de vida do bandido (0x73f7c0, un5_fps.cpppatch): 1 = longe demais para mostrar. Mesma conta do desenho do
 // bandido (0x73e860): distancia de bandido+0x10 ate o ponto em 0x85F790, limite original 5000 (sem o draw distance).
 int un5BanditBarFar(const uint8_t *rdram, uint32_t bandit)
@@ -3279,6 +3325,7 @@ namespace
     {
         g_un5DiagLog = [](const char *line) { un5SomTxt("%s", line); };
         g_un5IconRt = &runtime;
+        ps2_game_overrides::addVsyncHook(&un5CheatsVsync); // "sem suporte" (F1 > Game)
         // 0x1733c0 veio com o nome sceCdLayerSearchFile (match de outro jogo), mas faz o papel de
         // sceCdSearchFile: faz bind no RPC 0x80000597 do cdvdfsv, que o IOP emulado nao tem,
         // e fica num loop infinito de espera + retry. Usa o handler do runtime.

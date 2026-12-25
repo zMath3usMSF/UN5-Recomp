@@ -42,6 +42,7 @@ extern std::atomic<bool> g_ps2HostVsync; // ps2_runtime.cpp
 extern std::atomic<bool> g_ps2Widescreen; // ps2_runtime.cpp
 extern std::atomic<bool> g_ps2Fullscreen; // ps2_runtime.cpp: tela cheia (F11)
 extern std::atomic<int> g_ps2DrawDist; // ps2_runtime.cpp: draw distance do RPG (1..10)
+extern std::atomic<bool> g_ps2NoExtraHit, g_ps2NoJankenpon, g_ps2NoSupport; // ps2_runtime.cpp: cheats do UN5
 const char *ps2VideoSettingsAutoSave(); // ps2_runtime.cpp: grava o .ini se algo mudou (nullptr = nada novo)
 
 namespace
@@ -2501,11 +2502,14 @@ void PS2DebugPanel::drawSettings()
                 }
 
                 ImGui::SeparatorText("Imagem na janela");
-                int aspect = s.aspect.load();
-                ImGui::RadioButton("4:3 (como numa TV)", &aspect, kPs2Aspect4x3);
-                ImGui::RadioButton("16:9", &aspect, kPs2Aspect16x9);
-                ImGui::RadioButton("Esticar para preencher a janela", &aspect, kPs2AspectStretch);
-                s.aspect = aspect;
+                {
+                    // indices do combo = kPs2Aspect4x3 / kPs2Aspect16x9 / kPs2AspectStretch
+                    static const char *const s_aspects[] = {"4:3 (como numa TV)", "16:9", "Esticar para preencher a janela"};
+                    int aspect = std::clamp(s.aspect.load(), 0, 2);
+                    ImGui::SetNextItemWidth(260.0f);
+                    if (ImGui::Combo("##aspecto", &aspect, s_aspects, IM_ARRAYSIZE(s_aspects)))
+                        s.aspect = aspect;
+                }
                 bool linear = s.linearFilter.load();
                 if (ImGui::Checkbox("Suavizar ao ampliar (bilinear)", &linear))
                     s.linearFilter = linear;
@@ -2515,6 +2519,8 @@ void PS2DebugPanel::drawSettings()
                     bool wide = g_ps2Widescreen.load();
                     if (ImGui::Checkbox("Widescreen 16:9 (camera do jogo, tempo real)", &wide))
                         g_ps2Widescreen = wide;
+                    ImGui::SameLine();
+                    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "(EXPERIMENTAL)");
                 }
                 bool showFps = g_ps2ShowFps.load();
                 if (ImGui::Checkbox("Mostrar estatisticas (F3)", &showFps))
@@ -2572,10 +2578,23 @@ void PS2DebugPanel::drawSettings()
                     ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "nesta maquina vai ate %dx (em uso: %dx)", maxScale, active);
                 else if (active != want)
                     ImGui::TextDisabled("aplicando no proximo quadro... (em uso: %dx)", active);
-                else
-                    ImGui::TextDisabled("muda na hora; 6x ou mais pede bastante memoria de video");
 
-                if (ps2ForcedVideoMode() == 2u)
+                // multiplica as distancias do overlay ADV (un5_fps.cpppatch): NPC 4000, bandidos 5000 (desenho e IA),
+                // itens especiais/baus/caixas e barris 4000, armadilhas 3000
+                ImGui::SeparatorText("Draw distance (Modo RPG)");
+                {
+                    int dist = g_ps2DrawDist.load();
+                    ImGui::SetNextItemWidth(260.0f);
+                    if (ImGui::SliderInt("##drawdist", &dist, 1, 10, "%dx", ImGuiSliderFlags_AlwaysClamp))
+                        g_ps2DrawDist = dist;
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("NPCs, bandidos, itens, baus, caixas, barris e armadilhas. 1x = original.");
+                    if (ps2ForcedVideoMode() != 2u)
+                        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "so vale no modo NTSC (patches do un5_fps.cpppatch)");
+                }
+
+                const bool ntsc = ps2ForcedVideoMode() == 2u;
+                if (ntsc)
                 {
                     // so no NTSC (com o NTSCMode.pnach): o jogo em PAL fica nos 25 dele
                     ImGui::SeparatorText("Quadros por segundo (NTSC)");
@@ -2585,6 +2604,8 @@ void PS2DebugPanel::drawSettings()
                     ImGui::RadioButton("60", &fps, 60);
                     ImGui::SameLine();
                     ImGui::RadioButton("120", &fps, 120);
+                    ImGui::SameLine();
+                    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "(EXPERIMENTAL)");
                     s.fps = fps;
                     bool ujInterp = s.ujInterp.load();
                     if (ImGui::Checkbox("Ultimate Jutsu interpolado", &ujInterp))
@@ -2597,28 +2618,42 @@ void PS2DebugPanel::drawSettings()
                         ImGui::TextDisabled("Ultimate Jutsu: 25 fps (PAL), como o audio dele");
                     else if (active > 0 && active != fps)
                         ImGui::TextDisabled("agora %d fps (filmes ficam no ritmo deles)", active);
-                    else
-                        ImGui::TextDisabled(ujInterp ? "muda na hora; Ultimate Jutsu interpolado no mesmo ritmo"
-                                                     : "muda na hora; nos Ultimate Jutsu fica 25 (PAL)");
+                }
+
+                // aviso quando algo experimental esta ligado (widescreen e/ou 60/120 fps)
+                {
+                    const bool wideOn = g_ps2Widescreen.load();
+                    const bool fpsOn = ntsc && s.fps.load() > 30;
+                    if (wideOn || fpsOn)
+                    {
+                        ImGui::Spacing();
+                        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s ainda %s experimental e pode conter bugs.",
+                                           wideOn && fpsOn ? "Widescreen e 60/120 FPS" : wideOn ? "Widescreen" : "60/120 FPS",
+                                           wideOn && fpsOn ? "sao" : "e");
+                    }
                 }
 
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("Game"))
             {
-                // multiplica as distancias do overlay ADV (un5_fps.cpppatch): NPC 4000, bandidos 5000 (desenho e IA),
-                // itens especiais/baus/caixas e barris 4000, armadilhas 3000
-                ImGui::SeparatorText("Modo RPG");
-                int dist = g_ps2DrawDist.load();
-                ImGui::SetNextItemWidth(260.0f);
-                if (ImGui::SliderInt("Draw distance", &dist, 1, 10, "%dx", ImGuiSliderFlags_AlwaysClamp))
-                    g_ps2DrawDist = dist;
+                // modulo PNACH_CHEATS (tools/overlays/un5_cheats.cpppatch) + un5_overrides.cpp, nos dois modos de video
+                ImGui::SeparatorText("Luta");
+                bool noExtraHit = g_ps2NoExtraHit.load();
+                if (ImGui::Checkbox("Sem Extra Hit", &noExtraHit))
+                    g_ps2NoExtraHit = noExtraHit;
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("NPCs, bandidos, itens, baus, caixas, barris e armadilhas. 1x = original.");
-                if (ps2ForcedVideoMode() != 2u)
-                    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "so vale no modo NTSC (patches do un5_fps.cpppatch)");
-                else
-                    ImGui::TextDisabled("muda na hora; distancias maiores pedem mais da GS");
+                    ImGui::SetTooltip("O golpe que abriria o Extra Hit vira um golpe normal.");
+                bool noJankenpon = g_ps2NoJankenpon.load();
+                if (ImGui::Checkbox("Sem JanKenPon", &noJankenpon))
+                    g_ps2NoJankenpon = noJankenpon;
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("O choque de golpes nao abre o JanKenPon.");
+                bool noSupport = g_ps2NoSupport.load();
+                if (ImGui::Checkbox("Sem suporte", &noSupport))
+                    g_ps2NoSupport = noSupport;
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Personagens de suporte (linked character) desligados na selecao.");
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("Texturas HD"))
@@ -2671,8 +2706,6 @@ void PS2DebugPanel::drawSettings()
         ImGui::Separator();
         if (m_settingsSaved && !*m_settingsSaved)
             ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "nao consegui gravar o arquivo de configuracoes");
-        else
-            ImGui::TextDisabled("As configuracoes sao salvas sozinhas%s%s", m_settingsSaved ? " em " : "", m_settingsSaved ? m_settingsSaved : "");
         ImGui::TextDisabled("F1 fecha   |   F11 tela cheia   |   F3 estatisticas");
     }
     ImGui::End();

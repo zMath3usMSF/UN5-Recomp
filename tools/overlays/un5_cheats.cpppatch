@@ -1,0 +1,49 @@
+# Cheats do UN5 ligados/desligados ao vivo pela janela do F1 (aba Game), nos dois modos de video:
+#   python tools/overlays/build_pnach.py - --name CHEATS --when always --cpp-patches tools/overlays/un5_cheats.cpppatch --elf <SLES_556.05>
+# (sem .pnach: so as trocas abaixo; as escritas de dados do "sem suporte" ficam em un5CheatsVsync, src/runner/un5_overrides.cpp)
+#
+# Base: NoExtraHit_*.pnach, NoJankenpon_*.pnach e NoLinkedCharacter_*.pnach do UN5 Modding Workshop. Com o cheat
+# desligado cada trecho faz o mesmo que a instrucao original. Formato: ver tools/overlays/un5_fps.cpppatch.
+
+%prelude
+int un5CheatNoExtraHit();  // src/runner/un5_overrides.cpp (F1 > Game)
+int un5CheatNoJankenpon();
+int un5CheatNoSupport();
+%end
+
+# Sem Extra Hit (NoExtraHit: 0x243918 beq $v0, $v1 -> 0x24393c vira -> 0x243970). 0x249d30 devolve 1 quando o golpe
+# abre o Extra Hit, -1/0 nos outros casos (que ja vao para 0x243970). Com o cheat o 1 vira -1: segue pelo beq de
+# 0x243924 ate 0x243970, como o patch. ($v0 nao e lido de novo antes de ser escrito nesse caminho.)
+@before 0x243918
+    if (un5CheatNoExtraHit() && GPR_U64(ctx, 2) == 1u) SET_GPR_S32(ctx, 2, -1);
+
+# Sem JanKenPon (NoJankenpon: 0x24dd58 beqz $v0 vira b): o choque de golpes (+0x338 & 0x1000) nunca abre o JanKenPon.
+@cond 0x24dd58
+    GPR_U64(ctx, 2) == GPR_U64(ctx, 0) || un5CheatNoJankenpon()
+
+# Sem suporte (NoLinkedCharacter): limites das tabelas de personagens um pouco maiores, apontando para as entradas
+# novas que un5CheatsVsync escreve. sltiu $v1, $s2, 0x21 -> 0x22
+@replace 0x3cdf18
+    SET_GPR_U64(ctx, 3, ((uint64_t)GPR_U64(ctx, 18) < (uint64_t)(int64_t)(int32_t)(un5CheatNoSupport() ? 34 : 33)) ? 1 : 0);
+# slti $v0, $s3, 3 -> 4
+@replace 0x3c95d0
+    SET_GPR_U64(ctx, 2, ((int64_t)GPR_S64(ctx, 19) < (int64_t)(un5CheatNoSupport() ? 4 : 3)) ? 1 : 0);
+# slti $v0, $s1, 3 -> 4
+@replace 0x3cb2b8
+    SET_GPR_U64(ctx, 2, ((int64_t)GPR_S64(ctx, 17) < (int64_t)(un5CheatNoSupport() ? 4 : 3)) ? 1 : 0);
+# slti $v1, $s1, 3 -> 4
+@replace 0x3cb408
+    SET_GPR_U64(ctx, 3, ((int64_t)GPR_S64(ctx, 17) < (int64_t)(un5CheatNoSupport() ? 4 : 3)) ? 1 : 0);
+# slti $v0, $s3, 3 -> 4
+@replace 0x3c7cf0
+    SET_GPR_U64(ctx, 2, ((int64_t)GPR_S64(ctx, 19) < (int64_t)(un5CheatNoSupport() ? 4 : 3)) ? 1 : 0);
+# BTL: slti $at, $s0, 0x24 -> 0x26. O .pnach escreve aqui 0x28C30026 (slti $v1, $a2, 0x26, copia da linha de
+# 0x8a28e8), que deixaria $at com lixo no bnez seguinte; fica so o limite novo, como em 0x8a28a4.
+@replace BTL:0x8a27cc
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 16) < (int64_t)(un5CheatNoSupport() ? 38 : 36)) ? 1 : 0);
+# BTL: slti $at, $a1, 0x24 -> 0x26
+@replace BTL:0x8a28a4
+    SET_GPR_U64(ctx, 1, ((int64_t)GPR_S64(ctx, 5) < (int64_t)(un5CheatNoSupport() ? 38 : 36)) ? 1 : 0);
+# BTL: slti $v1, $a2, 0x22 -> 0x26 (as 0x22 entradas de 3 bytes em 0x8E9510 + as novas)
+@replace BTL:0x8a28e8
+    SET_GPR_U64(ctx, 3, ((int64_t)GPR_S64(ctx, 6) < (int64_t)(un5CheatNoSupport() ? 38 : 34)) ? 1 : 0);

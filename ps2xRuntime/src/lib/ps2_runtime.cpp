@@ -912,6 +912,11 @@ static void PollFullscreenKey()
 // itens/baus/caixas e armadilhas, lido pelos patches do overlay ADV (un5_fps.cpppatch via un5DrawDistBits);
 // gravado como draw_distance.
 std::atomic<int> g_ps2DrawDist{1};
+// Cheats do UN5 (F1 > Game): sem Extra Hit, sem JanKenPon, sem personagem de suporte. Lidos pelas trocas de instrucao
+// do modulo PNACH_CHEATS (tools/overlays/un5_cheats.cpppatch) e pelo un5_overrides.cpp; gravados como no_extra_hit etc.
+std::atomic<bool> g_ps2NoExtraHit{false};
+std::atomic<bool> g_ps2NoJankenpon{false};
+std::atomic<bool> g_ps2NoSupport{false};
 
 PS2Runtime::PS2Runtime()
 {
@@ -1602,6 +1607,12 @@ namespace
                 s.ujInterp = value != "0";
             else if (key == "draw_distance")
                 g_ps2DrawDist = std::clamp(std::atoi(value.c_str()), 1, 10);
+            else if (key == "no_extra_hit")
+                g_ps2NoExtraHit = value != "0";
+            else if (key == "no_jankenpon")
+                g_ps2NoJankenpon = value != "0";
+            else if (key == "no_support")
+                g_ps2NoSupport = value != "0";
         }
     }
 }
@@ -1652,6 +1663,9 @@ static std::string buildSettingsIni()
     out << "texture_dump=" << (ps2TexReplaceSettings().dump.load() ? 1 : 0) << "\n";
     out << "[game]\n";
     out << "draw_distance=" << g_ps2DrawDist.load() << "\n";
+    out << "no_extra_hit=" << (g_ps2NoExtraHit.load() ? 1 : 0) << "\n";
+    out << "no_jankenpon=" << (g_ps2NoJankenpon.load() ? 1 : 0) << "\n";
+    out << "no_support=" << (g_ps2NoSupport.load() ? 1 : 0) << "\n";
     ps2PadConfigWrite(out);
     return out.str();
 }
@@ -2251,6 +2265,8 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
 {
     ctx->pc = targetPc;
     const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
+    if (g_ps2CallHist && isCall)
+        g_ps2CallHist[(targetPc & 0x1FFFFFFu) >> 2].fetch_add(1, std::memory_order_relaxed);
     if (g_ps2CallTraceLeft.load(std::memory_order_relaxed) > 0 && isCall)
     {
         uint32_t lo, hi;
@@ -2265,8 +2281,6 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
 
     // Every inter-function transfer is also a deterministic EE safe point.
     // Backward edges inside generated functions use eeCheckpointDue(), while
-    if (g_ps2CallHist && isCall)
-        g_ps2CallHist[(targetPc & 0x1FFFFFFu) >> 2].fetch_add(1, std::memory_order_relaxed);
     // this charge bounds straight-line call chains that have no local loop.
     if (m_eeScheduler && m_eeScheduler->checkpointDue(EeScheduler::kGuestDispatchCycles))
     {

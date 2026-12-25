@@ -1358,6 +1358,14 @@ void un5FpsAnimLog(const uint8_t *rdram, uint32_t motion, uint32_t delta, uint32
 @before BTL:0x7abe68
     if (READ32(ADD32(GPR_U32(ctx, 16), 0x508)) != GPR_U32(ctx, 3))
         un5FpsSkillForceNow(GPR_U32(ctx, 16));
+# Hit direto do jutsu (ccSkill 0x7a10c0, chamado pelo passe de hit do gerenciador 0x7952b0 a todo vsync quando o skill
+# tem contato): com o hit ativo (+0x20C bit 0) cada chamada conta +0x230 e entrega um registro da tabela de hits
+# (handler vtable +0x194), a nao ser que a vitima esteja no hitstop do hit anterior (0x22be70). O hitstop e a reacao da
+# vitima so andam nos quadros de 30 fps, entao em 60/120 o jutsu batia em todos os vsyncs do quadro (rajadas de k hits:
+# Rasengan do Naruto TS, id 117, gastava os 17 registros em 18 quadros em vez de 75 e o contador parava em ~24). O
+# passo do hit do skill tambem so anda nos quadros de 30 fps.
+@cond BTL:0x7a10f4
+    GPR_U64(ctx, 3) == GPR_U64(ctx, 0) || !un5FpsHitStep()
 # [diag] handlers de hit do skill: ccSkillComboBase 0x7b0f20 e ccSkill 0x7a1af0 (this, a1, a2, a3 = dados do hit)
 @after BTL:0x7b0f54
     un5FpsSkillDiag(rdram, 1, GPR_U32(ctx, 19), GPR_U32(ctx, 18), GPR_U32(ctx, 17), GPR_U32(ctx, 16));
