@@ -2,7 +2,7 @@
 
 A fork of [PS2Recomp](https://github.com/ran-j/PS2Recomp) that statically recompiles *Naruto Shippuden: Ultimate Ninja 5*
 (PS2, PAL SLES-55605) into a native PC build with its own GS renderer, VU1 recompiler, ADX/PSS audio-video playback,
-NTSC mode and 30/60/120 fps options.
+30/60/120 fps options (it runs at 60 Hz; the `PS2_VIDEO_MODE=PAL` environment variable gives the original 50 Hz).
 
 **This repository contains no game code, assets or media.** The game's MIPS code is translated to C++ at build time
 from **your own disc image**; the VU1 microcode tables are rebuilt from your own files too
@@ -14,10 +14,25 @@ Not affiliated with or endorsed by the rights holders. See [`THIRD-PARTY-NOTICES
 
 ## Install and run (Windows)
 
-Run `UN5Launcher.exe` (next to `ps2EntryRunner.exe`), pick your own ISO of the European PAL release (SLES-55605). The
-launcher checks the executable CRC (`C071D4C1`) and then the size and CRC32 of every file of the disc, extracts the disc into `game\` and starts the game. Choose
-NTSC (30/60/120 fps, F1 in game) or PAL. Source: `ps2xRuntime/src/launcher/`.
+![Launcher](docs/launcher.png)
 
+Run `UN5Launcher.exe` (next to `ps2EntryRunner.exe`) and pick, or drop on the window, your own ISO of the European PAL
+release (SLES-55605). The launcher checks the executable CRC (`C071D4C1`), then the size and CRC32 of every file of the
+disc, extracts the disc into `game\` and starts the game. It is in English and Portuguese (EN / PT button).
+Source: `ps2xRuntime/src/launcher/`.
+
+The widescreen copies of some files (`DATA\ROFS_WIDE`) are made on your PC, from your own files and a table of
+differences (`tools/ccs/make_wide_patch.py`).
+
+In the game, **F1** opens the settings, also in both languages:
+
+* **60 / 120 fps and widescreen (16:9) are experimental**: a notice says so before they are turned on, and the game has
+  to be restarted for them to apply.
+* **100% save** (Game tab): a second memory card with your own save, taken from `save100\BESLES-55605NARUTO5` next to the
+  program or from a folder you pick. Your normal save is left alone. No save comes with this repository.
+* Internal resolution, HD texture packs, controls, statistics and game cheats.
+
+---
 
 ## PS2Recomp: PlayStation 2 Static Recompiler (Experimental)
 

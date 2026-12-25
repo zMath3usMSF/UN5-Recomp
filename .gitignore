@@ -49,8 +49,6 @@ vumicro/
 games/*/work/
 ps2xRuntime/src/lib/vu/vu1_jit_gen.inc
 ps2xRuntime/src/lib/vu/vu1_jit_gen_*.cpp
-# Logic taken from the (private) UN5-Decomp project, i.e. decompiled game code
-ps2xRuntime/src/lib/un5_decomp_lang.inl
 # local scratch
 ee_dump_*.txt
 ee_trocas.txt
@@ -66,3 +64,5 @@ claude_*.txt
 jogar_*.bat
 *.pyc
 __pycache__/
+# differences only (tools/ccs/make_wide_patch.py): of no use without the player's own files
+!ps2xRuntime/res/un5_wide.bin
