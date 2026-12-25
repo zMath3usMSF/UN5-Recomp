@@ -873,7 +873,7 @@ static void DrawPauseOverlay()
 }
 
 // Contador de FPS ligado: F3 ou a caixa "Mostrar FPS" no F1; gravado em ps2recomp_settings.ini (show_fps).
-std::atomic<bool> g_ps2ShowFps{true};
+std::atomic<bool> g_ps2ShowFps{false};
 // VSync da janela (F1 > Video): a troca de buffers espera o monitor (sem rasgos); desligado a janela segue o
 // SetTargetFPS com a taxa do monitor. Aplicado pela thread da janela (ApplyHostVsync); gravado como vsync.
 std::atomic<bool> g_ps2HostVsync{false};
