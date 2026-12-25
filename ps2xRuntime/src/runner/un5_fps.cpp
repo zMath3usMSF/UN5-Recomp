@@ -261,7 +261,7 @@ template <int N> void burstHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *r
     g_burstOrig[N](rdram, ctx, runtime);
 }
 
-void un5FightCamInstall();                    // below: the fight cameras (BTL 0x6e95f0)
+void un5ItemBurstInstall();                    // below: the bursts of thrown items
 uint64_t g_un5FpsVsyncTick = 0;               // vsync atual (onVsync)
 uint64_t g_un5PanelTick = 0;                   // [diag] ultimo vsync com o painel do Clear Conditions (0x390834)
 extern std::atomic<uint64_t> g_ps2GameFrames; // ps2_runtime.cpp: quadros do jogo (flip)
@@ -2729,7 +2729,7 @@ namespace
                 std::fprintf(stderr, "[UN5 fps] estado da luta: %u\n", st);
         }
         g_battle = st != 0u;
-        un5FightCamInstall();
+        un5ItemBurstInstall();
         const bool uj = inUltimateJutsu(rdram);
         // instalados no primeiro UJ (por cima das variantes do modulo NTSC, que ja estao na tabela nessa hora)
         static const bool s_ujLogOn = std::getenv("PS2_UN5_UJLOG") != nullptr;
@@ -3243,136 +3243,11 @@ int un5FpsFrameStep()
     return g_un5FpsShift && !jkpStepNow() ? 0 : 1;
 }
 
-// The cameras of a fight at 60/120. Every one of them (the follow camera 0x6ea5a0, the scripted ones of the
-// jutsus 0x6ecd70...) updates through 0x6e95f0(camera): step, shake, then the view from the eye (+0x30 + shake +0x90) and
-// the target (+0x80). All of it counts calls: easing by a factor (0x6ec990), frame counters (+0x244), shake; at 120 the
-// camera ran up to four times as fast and a jutsu's camera flew past its marks. It steps on the 30 fps frames, and the
-// view of each vsync lies between the last two steps; a cut is shown at once. PS2_UN5_FPS_CAM=0: as before.
-namespace
-{
-    struct CamLerp
-    {
-        uint32_t obj = 0, since = 0;
-        uint64_t frame = 0;
-        bool ran = false, has = false, shown = false; // stepped; has a view (is on); that view is the one set
-        float prev[7], cur[7], move = 0.0f, fovShown = 0.0f; // eye, target, field of view
-    };
-    PS2Runtime::RecompiledFunction g_fightCamOrig = nullptr;
-    void fightCamView(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, CamLerp &c)
-    {
-        const uint32_t cam = READ32(c.obj + 0xA4u), scr = READ32(c.obj + 0xA8u);
-        if (!cam || !scr)
-            return;
-        const float t = std::min(1.0f, static_cast<float>(c.since) / static_cast<float>(1 << g_un5FpsShift));
-        float eye[4], at[4];
-        float v[7];
-        for (int i = 0; i < 7; ++i)
-            v[i] = c.prev[i] + (c.cur[i] - c.prev[i]) * t;
-        for (int i = 0; i < 3; ++i)
-            eye[i] = v[i], at[i] = v[3 + i];
-        eye[3] = at[3] = 1.0f;
-        std::memcpy(rdram + cam + 0xCu, &v[6], 4);
-        c.fovShown = v[6];
-        c.shown = true;
-        GuestCallScope keep(ctx);
-        ctx->r[4] = _mm_set_epi64x(0, static_cast<int64_t>(cam));
-        // the two vectors on the game's stack, below what is in use
-        const uint32_t sp = (GPR_U32(ctx, 29) - 0x40u) & ~0xFu;
-        std::memcpy(rdram + (sp & 0x01FFFFFFu), eye, 16);
-        std::memcpy(rdram + ((sp + 0x10u) & 0x01FFFFFFu), at, 16);
-        SET_GPR_U32(ctx, 29, sp);
-        ctx->r[5] = _mm_set_epi64x(0, static_cast<int64_t>(sp));
-        ctx->r[6] = _mm_set_epi64x(0, static_cast<int64_t>(sp + 0x10u));
-        ctx->pc = 0x0019F990u;
-        runtime->dispatchGuestBranch(rdram, ctx, 0x0019F990u, 0x6E96B4u, 0x6E96BCu, PS2Runtime::GuestBranchKind::IndirectCall, "JAL");
-        ctx->r[4] = _mm_set_epi64x(0, static_cast<int64_t>(READ32(scr + 0x3Cu)));
-        ctx->r[5] = _mm_set_epi64x(0, static_cast<int64_t>(cam));
-        ctx->r[6] = _mm_setzero_si128();
-        ctx->pc = 0x0010E430u;
-        runtime->dispatchGuestBranch(rdram, ctx, 0x0010E430u, 0x6E96C4u, 0x6E96CCu, PS2Runtime::GuestBranchKind::IndirectCall, "JAL");
-    }
-    void fightCamHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // BTL 0x6e95f0
-    {
-        static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_FPS_CAM"); return !(e && e[0] == '0'); }();
-        static CamLerp s_cam[64]; // (every jutsu has its own, all of them step in every frame)
-        static unsigned s_next = 0;
-        if (ctx->pc != 0x006E95F0u) // resumed inside the function
-        {
-            g_fightCamOrig(rdram, ctx, runtime);
-            return;
-        }
-        if (!g_un5FpsShift || !s_on)
-        {
-            for (CamLerp &c : s_cam) c.obj = 0;
-            g_fightCamOrig(rdram, ctx, runtime);
-            return;
-        }
-        GuestNoPreempt hold;
-        const uint32_t obj = GPR_U32(ctx, 4), ra = GPR_U32(ctx, 31);
-        const uint64_t now = g_un5FpsVsyncTick;
-        CamLerp *c = nullptr;
-        for (CamLerp &e : s_cam)
-            if (e.obj == obj) c = &e;
-        if (c && now - c->frame > 16u) // another camera may live at this address by now
-            c->ran = c->has = c->shown = false;
-        if (!un5FpsFrameStep() && c && c->ran)
-        {
-            c->frame = now;
-            ++c->since;
-            if (c->has) fightCamView(rdram, ctx, runtime, *c);
-            SET_GPR_S32(ctx, 2, 0);
-            ctx->pc = ra;
-            return;
-        }
-        if (!c)
-        {
-            c = &s_cam[s_next++ & 63u];
-            *c = CamLerp{};
-            c->obj = obj;
-        }
-        const uint32_t cam = READ32(obj + 0xA4u);
-        if (c->shown && cam) // the step starts from its own field of view, not from the one shown in between
-        {
-            float f;
-            std::memcpy(&f, rdram + cam + 0xCu, 4);
-            if (f == c->fovShown) std::memcpy(rdram + cam + 0xCu, &c->cur[6], 4);
-        }
-        g_fightCamOrig(rdram, ctx, runtime);
-        c->frame = now;
-        c->shown = false;
-        c->ran = (GPR_U32(ctx, 2) & 0xFFu) == 0;
-        if (!c->ran || !READ32(obj + 0xA4u) || !READ32(obj + 0xA8u) || READ8(obj + 0x60u) == 0)
-        {
-            c->has = false;
-            return;
-        }
-        float v[7], e[3], sh[3];
-        std::memcpy(e, rdram + obj + 0x30u, 12);
-        std::memcpy(sh, rdram + obj + 0x90u, 12);
-        std::memcpy(v + 3, rdram + obj + 0x80u, 12);
-        std::memcpy(v + 6, rdram + READ32(obj + 0xA4u) + 0xCu, 4);
-        for (int i = 0; i < 3; ++i) v[i] = e[i] + sh[i];
-        float d = 0.0f;
-        for (int i = 0; i < 6; ++i) d = std::max(d, std::fabs(v[i] - c->cur[i]));
-        // a cut: far from the last step, and not a movement that was already that fast
-        const bool cut = !c->has || !(d < 150.0f || d < 3.0f * c->move);
-        c->move = cut ? 0.0f : d;
-        std::memcpy(c->prev, cut ? v : c->cur, sizeof v);
-        std::memcpy(c->cur, v, sizeof v);
-        c->has = true;
-        c->since = 1;
-        fightCamView(rdram, ctx, runtime, *c);
-    }
-}
-
-void un5FightCamInstall()
+void un5ItemBurstInstall()
 {
     static bool s_done = false;
     if (s_done) return;
     s_done = true;
-    g_fightCamOrig = ps2_game_overrides::lookupOverlayFunction("BTL", 0x006E95F0u);
-    if (!g_fightCamOrig || !ps2_game_overrides::replaceOverlayFunction("BTL", 0x006E95F0u, &fightCamHook))
-        std::fprintf(stderr, "[UN5 fps] BTL 0x6e95f0 not found (fight cameras)\n");
     g_burstOrig[0] = ps2_game_overrides::lookupOverlayFunction("BTL", 0x007777B0u);
     ps2_game_overrides::replaceOverlayFunction("BTL", 0x007777B0u, &burstHook<0>);
     g_burstOrig[1] = ps2_game_overrides::lookupOverlayFunction("BTL", 0x007775A0u);
