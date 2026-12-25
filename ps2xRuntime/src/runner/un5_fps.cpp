@@ -3606,7 +3606,15 @@ namespace
         if (g_un5FpsShift && g_un5FpsHit && c && ctx->pc == 0x250CA0u)
         {
             const uint32_t kind = hbState(rdram, c) >> 16;
-            if ((kind == 7u || kind == 8u) && g_ps2GameFrames.load(std::memory_order_relaxed) % (1ull << g_un5FpsShift) != 0)
+            // A victim whose hit stop (+0x200) is still pending (-N, flag 4) waits as well: at 30 fps the next update has already
+            // turned it into +N, and the state only goes on when the hit stop ends. On the vsyncs in between the victim went
+            // from one reaction to the next at once, with the blow of that change, and lost its re-hit lock (+0x224): the last
+            // hits of Kisame's circle, circle, up, circle came out all together.
+            uint32_t stopFlags = 0, stop = 0;
+            rd32(rdram, (c + 0x200u) & 0x01FFFFFFu, stopFlags);
+            rd32(rdram, (c + 0x20Cu) & 0x01FFFFFFu, stop);
+            const bool pending = ((stopFlags >> 16) & 4u) != 0u && static_cast<int32_t>(stop) < 0;
+            if ((kind == 7u || kind == 8u || pending) && g_ps2GameFrames.load(std::memory_order_relaxed) % (1ull << g_un5FpsShift) != 0)
             {
                 ctx->pc = getRegU32(ctx, 31);
                 return;
