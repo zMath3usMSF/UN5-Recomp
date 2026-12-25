@@ -1,5 +1,5 @@
 // UN5: ritmo de quadros (30, 60 ou 120 fps) escolhido na janela do F1, so no modo NTSC (PS2_VIDEO_MODE=NTSC, com o
-// NTSCMode.pnach). O jogo trava o quadro em Disp_WaitVSync: espera n vsyncs (Disp+1; 1 nos menus e filmes, 2 no jogo).
+// NTSCMode.pnach). O jogo trava o quadro em a espera de vsync (0x108510): espera n vsyncs (Disp+1; 1 nos menus e filmes, 2 no jogo).
 //   - 60 fps: n = 1 no jogo, vsync de 60 Hz;  120 fps: n = 1 e vsync de 120 Hz;  30: como o jogo.
 //   - a logica por quadro e dividida pelo fator nas funcoes trocadas por tools/overlays/un5_fps.cpppatch, que leem
 //     g_un5FpsShift (0 = 30, 1 = 60, 2 = 120);
@@ -48,12 +48,12 @@ struct GuestCallScope
     R5900Context m_saved;
 };
 
-void sceVu0RotMatrix_0x153368(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sceVu0TransMatrix_0x153028(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sceVu0RotMatrixX_0x153218(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sceVu0RotMatrixY_0x1532c0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sceVu0RotMatrixZ_0x153170(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sceVu0InversMatrix_0x152ef0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void FUN_00153368_0x153368(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void FUN_00153028_0x153028(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void FUN_00153218_0x153218(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void FUN_001532c0_0x1532c0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void FUN_00153170_0x153170(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void FUN_00152ef0_0x152ef0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
 
 namespace GsTrace
 {
@@ -523,7 +523,7 @@ void un5FpsSkillSpheres(uint8_t *rdram, uint32_t skill)
         }
     }
 }
-// Jutsus (ccSkill, update 0x7ada90 no BTL): a logica do skill so roda quando o acumulador +0x1E4 (+= 1AC do dono) passa
+// Jutsus (jutsu, update 0x7ada90 no BTL): a logica do skill so roda quando o acumulador +0x1E4 (+= 1AC do dono) passa
 // de 1.0; em 60/120 o 1AC e 1/k, entao ela fica na grade de 30 fps (contador da fase skill+4 e eventos "quadro == N" no
 // tempo certo). g_un5FpsSkill: 2 (padrao) = os avancos de animacao (0x1bf9a0) feitos no tick andam 1/k e sao repetidos
 // em cada quadro parcial ate o proximo tick (animacao a 60/120, eventos de chave da animacao cruzados uma vez so);
@@ -798,7 +798,7 @@ int un5FpsObjStep(uint8_t *rdram, uint32_t obj, int first)
         rdram[obj + 0xAE4u] |= 1u;
     return run;
 }
-// [diag] PS2_UN5_SKILLLOG=1: chamada de uma funcao de objeto de jutsu (vtables ccSkillObj*) com quem chamou
+// [diag] PS2_UN5_SKILLLOG=1: chamada de uma funcao de objeto de jutsu (vtables dos objetos) com quem chamou
 void un5FpsObjDiag(uint8_t *rdram, uint32_t fn, uint32_t obj, uint32_t ra)
 {
     FILE *f = skillLog();
@@ -1360,7 +1360,7 @@ namespace
     constexpr uint32_t kTimerRateAddr = 0x6C532Cu; // desconto do relogio da luta por quadro
     constexpr uint32_t kTimerRateBase = 0x44444u;
 
-    uint32_t g_disp = 0;      // objeto Disp (endereco do EE) da ultima chamada de Disp_SetVsyncsPerFrame
+    uint32_t g_disp = 0;      // objeto Disp (endereco do EE) da ultima chamada de setter de vsyncs por quadro
     uint32_t g_requested = 1; // vsyncs por quadro que o jogo pediu
     uint32_t g_written = 0;   // o que o controle deixou em Disp+1 (0 = nada ainda)
     bool g_uj = false;
@@ -2308,7 +2308,7 @@ namespace
     // quadro do jogo no PAL) anda 25/fps quadro por quadro do jogo. 0x1b8f90(stream) soma a velocidade +0x9C (8.8) na
     // sobra +0x9E, mas guarda a sobra com sinal em 8 bits: abaixo de 0x100 nunca avanca. Entao cada chamada usa 0x100
     // quando o acumulador exato cruza um quadro e 0 nas outras (a chamada tem de acontecer: ela apaga as notas do quadro
-    // anterior, ccAnmNote::DelAll, que senao disparariam de novo).
+    // anterior, limpeza das notas, que senao disparariam de novo).
     // Interpolacao do stream do UJ (com o UJ a 60/120): a imagem fica um quadro do stream atras (40 ms) e anda entre o
     // quadro anterior e o atual pela fracao exata do tempo. Os handlers do stream aplicam as transformacoes por
     // 0x1a0270(objeto, pos, rot, escala) (ObjectFrame, 0x1b9ca0) e 0x19fb10(camera, pos, rot) (CameraFrame, 0x1ba140; FOV
@@ -2417,8 +2417,8 @@ namespace
         ujWr4(rdram, m + 0x30u, 0.0f, 0.0f, 0.0f, 1.0f);
         ujWr4(rdram, pos, out[0], out[1], out[2], 0.0f);
         ujWr4(rdram, rot, out[3], out[4], out[5], 0.0f);
-        ujVu0(sceVu0RotMatrix_0x153368, rdram, ctx, runtime, m, m, rot);
-        ujVu0(sceVu0TransMatrix_0x153028, rdram, ctx, runtime, obj + 0x40u, m, pos);
+        ujVu0(FUN_00153368_0x153368, rdram, ctx, runtime, m, m, rot);
+        ujVu0(FUN_00153028_0x153028, rdram, ctx, runtime, obj + 0x40u, m, pos);
         rdram[(obj + 0x8Du) & 0x01FFFFFFu] = 1u;
     }
     void ujSetCamNative(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t cam, const float out[9])
@@ -2432,13 +2432,13 @@ namespace
         float pi;
         const uint32_t piBits = 0x40490FDBu;
         std::memcpy(&pi, &piBits, 4);
-        ujVu0(sceVu0RotMatrixX_0x153218, rdram, ctx, runtime, m, m, 0u, pi);
-        ujVu0(sceVu0RotMatrixX_0x153218, rdram, ctx, runtime, m, m, 0u, out[3]);
-        ujVu0(sceVu0RotMatrixY_0x1532c0, rdram, ctx, runtime, m, m, 0u, out[4]);
-        ujVu0(sceVu0RotMatrixZ_0x153170, rdram, ctx, runtime, m, m, 0u, out[5]);
+        ujVu0(FUN_00153218_0x153218, rdram, ctx, runtime, m, m, 0u, pi);
+        ujVu0(FUN_00153218_0x153218, rdram, ctx, runtime, m, m, 0u, out[3]);
+        ujVu0(FUN_001532c0_0x1532c0, rdram, ctx, runtime, m, m, 0u, out[4]);
+        ujVu0(FUN_00153170_0x153170, rdram, ctx, runtime, m, m, 0u, out[5]);
         ujWr4(rdram, s0, out[0], out[1], out[2], 1.0f);
-        ujVu0(sceVu0TransMatrix_0x153028, rdram, ctx, runtime, m, m, s0);
-        ujVu0(sceVu0InversMatrix_0x152ef0, rdram, ctx, runtime, m, m, 0u);
+        ujVu0(FUN_00153028_0x153028, rdram, ctx, runtime, m, m, s0);
+        ujVu0(FUN_00152ef0_0x152ef0, rdram, ctx, runtime, m, m, 0u);
         std::memcpy(rdram + ((cam + 0x10u) & 0x01FFFFFFu), rdram + (m & 0x01FFFFFFu), 0x40);
     }
 
@@ -3044,11 +3044,11 @@ namespace
         ctx->pc = getRegU32(ctx, 31);
     }
 
-    // Disp_GetVsyncsPerFrame (0x105ee0, lbu v0, 1(a0)). Mov_Setup (0x1058f0) guarda por ela o Disp+1 antes de pedir 1
+    // leitura de vsyncs por quadro (0x105ee0, lbu v0, 1(a0)). preparo do filme (0x1058f0) guarda por ela o Disp+1 antes de pedir 1
     // vsync para o filme e o fim do filme (0x105460) restaura o guardado. O Disp+1 e o que o controle escreveu (1 em
     // 60/120, 2 em 30): trocando o fps no F1 entre o guardar e o restaurar, a restauracao do valor velho deixava de
     // parecer restauracao e virava pedido do jogo (g_requested = 1 -> 1 vsync, shift 0, F1 sem efeito) ate a proxima
-    // troca de cena pedir 2 de novo. A leitura do Mov_Setup (ra 0x105bb8) recebe o pedido do jogo, que volta certo.
+    // troca de cena pedir 2 de novo. A leitura do preparo do filme (ra 0x105bb8) recebe o pedido do jogo, que volta certo.
     PS2Runtime::RecompiledFunction g_dispGetOrig = nullptr;
     void dispGetVsyncsHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
@@ -4007,7 +4007,7 @@ namespace
         if constexpr (I + 1 < 3)
             caInstall<I + 1>(runtime);
     }
-    // [diag] apertos do controle: Pad_Update 0x113910 (um por quadro do jogo); porta 0 em *(gp-0x3F4): +0x80 segurado,
+    // [diag] apertos do controle: leitura do controle 0x113910 (um por quadro do jogo); porta 0 em *(gp-0x3F4): +0x80 segurado,
     // +0x84 gatilho. Grava cada gatilho e cada soltura.
     PS2Runtime::RecompiledFunction g_padLogOrig = nullptr;
     void padLogHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -4089,7 +4089,7 @@ namespace
 PS2_REGISTER_GAME_OVERRIDE("UN5 hitbox latch", "SLES_556.05", 0x00100008u, 0u, applyUn5HbLatch);
 
 // ---------------------------------------------------------------- [diag] ADX/AHX (audio que para de tocar)
-void ADXB_EndDecode_0x127108(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime); // recompilado
+void FUN_00127108_0x127108(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime); // recompilado
 // As chamadas do ADXT da CRI (inicio/parada de faixas e vozes) e, a cada vsync, as mudancas de estado de cada tocador
 // (ADXT+1: 0 parado, 1 lendo cabecalho, 2 preparando, 3 tocando, 4 fim da decodificacao, 5 fim, 6 erro), com o vsync.
 // Sempre ligado, ate 600 linhas; PS2_UN5_ADXLOG=0 desliga.
@@ -4374,7 +4374,7 @@ namespace
             s_nofixDone = true;
             if (const char *e = std::getenv("PS2_UN5_ADX_NOFIX"); e && e[0] == '1')
             {
-                runtime.replaceFunction(0x00127108u, &ADXB_EndDecode_0x127108);
+                runtime.replaceFunction(0x00127108u, &FUN_00127108_0x127108);
                 std::fprintf(stderr, "[UN5 adx] ADXB_EndDecode original (sem o espelho)\n");
             }
         }
@@ -4443,7 +4443,7 @@ PS2_REGISTER_GAME_OVERRIDE("UN5 adx log", "SLES_556.05", 0x00100008u, 0u, applyU
 // Isso acontece porque o DTR de cada canal manda pro IOP o que cabe la, e no recomp o IOP libera L e R em momentos
 // diferentes. Aqui a contagem vira o menor espaco entre os canais. PS2_UN5_ADX_LRFIX=0 desliga.
 extern bool g_ps2GuestUnwinding; // ps2_runtime.cpp
-void adxsjd_get_wr_0x131030(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime); // recompilado
+void FUN_00131030_0x131030(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime); // recompilado
 namespace
 {
     uint32_t g_adxLrFixes = 0;
@@ -4454,7 +4454,7 @@ namespace
         const bool fresh = ctx->pc == 0x00131030u;
         const uint32_t sjd = getRegU32(ctx, fresh ? 4 : 18) & 0x01FFFFFFu;
         const uint32_t out = getRegU32(ctx, fresh ? 6 : 23) & 0x01FFFFFFu;
-        adxsjd_get_wr_0x131030(rdram, ctx, runtime);
+        FUN_00131030_0x131030(rdram, ctx, runtime);
         // parou antes de gravar *a2 (a retomada passa aqui de novo); em 0x126938 (j do fim) ja gravou
         if (g_ps2GuestUnwinding && ctx->pc != 0x00126938u)
             return;
@@ -4495,7 +4495,7 @@ namespace
 
 PS2_REGISTER_GAME_OVERRIDE("UN5 adx L/R", "SLES_556.05", 0x00100008u, 0u, applyUn5AdxLr);
 
-// Disp_SetVsyncsPerFrame (0x1076a0) com o patch: guarda o pedido e devolve o que vale agora.
+// setter de vsyncs por quadro (0x1076a0) com o patch: guarda o pedido e devolve o que vale agora.
 // O jogo as vezes guarda o Disp+1 e depois o restaura por aqui (eventos do modo aventura): o que ele leu era o valor do
 // controle (1 em 60 fps), e virava o pedido; o jogo ficava em 1 vsync por quadro com shift 0 (tudo 2x) e o F1 nao
 // mudava nada. Um pedido igual ao que o controle escreveu e diferente do ultimo pedido e essa restauracao: ignorado.
@@ -5776,11 +5776,11 @@ int un5FpsMapSw(int bit)
 // __unpack_d/__pack_d, ~3% da GameThread na luta a 120 fps). Com operandos e resultado normais (ou zero exato) a conta
 // nativa em arredondamento para o mais proximo da o mesmo resultado IEEE; qualquer outro caso (NaN, infinito,
 // denormal, os dois operandos zero, resultado zero que nao e exato) segue pela funcao original. PS2_UN5_DPNATIVE=0 desliga.
-void dpadd_0x172540(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void dpsub_0x172598(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void dpmul_0x172600(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void dpdiv_0x172888(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void litodp_0x172b38(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void FUN_00172540_0x172540(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void FUN_00172598_0x172598(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void FUN_00172600_0x172600(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void FUN_00172888_0x172888(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+void FUN_00172b38_0x172b38(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
 namespace
 {
     inline bool dpNormal(uint64_t b)
@@ -5821,7 +5821,7 @@ namespace
                 return;
             }
         }
-        (OP == 0 ? dpadd_0x172540 : OP == 1 ? dpsub_0x172598 : OP == 2 ? dpmul_0x172600 : dpdiv_0x172888)(rdram, ctx, runtime);
+        (OP == 0 ? FUN_00172540_0x172540 : OP == 1 ? FUN_00172598_0x172598 : OP == 2 ? FUN_00172600_0x172600 : FUN_00172888_0x172888)(rdram, ctx, runtime);
     }
 
     void litodpNativeHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -5829,7 +5829,7 @@ namespace
         const int64_t v = _mm_cvtsi128_si64(ctx->r[4]);
         if (v != static_cast<int64_t>(static_cast<int32_t>(v)))
         {
-            litodp_0x172b38(rdram, ctx, runtime);
+            FUN_00172b38_0x172b38(rdram, ctx, runtime);
             return;
         }
         const double d = static_cast<double>(static_cast<int32_t>(v)); // exato
@@ -5892,7 +5892,7 @@ void un5DashLog(const uint8_t *rdram, uint32_t ch)
     std::fflush(s_f);
 }
 
-// Animacoes dos mapas (objetos do script BIN_bgdata*, docs/UN5_BGDATA.md) em 60/120: o Update() de cada objeto roda uma
+// Animacoes dos mapas (objetos do script BIN_bgdata*) em 60/120: o Update() de cada objeto roda uma
 // vez por quadro do jogo e a maioria anda um passo fixo por chamada, entao tudo girava/balancava/rolava k vezes mais
 // rapido. Os objetos com ANM_ (AnimObject etc.) ja estavam certos: passam pelo avanco central 0x1bf9a0 (/ k). Por classe:
 //   - dt do cenario (bg+8, normalmente 1.0) / k so durante a chamada: Sway 0x3ab9c0, UV scroll 0x3adbc0 e 0x3b66f0,
@@ -6060,7 +6060,7 @@ namespace
 }
 PS2_REGISTER_GAME_OVERRIDE("UN5 bg anim", "SLES_556.05", 0x00100008u, 0u, applyUn5BgAnim);
 
-// Minimapa do RPG (ccAdvMapCtrl, update 0x755900 uma vez por quadro do jogo; desenho 0x755a20 / pontos 0x755f20): o
+// Minimapa do RPG (mapa, update 0x755900 uma vez por quadro do jogo; desenho 0x755a20 / pontos 0x755f20): o
 // pulso das bolinhas (NPCs e missao) e o par alpha +0x3C (desce 0.02 por quadro) e escala +0x40 (sobe 0.1 por quadro),
 // que recomeca em 0.5 / 1.0 quando o alpha passa de zero (25 quadros). Em 60/120 piscava k vezes mais rapido: os dois
 // passos viram / k (refeitos depois da chamada a partir dos valores de antes). PS2_UN5_FPS_MINIMAP=0 desliga.
@@ -6112,7 +6112,7 @@ namespace
 }
 PS2_REGISTER_GAME_OVERRIDE("UN5 minimapa", "SLES_556.05", 0x00100008u, 0u, applyUn5MiniMap);
 
-// Engrenagens da HUD do RPG (ADVGAUGE.CCS, ccAdvPlayerGauge; 0x6d4180 chamada por 0x6d3ca0 uma vez por quadro do
+// Engrenagens da HUD do RPG (ADVGAUGE.CCS, barra do jogador; 0x6d4180 chamada por 0x6d3ca0 uma vez por quadro do
 // jogo): com o valor +0x234 do jogador em 100 o angulo +0x10 do objeto *(gauge+4) anda 10 graus por quadro (volta em
 // 360). Em 60/120 girava k vezes mais rapido: o avanco vira / k (refeito depois da chamada). PS2_UN5_FPS_ADVGEAR=0
 // desliga.
@@ -6167,7 +6167,7 @@ namespace
 }
 PS2_REGISTER_GAME_OVERRIDE("UN5 adv gear", "SLES_556.05", 0x00100008u, 0u, applyUn5AdvGear);
 
-// Engrenagens da HUD do RPG fora da luta (ccAdvGauge, update 0x7bab00 uma vez por quadro do jogo; desenho 0x7b9d20 ->
+// Engrenagens da HUD do RPG fora da luta (barra, update 0x7bab00 uma vez por quadro do jogo; desenho 0x7b9d20 ->
 // 0x7b9af0 com o angulo): a fase +0x54 anda (1/300) * velocidade +0x58 por quadro (volta em 1.0) e a velocidade desce
 // 0.2 por quadro ate 1.0; o passo linear 0x78f2f0 leva +0x4C a 0 de 0.2 em 0.2. Em 60/120 tudo isso andava k vezes
 // mais rapido: os tres passos viram / k (refeitos depois da chamada a partir dos valores de antes).
