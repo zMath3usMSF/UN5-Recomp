@@ -612,6 +612,50 @@ void VU1Interpreter::jitSlowPair(uint32_t upper, uint32_t lower, uint32_t pc, ui
 uint64_t g_un5Vu1LastHash = 0;
 uint32_t g_un5Vu1LastPc = 0;
 
+namespace
+{
+    // [diag] PS2X_VU1_REC=<file>,<first run>,<count>: the input of compiled VU1 runs (program, budget, registers, data
+    // memory), to time and compare generated code outside the game.
+    void vu1Record(uint64_t hash, uint64_t budget, const VU1State &st, uint32_t clip, const uint8_t *data, uint32_t size)
+    {
+        static std::FILE *s_file = nullptr;
+        static uint64_t s_from = 0, s_left = 0;
+        static const bool s_on = []
+        {
+            const char *e = std::getenv("PS2X_VU1_REC");
+            if (!e || !*e)
+                return false;
+            std::string path(e);
+            unsigned long long from = 0, count = 5000;
+            if (const size_t c = path.find(','); c != std::string::npos)
+            {
+                std::sscanf(path.c_str() + c, ",%llu,%llu", &from, &count);
+                path.resize(c);
+            }
+            s_from = from;
+            s_left = count;
+            s_file = std::fopen(path.c_str(), "wb");
+            return s_file != nullptr;
+        }();
+        if (!s_on || s_left == 0u || size != 0x4000u)
+            return;
+        if (s_from != 0u)
+        {
+            --s_from;
+            return;
+        }
+        const uint32_t pc = st.pc & 0x3FF8u;
+        std::fwrite(&hash, 8, 1, s_file);
+        std::fwrite(&budget, 8, 1, s_file);
+        std::fwrite(&pc, 4, 1, s_file);
+        std::fwrite(&clip, 4, 1, s_file);
+        std::fwrite(&st, sizeof(st), 1, s_file);
+        std::fwrite(data, 1, size, s_file);
+        if (--s_left == 0u)
+            std::fclose(s_file);
+    }
+}
+
 int VU1Interpreter::jitTryRun(const uint8_t *vuCode, uint32_t codeSize, uint8_t *vuData, uint32_t dataSize,
                               PS2Memory *memory, uint64_t budgetEnd)
 {
@@ -649,6 +693,8 @@ int VU1Interpreter::jitTryRun(const uint8_t *vuCode, uint32_t codeSize, uint8_t 
 
     VU1JitCtx J{*this, m_state, vuData, dataSize - 1u, 0u, budgetEnd - m_cycle,
                 false, 0.0f, 0u, false, 0.0f, 0u, false, 0u, 0u, m_workingClip, -1, 0};
+    if (!vu0)
+        vu1Record(m_jitHash, budgetEnd - m_cycle, m_state, m_workingClip, vuData, dataSize);
     // Arredondamento para zero + FTZ/DAZ, como o FMAC da VU.
     const unsigned int savedCsr = _mm_getcsr();
     _mm_setcsr((savedCsr & ~0x6000u) | 0x6000u | 0x8040u);

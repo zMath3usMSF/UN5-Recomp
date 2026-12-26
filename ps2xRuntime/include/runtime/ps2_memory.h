@@ -275,6 +275,7 @@ public:
     // Memory access methods
     uint8_t *getRDRAM() { return m_rdram; }
     uint8_t *getScratchpad() { return m_scratchpad; }
+    bool hasCompletedDmac() const { return m_completedDmacCount.load(std::memory_order_acquire) != 0u; }
     uint8_t *getIOPRAM() { return iop_ram; }
     uint64_t dmaStartCount() const { return m_dmaStartCount.load(std::memory_order_relaxed); }
     uint64_t gifCopyCount() const { return m_gifCopyCount.load(std::memory_order_relaxed); }
@@ -423,6 +424,7 @@ public:
     std::vector<PendingTransfer> m_pendingVif1Transfers;
     std::mutex m_completedDmacMutex;
     std::vector<uint32_t> m_completedDmacCauses;
+    std::atomic<uint32_t> m_completedDmacCount{0}; // size of the list, read without the lock
 
     struct CodeRegion
     {

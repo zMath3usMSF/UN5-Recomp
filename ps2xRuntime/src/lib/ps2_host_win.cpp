@@ -75,6 +75,14 @@ void ps2OpenConsoleIfAsked()
 #if defined(_WIN32)
     // The game has no console window. PS2_CONSOLE=1 opens one with the log, for diagnosis.
     const char *e = std::getenv("PS2_CONSOLE");
+    // PS2_LOG=<file>: the log goes there instead.
+    if (const char *log = std::getenv("PS2_LOG"); log && *log)
+    {
+        FILE *f = nullptr;
+        if (freopen_s(&f, log, "w", stderr) == 0)
+            setvbuf(stderr, nullptr, _IOFBF, 1 << 16);
+        return;
+    }
     if (!e || *e != '1' || GetConsoleWindow() || !AllocConsole())
         return;
     FILE *f = nullptr;

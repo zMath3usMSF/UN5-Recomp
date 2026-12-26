@@ -298,6 +298,21 @@ namespace vu1jit
             cyc = ready;
     }
 
+    // The results on their way outside the registers: Q, P, clip and the flags.
+    static inline void drainPend(VU1JitCtx &J, uint64_t &cyc)
+    {
+        uint64_t end = cyc;
+        if (J.qPend)
+            end = std::max(end, J.qReady);
+        if (J.pPend)
+            end = std::max(end, J.pReady);
+        if (J.clipPend)
+            end = std::max(end, J.clipReady);
+        for (uint32_t k = 0, i = J.macHead; k < J.macCount; ++k, i = (i + 1u) & 7u)
+            end = std::max(end, J.macReady[i]);
+        cyc = end;
+    }
+
     // Antes de sair ou de um par lento: tudo que esta pendente vira estado.
     // Fim do programa (E-bit): o interpretador avanca ate todo resultado pendente ser gravado
     // (flushPipelines), e o ciclo final conta isso. Chamar antes do syncAll.
@@ -311,14 +326,7 @@ namespace vu1jit
             end = std::max(end, J.vir[r]);
         for (int c = 0; c < 4; ++c)
             end = std::max(end, J.accr[c]);
-        if (J.qPend)
-            end = std::max(end, J.qReady);
-        if (J.pPend)
-            end = std::max(end, J.pReady);
-        if (J.clipPend)
-            end = std::max(end, J.clipReady);
-        for (uint32_t k = 0, i = J.macHead; k < J.macCount; ++k, i = (i + 1u) & 7u)
-            end = std::max(end, J.macReady[i]);
+        drainPend(J, end);
         cyc = end;
     }
 
@@ -499,7 +507,7 @@ namespace vu1jit
     // Fora de linha (com os vetores em registradores): inline em ~15 mil pontos o MSVC dava a um programa da luta um
     // frame de 1,8 MB e a thread estourava a pilha.
     template <int D, int OP>
-    static VJ_NOINLINE uint32_t VJ_VCALL exactMac(__m128 a, __m128 b, __m128 acc)
+    static VJ_NOINLINE uint32_t VJ_VCALL exactMacFull(__m128 a, __m128 b, __m128 acc)
     {
         // Mesmo calculo do exactLaneFlags por lane, em SSE2 double (2 lanes por registrador): o produto de dois
         // floats e exato em double e a soma arredonda sob o mesmo MXCSR que a versao escalar usava. Operando
@@ -586,6 +594,39 @@ namespace vu1jit
         if (fastMac >= 0)
             exactCheckReport(fastMac, exactFlags);
         return exactFlags;
+    }
+    inline const bool g_exactInline = g_exactFma && !g_exactCheck;
+    // The usual case in place (no call, the other registers stay where they are): the fast path of exactMacFull.
+    template <int D, int OP>
+    static VJ_FI uint32_t exactMac(__m128 a, __m128 b, __m128 acc)
+    {
+        if constexpr ((D & 0xF) == 0)
+            return 0u;
+        if (g_exactInline) [[likely]]
+        {
+            __m128 r;
+            if constexpr (OP == EX_ADD)
+                r = _mm_add_ps(a, b);
+            else if constexpr (OP == EX_SUB)
+                r = _mm_sub_ps(a, b);
+            else if constexpr (OP == EX_MUL)
+                r = _mm_mul_ps(a, b);
+            else if constexpr (OP == EX_MADD)
+                r = _mm_fmadd_ps(a, b, acc);
+            else
+                r = _mm_fnmadd_ps(a, b, acc);
+            // |r| in [2^-125, 2^127] as integers of the bits, one compare: |r| - 2^-125 below the length of the range
+            const __m128i m = _mm_and_si128(_mm_castps_si128(r), _mm_set1_epi32(0x7FFFFFFF));
+            const __m128i off = _mm_sub_epi32(m, _mm_set1_epi32(0x01000000));
+            const __m128i bad = _mm_or_si128(_mm_cmpgt_epi32(off, _mm_set1_epi32(0x7E000000)), off);
+            constexpr int lanes = ((D >> 3) & 1) | (((D >> 2) & 1) << 1) | (((D >> 1) & 1) << 2) | ((D & 1) << 3);
+            if ((_mm_movemask_ps(_mm_castsi128_ps(bad)) & lanes) == 0) [[likely]]
+            {
+                static constexpr uint8_t rev4[16] = {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15};
+                return static_cast<uint32_t>(rev4[_mm_movemask_ps(r) & lanes]) << 4;
+            }
+        }
+        return exactMacFull<D, OP>(a, b, acc);
     }
     // OPMSUB: acc - s(yzx) * t(zxy), w = 0
     template <int D>
@@ -691,6 +732,34 @@ namespace vu1jit
             b &= 0x80000000u;
         std::memcpy(&f, &b, 4);
         return f;
+    }
+
+    // Registers in local variables (tools/vu1_blocks.py)
+    template <int D>
+    static VJ_FI void setV(__m128 &dst, __m128 val) { dst = blendDest<D>(dst, val); }
+    template <int C>
+    static VJ_FI float laneOf(__m128 v) { return _mm_cvtss_f32(C == 0 ? v : _mm_shuffle_ps(v, v, _MM_SHUFFLE(C, C, C, C))); }
+    template <int C>
+    static VJ_FI uint32_t laneBits(__m128 v) { return static_cast<uint32_t>(_mm_extract_epi32(_mm_castps_si128(v), C)); }
+    static VJ_FI int32_t rbv(VU1JitCtx &J, int r, int32_t value) { return J.bkReg == r ? J.bkVal : value; }
+    static VJ_FI uint8_t *qwv(uint8_t *data, uint32_t mask, int32_t index)
+    {
+        return data + ((static_cast<uint32_t>(index) * 16u) & mask);
+    }
+    // clipFlags: x > w, x < -w, y > w... as integers of the floats' bits
+    static VJ_FI uint32_t clipFlagsV(__m128 fs, __m128 ft)
+    {
+        const __m128i wb = _mm_shuffle_epi32(_mm_castps_si128(ft), 0xFF);
+        const __m128i mag = _mm_and_si128(wb, _mm_set1_epi32(0x7FFFFFFF));
+        const __m128i den = _mm_cmpeq_epi32(_mm_and_si128(wb, _mm_set1_epi32(0x7F800000)), _mm_setzero_si128());
+        const __m128i limit = _mm_blendv_epi8(mag, _mm_set1_epi32(0x007FFFFF), den);
+        const __m128i v = _mm_castps_si128(fs);
+        const __m128i over = _mm_cmpgt_epi32(v, limit);
+        const __m128i under = _mm_cmpgt_epi32(_mm_xor_si128(v, _mm_set1_epi32(static_cast<int>(0x80000000u))), limit);
+        // x> x< y> y< and z> z< ..: bit pairs in the order of the flags
+        const int lo = _mm_movemask_ps(_mm_castsi128_ps(_mm_unpacklo_epi32(over, under)));
+        const int hi = _mm_movemask_ps(_mm_castsi128_ps(_mm_unpackhi_epi32(over, under)));
+        return static_cast<uint32_t>(lo | ((hi & 3) << 4));
     }
 
     static inline void opDIV(VU1JitCtx &J, uint64_t &cyc, float num, float den)

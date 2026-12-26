@@ -12,10 +12,14 @@ Uso: python gen_vu1.py <dir_dumps> <saida.inc> [--parts N]
   --parts N: as funcoes vao para N arquivos vu1_jit_gen_<k>.cpp ao lado do .inc (compilam em paralelo; o
              .inc fica so com as declaracoes e as tabelas). Sem --parts, apaga os vu1_jit_gen_*.cpp velhos.
 """
+import hashlib
 import os
 import re
 import struct
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vu1_blocks
 
 MASK64 = (1 << 64) - 1
 PC_MASK = 0x3FFF  # VU1: 16 KB de microcodigo; VU0 (vu0micro_*): 4 KB, 0xFFF
@@ -1276,7 +1280,11 @@ def chunkify(code, name):
     out.append('            return r_;')
     out.append('    }')
     out.append('}')
-    return '\n'.join(out)
+    code = '\n'.join(out)
+    return code if os.environ.get('VU1_REGMEM') else vu1_blocks.rewrite(code)
+
+
+CHUNK_FN = re.compile(r'^static int (vu\dp_\w+_c\d+)\(VU1JitCtx &J, uint64_t &cycIO.*?^}\n', re.M | re.S)
 
 
 def main():
@@ -1328,11 +1336,22 @@ def main():
         if re.fullmatch(r'vu1_jit_gen_\d+\.cpp', fn) and (parts == 0 or int(fn[12:-4]) >= parts):
             os.remove(os.path.join(out_dir, fn))
     if parts:
-        # cada programa vai sempre para a mesma parte (pelo hash): programas novos so mudam as partes onde caem, e
-        # o resto nao recompila (antes, dividido pelo tamanho, um programa novo reembaralhava as 40 partes: ~40 min)
+        # Each program goes to the same part every time (by its hash), so new programs only change the parts they fall in.
+        # Most images are the same program with a few patched instructions: a chunk with the same text is written once,
+        # in the part of its own hash, and shared (4401 chunks -> 897 in UN5).
         bins = [[] for _ in range(parts)]
-        for item in progs + progs0:
-            bins[item[0] % parts].append(item)
+        shared = [{} for _ in range(parts)]
+        for h, name, code in progs + progs0:
+            used = []
+            for m in reversed(list(CHUNK_FN.finditer(code))):
+                body = m.group(0).replace(m.group(1), '@')
+                ch = hashlib.md5(body.encode()).hexdigest()[:16]
+                cname = 'vuc_' + ch
+                shared[int(ch, 16) % parts][cname] = body.replace('static int @(', 'int %s(' % cname, 1)
+                code = code[:m.start()] + code[m.end():]
+                code = re.sub(r'\b%s\(' % m.group(1), cname + '(', code)
+                used.append(cname)
+            bins[h % parts].append((h, name, code.strip('\n'), used))
         for k in range(parts):
             path = os.path.join(out_dir, 'vu1_jit_gen_%d.cpp' % k)
             text = ['// GERADO por tools/gen_vu1.py -- nao editar. Parte %d de %d dos microprogramas compilados da VU.\n'
@@ -1342,7 +1361,12 @@ def main():
                     'namespace vu1jitgen\n{\n']
             if _DBG_BAIL:
                 text.append(dbg_bail)
-            for h, name, code in sorted(bins[k], key=lambda it: it[1]):
+            for cname in sorted({c for it in bins[k] for c in it[3]} | set(shared[k])):
+                text.append('int %s(VU1JitCtx &J, uint64_t &cycIO, uint32_t &pcIO);\n' % cname)
+            text.append('\n')
+            for cname in sorted(shared[k]):
+                text.append(shared[k][cname] + '\n\n')
+            for h, name, code, _ in sorted(bins[k], key=lambda it: it[1]):
                 sig = 'static int %s(VU1JitCtx &J, uint32_t pc)' % name
                 assert code.count(sig) == 1
                 text.append(code.replace(sig, sig[len('static '):]) + '\n\n')

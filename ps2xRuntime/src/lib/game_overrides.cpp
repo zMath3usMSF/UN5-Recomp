@@ -60,7 +60,13 @@ namespace
                 if (w.addr >= lastEnd)
                     continue;
             }
-            std::memcpy(rdram + addr, &w.value, w.size); // little-endian, como o EE
+            // Little-endian, as the EE. Fixed sizes: thousands of these every vsync, each one was a call to memcpy.
+            if (w.size == 4u)
+                std::memcpy(rdram + addr, &w.value, 4);
+            else if (w.size == 2u)
+                std::memcpy(rdram + addr, &w.value, 2);
+            else
+                std::memcpy(rdram + addr, &w.value, w.size);
         }
     }
 
