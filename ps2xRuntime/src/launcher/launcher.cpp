@@ -345,7 +345,7 @@ void render(Graphics &out, int w, int h)
         leaf(out, x, y, 7.0f + i % 3 * 2, static_cast<float>(g_time * (20 + i * 5) + i * 60), Color(static_cast<BYTE>(alpha), 200, 70, 92));
     }
     out.Restore(st);
-    drawText(out, T(L"Static recompilation for PC  -  v1.0", L"Recompilação estática para PC  -  v1.0"), RectF(472, 122, 390, 20), 13.5f, kMuted);
+    drawText(out, T(L"Static recompilation for PC  -  v1.1", L"Recompilação estática para PC  -  v1.1"), RectF(472, 122, 390, 20), 13.5f, kMuted);
     drawSteps(out);
     drawScroll(out);
     for (const Button &b : g_buttons)
