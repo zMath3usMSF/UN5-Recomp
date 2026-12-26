@@ -57,7 +57,7 @@ namespace
 // [UN5 vu1] diagnostico: como cada programa do VU1 termina e quantos XGKICK saem.
 namespace
 {
-    struct Un5Vu1Diag
+    thread_local struct Un5Vu1Diag // (there are two VU1s: vif1_lane.h)
     {
         uint64_t runs = 0, ended = 0, budget = 0, stopped = 0, codeEnd = 0;
         uint64_t xgStart = 0, xgFinish = 0, xgDropped = 0, xgLost = 0;
@@ -1798,8 +1798,8 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
     if (trace)
         GsTrace::vu1Begin();
     // [UN5 vu1] dump: primeira execucao de cada PC inicial (codigo + dados antes/depois).
-    static uint32_t s_dumpPcs[16] = {};
-    static uint32_t s_dumpCount = 0u;
+    static thread_local uint32_t s_dumpPcs[16] = {};
+    static thread_local uint32_t s_dumpCount = 0u;
     std::vector<uint8_t> un5DataBefore;
     bool un5Dump = false;
     // PS2X_VU1DUMP=1: 1a, 50a e 500a execucao de cada (imagem do microcodigo, PC), ate 400 chaves, com os registradores

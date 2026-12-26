@@ -1268,6 +1268,7 @@ struct GSGLBackend::Impl
         uint64_t clamp = 0;
         GLuint tex = 0;
         int scale = 1;
+        uint8_t alo = 0, ahi = 255;
     } lastTex;
     PageSpan transferPages{};
     bool transferActive = false;
@@ -1279,6 +1280,7 @@ struct GSGLBackend::Impl
         size_t bytes = 0;
         uint64_t replJob = 0; // textura HD (gs_texreplace.cpp) carregando numa thread; 0 = nada pendente
         int scale = 1;        // texels por texel da GS (textura HD)
+        uint8_t alo = 0, ahi = 255; // smallest and largest alpha of its texels
     };
     uint32_t texReplGen = 0; // ps2TexReplaceSettings().gen: ligar/desligar/reler o pacote refaz o cache
     std::unordered_map<uint64_t, TexEntry> texByContent;
@@ -1359,7 +1361,7 @@ struct GSGLBackend::Impl
     struct GlStats
     {
         uint64_t batches = 0, draws = 0, verts = 0, uniforms = 0, binds = 0, orphans = 0;
-        uint64_t newTex = 0, uploads = 0, uploadBytes = 0, downloads = 0, views = 0, blits = 0, xfers = 0, xferChunks = 0, scatters = 0, scatterRects = 0;
+        uint64_t newTex = 0, uploads = 0, uploadBytes = 0, downloads = 0, views = 0, blits = 0, xfers = 0, xferChunks = 0, scatters = 0, scatterRects = 0, settled = 0;
     } gst{};
     static bool statsOn()
     {
@@ -1594,11 +1596,11 @@ struct GSGLBackend::Impl
         if (secs < 5.0)
             return;
         std::fprintf(stderr, "[GL stats] por s: lotes %.0f, draws %.0f, vertices %.0fk, uniforms %.0f, ligacoes %.0f, VBO orfao %.0f | "
-                             "texturas novas %.0f, subidas %.0f (%.1f MB), descidas %.0f, copias de vista %.0f, blits %.0f, transferencias %.0f em %.0f pedacos, pela GPU %.0f (%.0f blocos)\n",
+                             "texturas novas %.0f, subidas %.0f (%.1f MB), descidas %.0f, copias de vista %.0f, blits %.0f, transferencias %.0f em %.0f pedacos, pela GPU %.0f (%.0f blocos), alpha settled %.0f\n",
                      gst.batches / secs, gst.draws / secs, gst.verts / secs / 1000.0, gst.uniforms / secs, gst.binds / secs, gst.orphans / secs,
                      gst.newTex / secs, gst.uploads / secs, gst.uploadBytes / secs / 1048576.0, gst.downloads / secs, gst.views / secs,
                      gst.blits / secs, gst.xfers / secs, gst.xferChunks / secs,
-                     gst.scatters / secs, gst.scatterRects / secs);
+                     gst.scatters / secs, gst.scatterRects / secs, gst.settled / secs);
         static const char *kGcName[GC_N] = {"desenho", "desenho lendo alvo", "copia do destino", "subida", "espalha CPU",
                                             "transferencia", "vista", "descida", "present"};
         std::fprintf(stderr, "[GL gpu] ms de GPU por s:");
@@ -3587,6 +3589,8 @@ struct GSGLBackend::Impl
         texBytes += e.bytes;
         e.tex = t;
         e.scale = r.scale;
+        e.alo = 0;
+        e.ahi = 255;
         lastTex.valid = false;
     }
 
@@ -3604,6 +3608,58 @@ struct GSGLBackend::Impl
         texFast.clear();
         lastTex.valid = false;
     }
+
+    // What the alpha test says of the whole pending batch: 1 all its pixels pass, -1 none does, 0 not known. PS2_GL_SETTLE=0:
+    // never known. The range leaves 2 to spare on each side for the rounding of the interpolation.
+    int settledAlphaTest() const
+    {
+        static const bool s_on = [] { const char *e = std::getenv("PS2_GL_SETTLE"); return !(e && e[0] == '0'); }();
+        if (!s_on || verts.empty())
+            return 0;
+        const GlDrawState &s = cur;
+        int lo = 255, hi = 0;
+        if (!s.tme || !s.tcc || s.tfx == 0 || s.tfx == 2)
+            for (const Vertex &v : verts)
+            {
+                lo = std::min<int>(lo, v.a);
+                hi = std::max<int>(hi, v.a);
+            }
+        if (s.tme && s.tcc)
+        {
+            const int tl = curTexALo, th = curTexAHi;
+            if (s.tfx == 0)
+            {
+                lo = lo * tl / 128;
+                hi = hi * th / 128;
+            }
+            else if (s.tfx == 2)
+            {
+                lo += tl;
+                hi += th;
+            }
+            else
+            {
+                lo = tl;
+                hi = th;
+            }
+        }
+        lo = std::max(std::min(lo, 255) - 2, 0);
+        hi = std::min(hi + 2, 255);
+        const int r = s.aref;
+        switch (s.atst)
+        {
+        case 2: return hi < r ? 1 : (lo >= r ? -1 : 0);  // LESS
+        case 3: return hi <= r ? 1 : (lo > r ? -1 : 0);  // LEQUAL
+        case 4: return hi < r || lo > r ? -1 : 0;        // EQUAL
+        case 5: return lo >= r ? 1 : (hi < r ? -1 : 0);  // GEQUAL
+        case 6: return lo > r ? 1 : (hi <= r ? -1 : 0);  // GREATER
+        case 7: return hi < r || lo > r ? 1 : 0;         // NOTEQUAL
+        default: return 0;
+        }
+    }
+
+    uint8_t texALo = 0, texAHi = 255;       // alpha range of the texture decodedTexture just returned
+    uint8_t curTexALo = 0, curTexAHi = 255; // ... of the pending batch's
 
     GLuint decodedTexture(const GSDrawState &st, uint32_t w, uint32_t h, int &scale)
     {
@@ -3625,6 +3681,8 @@ struct GSGLBackend::Impl
             lastTex.clut == clutKey && lastTex.clamp == replRegion)
         {
             scale = lastTex.scale;
+            texALo = lastTex.alo;
+            texAHi = lastTex.ahi;
             return lastTex.tex;
         }
         bool pending = false;
@@ -3649,6 +3707,8 @@ struct GSGLBackend::Impl
         lastTex.texa = texaKey;
         lastTex.clut = clutKey;
         lastTex.tex = t;
+        lastTex.alo = texALo;
+        lastTex.ahi = texAHi;
         return t;
     }
 
@@ -3725,6 +3785,8 @@ struct GSGLBackend::Impl
                 pollReplacement(e);
             scale = e.scale;
             pending = e.replJob != 0u;
+            texALo = e.alo;
+            texAHi = e.ahi;
             return e.tex;
         }
 
@@ -3769,6 +3831,16 @@ struct GSGLBackend::Impl
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(w), static_cast<GLsizei>(h), 0, GL_RGBA, GL_UNSIGNED_BYTE, scratch.data());
         TexEntry &e = texByContent.emplace(content, TexEntry{t, useSerial, newBytes}).first->second;
+        {
+            uint32_t lo = 0xFFFFFFFFu, hi = 0u;
+            for (const uint32_t px : scratch)
+            {
+                lo = std::min(lo, px);
+                hi = std::max(hi, px);
+            }
+            e.alo = texALo = static_cast<uint8_t>(lo >> 24); // the alpha is the top byte
+            e.ahi = texAHi = static_cast<uint8_t>(hi >> 24);
+        }
         texBytes += newBytes;
         if (ps2texrep::active())
         {
@@ -4452,9 +4524,16 @@ struct GSGLBackend::Impl
             pass(0, mr, mg, mb, ma, zw);
         else
         {
-            if (s.atst != 0)
+            // A batch where every pixel passes, or none does, needs one of the two passes only: the other would throw
+            // all its pixels away.
+            const int settled = s.atst != 0 && s.afail != 0 ? settledAlphaTest() : 0;
+            if (s.atst != 0 && settled >= 0)
                 pass(0, mr, mg, mb, ma, zw);
-            switch (s.afail)
+            else if (settled < 0)
+                ++gst.settled;
+            if (settled > 0)
+                ++gst.settled;
+            switch (settled > 0 ? 0 : s.afail)
             {
             case 1: // FB_ONLY
                 pass(1, mr, mg, mb, ma, false);
@@ -4553,6 +4632,7 @@ struct GSGLBackend::Impl
         s.depthTex = zt ? zt->tex : 0u;
         s.topology = (type == GS_PRIM_LINE || type == GS_PRIM_LINESTRIP) ? 1 : 0;
         s.iip = st.prim.iip ? 1 : 0;
+        uint8_t tLo = 0, tHi = 255; // alpha range of the texture
         s.sx0 = sx0;
         s.sy0 = sy0;
         s.sx1 = sx1;
@@ -4576,6 +4656,8 @@ struct GSGLBackend::Impl
             {
                 int hdScale = 1;
                 tb.tex = decodedTexture(st, texW, texH, hdScale);
+                tLo = texALo;
+                tHi = texAHi;
                 tb.ox = tb.oy = 0;
                 tb.texaMode = 0;
                 if (hdScale > 1)
@@ -4712,6 +4794,8 @@ struct GSGLBackend::Impl
             flushBatch();
             cur = s;
             hasCur = true;
+            curTexALo = tLo;
+            curTexAHi = tHi;
             curFbp = c.frame.fbp;
             if (watchOn())
                 std::snprintf(curDesc, sizeof(curDesc),

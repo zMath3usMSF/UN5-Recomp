@@ -1175,6 +1175,8 @@ bool PS2Runtime::syncCoreSubsystems()
                                             m_gs.processGIFPacket(data, size); });
     extern GS *g_ps2DirectGifGs; // ps2_memory.cpp: o mesmo processamento, sem a copia da fila do arbitro
     g_ps2DirectGifGs = &m_gs;
+    extern VU1Interpreter *g_ps2Vu1Main; // vif1_lane.h
+    g_ps2Vu1Main = &m_vu1;
     // [VIF1 async] a thread do VIF1 avisa o escalonador do EE quando termina uma cadeia (evento Dmac)
     s_vif1NotifyRuntime = this;
     ps2Vif1AsyncSetNotify([]

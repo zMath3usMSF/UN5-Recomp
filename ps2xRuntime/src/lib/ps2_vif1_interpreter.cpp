@@ -5,6 +5,24 @@
 #include <cstdio>
 #include <cstdlib>
 #include <smmintrin.h>
+#include "vif1_lane.h"
+#include "runtime/gs/gs_frontend.h"
+#include "runtime/gs/ps2_gif_arbiter.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <type_traits>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 enum VIFCmd : uint8_t
 {
@@ -607,49 +625,587 @@ void un5DumpVif1DirectRing()
 // No PS2, se um GIF tag IMAGE pede N qwords e o DIRECT acaba antes, os pixels chegam no(s)
 // PROXIMO(S) DIRECT/DIRECTHL (o VIF continua lendo codigos VIF normalmente). O runtime antes
 // lia os bytes seguintes crus (incluindo o codigo VIF), desalinhava tudo e desenhava lixo.
-static uint32_t s_un5DirectRemainQw = 0u;
-// Resto de um MPG que nao coube no bloco de DMA atual (continua no proximo bloco).
-static uint32_t s_vif1MpgRemainBytes = 0u;
-static uint32_t s_vif1MpgDest = 0u;
-// UNPACK cujos dados atravessam o fim do bloco de DMA: junta o comando e os dados ate
-// completar e entao processa como um UNPACK inteiro.
-static std::vector<uint8_t> s_vif1PendingUnpack;
-static uint32_t s_vif1PendingUnpackNeed = 0u;
-static bool s_un5DirectRemainHl = false;
+// Um MPG que nao coube no bloco de DMA continua no proximo; um UNPACK tambem (junta comando + dados e processa inteiro).
 // Tag PACKED/REGLIST do PATH2 cujos dados passam do fim do DIRECT/DIRECTHL: no PS2 o GIF continua a tag com os qwords
 // do proximo DIRECT. Guarda tag + dados ate completar e manda a unidade inteira (UN5: rastro do shuriken, lista de
 // 36..72 vertices dividida em DIRECTHL de 33 qw + o resto; lido como tags novas, virava FRAME/XYZ de lixo).
-static std::vector<uint8_t> s_path2Carry;
-static uint64_t s_path2CarryNeed = 0u; // bytes que ainda faltam
-static bool s_path2CarryHl = false;
+static Vif1Carry s_mainCarry;
 constexpr uint64_t kPath2CarryMax = 4u * 1024u * 1024u; // tag maior que isso e lixo: nao segura
+
+// --- A list on two cores (vif1_lane.h) ---
+thread_local Vif1Lane *t_vif1Lane = nullptr;
+thread_local int t_vif1Walk = 0;
+thread_local Vif1Packets *t_vif1Out = nullptr;
+std::atomic<bool> *g_vif1OutReady = nullptr;
+VU1Interpreter *g_ps2Vu1Main = nullptr;
+extern GS *g_ps2DirectGifGs; // ps2_memory.cpp
+bool ps2GifAsyncEnabled();
+bool ps2Vif1AsyncOnWorker();
+std::atomic<uint64_t> g_vif1SplitLists{0}, g_vif1HelperNs{0}, g_vif1SplitWaitNs{0};
+
+void Vif1Packets::add(const uint8_t *data, uint32_t size, int path)
+{
+    pkts.push_back(Packet{static_cast<uint32_t>(bytes.size()), size, path, _mm_getcsr() & ~0x3Fu});
+    bytes.insert(bytes.end(), data, data + size);
+}
+
+namespace
+{
+    using SplitClock = std::chrono::steady_clock;
+    uint64_t nsSince(SplitClock::time_point t0)
+    {
+        return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(SplitClock::now() - t0).count());
+    }
+    constexpr uint32_t kSplitMinBytes = 128u << 10; // (waking the helper costs more than a small list)
+    thread_local bool t_vif1Splitting = false;
+    int splitMode() // 0 no, 1 yes, 2 check
+    {
+        static const int s_mode = []
+        {
+            const char *e = std::getenv("PS2_VU1_SPLIT");
+            const unsigned cores = std::thread::hardware_concurrency();
+            int m = e && e[0] == '0' ? 0 : e && e[0] == 'c' ? 2 : e && e[0] ? 1 : cores >= 8u ? 1 : 0; // (on six there is no core free for it: measured, no gain)
+            for (const char *d : {"PS2X_VU1DUMP", "PS2X_VU1RING", "PS2X_VU1_REC", "PS2X_XGKICK_CHECK"}) // they follow one VU1
+                m = std::getenv(d) ? 0 : m;
+            std::fprintf(stderr, "[VIF1 split] %s (%u logical processors)\n", m == 0 ? "off" : m == 1 ? "on: lists on two cores" : "check", cores);
+            return m;
+        }();
+        return s_mode;
+    }
+
+    // Every VIF code of a list: fn(position, code, immediate); it may return true to stop. False = the list ends inside a code's data.
+    template <class Fn>
+    bool scanOps(const uint8_t *data, uint32_t size, uint32_t cycle, Fn &&fn)
+    {
+        uint64_t pos = 0;
+        while (pos + 4u <= size)
+        {
+            uint32_t cmd;
+            std::memcpy(&cmd, data + pos, 4);
+            const uint32_t at = static_cast<uint32_t>(pos), op = (cmd >> 24) & 0x7Fu, imm = cmd & 0xFFFFu, num = (cmd >> 16) & 0xFFu;
+            pos += 4u;
+            if ((op & 0x60u) == 0x60u)
+            {
+                const uint32_t vn = (op >> 2) & 3u, vl = op & 3u;
+                const uint32_t bytes = vl == 3u ? (vn == 3u ? 2u : (vn + 1u) * 2u) : (vn + 1u) * (4u >> vl);
+                const uint32_t cl = std::max(1u, cycle & 0xFFu), wl = std::max(1u, (cycle >> 8) & 0xFFu), n = num ? num : 256u;
+                const uint32_t src = cl < wl ? n / wl * cl + std::min(n % wl, cl) : n;
+                pos += (src * bytes + 3u) & ~3u;
+                continue;
+            }
+            if (op == VIF_STCYCL)
+                cycle = imm;
+            else if (op == VIF_STMASK)
+                pos += 4u;
+            else if (op == VIF_STROW || op == VIF_STCOL)
+                pos += 16u;
+            else if (op == VIF_MPG)
+                pos += (num ? num : 256u) * 8u;
+            else if (op == VIF_DIRECT || op == VIF_DIRECTHL)
+                pos += (imm ? imm : 65536u) * 16ull;
+            if constexpr (std::is_same_v<decltype(fn(at, op, imm)), bool>)
+            {
+                if (fn(at, op, imm))
+                    return true;
+            }
+            else
+                fn(at, op, imm);
+        }
+        return pos <= size;
+    }
+
+    // Some programs leave parts of their packets as an earlier one wrote them (vertices past the end, the ADC bit): the
+    // second part also runs the last calls before the cut, for what they leave in memory; their packets are dropped.
+    // PS2_VU1_SPLIT=check over 4400 lists of a fight and of the village: 64 calls were not enough for 80 of them, 128 for
+    // 14, 256 for none. (What earlier programs leave in the registers was never read.)
+    constexpr uint32_t kWarmCalls = 320u;
+    constexpr uint32_t kMinCalls = 500u; // fewer: not worth waking the helper
+
+    // Both threads walk the list and find the same place by themselves: the first load of a program at address 0, called
+    // right after, once `cutCalls` calls have gone by.
+    struct CutFinder
+    {
+        uint32_t warmCalls = 0, cutCalls = 0;
+        uint32_t calls = 0, warmFrom = 0;
+        bool warm = false, stopped = false; // stopped: MSKPATH3 before the cut (PATH3's packets go between the programs')
+        uint32_t entry = 0;
+
+        void aim(uint32_t cut)
+        {
+            *this = CutFinder{};
+            cutCalls = cut;
+            warmCalls = cut > kWarmCalls + 40u ? cut - kWarmCalls - 40u : 0u;
+        }
+        // a load at address 0 (its code at p): 0 nothing, 1 the second part's programs start, 2 the cut
+        int load(const uint8_t *p, uint32_t left, uint32_t cycle)
+        {
+            int r = 0;
+            if (!warm && calls >= warmCalls)
+            {
+                warm = true;
+                warmFrom = calls;
+                r = 1;
+            }
+            if (warm && calls >= cutCalls && (calls - warmFrom >= kWarmCalls || warmFrom == 0u))
+            {
+                bool called = false;
+                scanOps(p, left, cycle, [&](uint32_t, uint32_t op, uint32_t imm) -> bool
+                        {
+                            called = op == VIF_MSCAL || op == VIF_MSCALF;
+                            entry = imm;
+                            return called || op == VIF_MSCNT || op == VIF_MSKPATH3;
+                        });
+                if (called)
+                    r = 2;
+            }
+            return r;
+        }
+    };
+    uint32_t s_cutEntry = 0; // [check] 100 + the address of the first call after the cut; 1 MSKPATH3, 2 no cut
+    Vif1Packets *s_keep = nullptr;
+    uint32_t s_callsSeen = 0; // the VIF1's own walk of the list at hand
+
+    // Lists of a kind (by size) come every frame or every other: how many calls, and which share the first part gets
+    struct ListKind
+    {
+        uint32_t size = 0, calls = 0, used = 0;
+        double share = 0.55;
+    };
+    ListKind s_kinds[8];
+    ListKind *kindOf(uint32_t size)
+    {
+        ListKind *best = nullptr;
+        uint32_t dist = size / 8u;
+        for (ListKind &k : s_kinds)
+        {
+            const uint32_t d = k.size > size ? k.size - size : size - k.size;
+            if (k.size && d < dist)
+            {
+                dist = d;
+                best = &k;
+            }
+        }
+        return best;
+    }
+    void noteList(ListKind *k, uint32_t size, uint32_t calls)
+    {
+        static uint32_t s_now = 0;
+        if (!k)
+        {
+            k = &s_kinds[0];
+            for (ListKind &o : s_kinds)
+                if (o.used < k->used)
+                    k = &o;
+            k->share = 0.55;
+        }
+        k->size = size;
+        k->calls = calls;
+        k->used = ++s_now;
+    }
+
+    thread_local CutFinder *t_cutFinder = nullptr;
+
+    struct Helper
+    {
+        Vif1Lane lane;
+        std::atomic<bool> done{true};
+        uint64_t ns = 0;
+        CutFinder find;
+
+        void start(PS2Memory *mem, const uint8_t *data, uint32_t size)
+        {
+            if (!m_started)
+            {
+                m_started = true;
+                std::thread([this] { loop(); }).detach();
+            }
+            done.store(false, std::memory_order_relaxed);
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_mem = mem;
+                m_data = data;
+                m_size = size;
+                m_job = true;
+            }
+            m_work.notify_one();
+        }
+        void wait()
+        {
+            for (int i = 0; i < 2000 && !done.load(std::memory_order_acquire); ++i)
+                _mm_pause();
+            if (done.load(std::memory_order_acquire))
+                return;
+            std::unique_lock<std::mutex> lock(m_mutex);
+            m_idle.wait(lock, [this] { return done.load(std::memory_order_acquire); });
+        }
+
+    private:
+        std::mutex m_mutex;
+        std::condition_variable m_work, m_idle;
+        PS2Memory *m_mem = nullptr;
+        const uint8_t *m_data = nullptr;
+        uint32_t m_size = 0;
+        bool m_job = false, m_started = false;
+
+        void loop()
+        {
+#if defined(_WIN32)
+            SetThreadDescription(GetCurrentThread(), L"Vu1Helper");
+#endif
+            t_vif1Lane = &lane;
+            for (;;)
+            {
+                {
+                    std::unique_lock<std::mutex> lock(m_mutex);
+                    m_work.wait(lock, [this] { return m_job; });
+                    m_job = false;
+                }
+                const auto t0 = SplitClock::now();
+                t_cutFinder = &find;
+                m_mem->processVIF1Data(m_data, m_size);
+                t_cutFinder = nullptr;
+                ns = nsSince(t0);
+                {
+                    std::lock_guard<std::mutex> lock(m_mutex);
+                    done.store(true, std::memory_order_release);
+                }
+                m_idle.notify_one();
+            }
+        }
+    };
+    Helper &helper()
+    {
+        static Helper *s = new Helper(); // never destroyed: the thread is detached
+        return *s;
+    }
+
+    // [check] What of a packet the GS looks at: the rest of each qword is cleared.
+    void onlyWhatCounts(std::vector<uint8_t> &p)
+    {
+        size_t a = 0;
+        while (a + 16u <= p.size())
+        {
+            uint64_t lo, hi;
+            std::memcpy(&lo, &p[a], 8);
+            std::memcpy(&hi, &p[a + 8], 8);
+            const uint32_t nloop = lo & 0x7FFFu, flg = (lo >> 58) & 3u;
+            const uint32_t nreg = ((lo >> 60) & 15u) ? static_cast<uint32_t>((lo >> 60) & 15u) : 16u;
+            const uint64_t tag = lo & 0xFC00000000000000ull;
+            if (nloop == 0u) // nothing but its end bit is looked at
+            {
+                const uint64_t end = lo & 0x8000u;
+                std::memcpy(&p[a], &end, 8);
+                std::memset(&p[a + 8], 0, 8);
+                a += 16u;
+                continue;
+            }
+            const uint64_t used = tag | (lo & 0x0003FFFF0000FFFFull & ~0x0003C00000000000ull) | (lo & 0x03FFC00000000000ull);
+            std::memcpy(&p[a], &used, 8);
+            const uint64_t regs = nreg == 16u ? hi : hi & ((1ull << (nreg * 4u)) - 1u);
+            std::memcpy(&p[a + 8], &regs, 8);
+            a += 16u;
+            // the first vertices of a strip or a fan draw nothing, with the bit that says so (ADC) or without
+            const uint32_t prim = (lo >> 46) & 1u ? static_cast<uint32_t>((lo >> 47) & 7u) : 0u;
+            uint32_t quiet = prim == 4u || prim == 5u ? 2u : prim == 2u ? 1u : 0u;
+            if (flg == 0u)
+            {
+                for (uint32_t i = 0; i < nloop * nreg && a + 16u <= p.size(); ++i, a += 16u)
+                {
+                    uint32_t w[4];
+                    std::memcpy(w, &p[a], 16);
+                    const uint32_t reg = (hi >> ((i % nreg) * 4u)) & 15u;
+                    if (reg == 1u) // RGBA
+                        for (uint32_t &x : w)
+                            x &= 0xFFu;
+                    else if (reg == 2u) // STQ
+                        w[3] = 0u;
+                    else if (reg == 3u) // UV
+                        w[0] &= 0x3FFFu, w[1] &= 0x3FFFu, w[2] = w[3] = 0u;
+                    else if (reg == 4u) // XYZF2
+                        w[0] &= 0xFFFFu, w[1] &= 0xFFFFu, w[2] &= 0x0FFFFFF0u, w[3] &= 0x00008FF0u;
+                    else if (reg == 5u) // XYZ2
+                        w[0] &= 0xFFFFu, w[1] &= 0xFFFFu, w[3] &= 0x8000u;
+                    else if (reg == 14u) // A+D
+                        w[2] &= 0xFFu, w[3] = 0u;
+                    else if (reg == 15u)
+                        w[0] = w[1] = w[2] = w[3] = 0u;
+                    else if (reg == 0u)
+                        w[0] &= 0x7FFu, w[1] = w[2] = w[3] = 0u;
+                    if ((reg == 4u || reg == 5u) && quiet)
+                    {
+                        w[3] &= ~0x8000u;
+                        --quiet;
+                    }
+                    std::memcpy(&p[a], w, 16);
+                }
+            }
+            else if (flg == 1u)
+                a += (static_cast<size_t>(nloop) * nreg + 1u) / 2u * 16u;
+            else
+                a += static_cast<size_t>(nloop) * 16u;
+        }
+    }
+
+    void compareCut(const Vif1Packets &whole, const Vif1Packets &cut, size_t first, bool sameState)
+    {
+        static uint64_t s_lists = 0, s_pkts = 0, s_second = 0, s_raw = 0, s_counts = 0, s_firstDiff = 0, s_state = 0, s_shape = 0, s_shown = 0;
+        static std::map<uint32_t, uint32_t> s_byEntry, s_listsByEntry;
+        ++s_lists;
+        s_pkts += whole.pkts.size();
+        s_second += whole.pkts.size() - std::min(first, whole.pkts.size());
+        s_state += sameState ? 0u : 1u;
+        if (whole.pkts.size() != cut.pkts.size())
+            ++s_shape;
+        else
+            for (size_t i = 0; i < whole.pkts.size(); ++i)
+            {
+                const auto &a = whole.pkts[i], &b = cut.pkts[i];
+                if (a.size != b.size || a.path != b.path || a.csr != b.csr)
+                {
+                    ++s_shape;
+                    continue;
+                }
+                if (std::memcmp(&whole.bytes[a.off], &cut.bytes[b.off], a.size) == 0)
+                    continue;
+                ++s_raw;
+                std::vector<uint8_t> x(&whole.bytes[a.off], &whole.bytes[a.off] + a.size), y(&cut.bytes[b.off], &cut.bytes[b.off] + a.size);
+                onlyWhatCounts(x);
+                onlyWhatCounts(y);
+                if (x == y)
+                    continue;
+                ++s_counts;
+                ++s_byEntry[s_cutEntry];
+                s_firstDiff += i < first ? 1u : 0u;
+                if (s_shown < 40u)
+                {
+                    ++s_shown;
+                    size_t o = 0;
+                    while (std::memcmp(&x[o], &y[o], 16) == 0)
+                        o += 16u;
+                    uint32_t q[4], r[4];
+                    std::memcpy(q, &x[o], 16);
+                    std::memcpy(r, &y[o], 16);
+                    std::fprintf(stderr, "[VIF1 check] entry %u list %llu packet %zu (cut at %zu) path %d, %u bytes, qword %zu: %08x %08x %08x %08x / %08x %08x %08x %08x\n",
+                                 s_cutEntry, static_cast<unsigned long long>(s_lists), i, first, a.path, a.size, o / 16u, q[0], q[1], q[2], q[3], r[0], r[1], r[2], r[3]);
+                }
+            }
+        ++s_listsByEntry[s_cutEntry];
+        if (s_lists % 200u == 0u)
+        {
+            for (const auto &e : s_listsByEntry)
+                std::fprintf(stderr, "[VIF1 check] first call at %u: %u lists, %u packets differ\n", e.first, e.second, s_byEntry[e.first]);
+            std::fprintf(stderr, "[VIF1 check] %llu lists, %llu packets (%llu after a cut): other shape %llu, other bytes %llu, of them in what the GS uses %llu "
+                                 "(%llu before the cut); other VIF state %llu\n",
+                         static_cast<unsigned long long>(s_lists), static_cast<unsigned long long>(s_pkts), static_cast<unsigned long long>(s_second),
+                         static_cast<unsigned long long>(s_shape), static_cast<unsigned long long>(s_raw), static_cast<unsigned long long>(s_counts),
+                         static_cast<unsigned long long>(s_firstDiff), static_cast<unsigned long long>(s_state));
+        }
+    }
+}
 
 void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
 {
     if (sizeBytes == 0u)
         return;
 
+    Vif1Lane *const lane = t_vif1Lane;
+    if (!lane && sizeBytes >= kSplitMinBytes && !t_vif1Splitting && ps2Vif1AsyncOnWorker() && splitMode() != 0)
+    {
+        ListKind *kind = kindOf(sizeBytes);
+        s_callsSeen = 0;
+        t_vif1Splitting = true;
+        if (!(kind && kind->calls >= kMinCalls && s_mainCarry.none() && m_vif1PendingPath2ImageQwc == 0u && !m_path3Masked && g_ps2Vu1Main &&
+              g_ps2DirectGifGs && m_gifArbiter && m_gifArbiter->empty() && ps2GifAsyncEnabled()))
+        {
+            processVIF1Data(data, sizeBytes); // as always, and its calls are counted for the next one
+            t_vif1Splitting = false;
+            noteList(kind, sizeBytes, s_callsSeen);
+            return;
+        }
+        else
+        {
+            static CutFinder s_find; // (ours; the helper has its own)
+            // no cut: the helper has run all there is, and what it leaves is what the list leaves
+            auto adoptHelper = [&]
+            {
+                std::memcpy(m_vu1Data, helper().lane.data, PS2_VU1_DATA_SIZE);
+                g_ps2Vu1Main->state() = helper().lane.vu.state();
+            };
+            auto prepare = [&](Vif1Lane &l)
+            {
+                if (std::memcmp(l.code, m_vu1Code, sizeof(l.code)) != 0)
+                {
+                    std::memcpy(l.code, m_vu1Code, sizeof(l.code));
+                    ++l.codeGen;
+                }
+                std::memcpy(l.data, m_vu1Data, sizeof(l.data));
+                l.regs = vif1_regs;
+                l.carry = Vif1Carry{};
+                l.imageQwc = 0u;
+                l.imageHl = false;
+                l.vu.state() = g_ps2Vu1Main->state();
+            };
+            if (splitMode() == 2)
+            {
+                // both ways, one after the other: as always (this is what is drawn), and cut
+                static Vif1Packets s_whole, s_cut;
+                static std::unique_ptr<VU1Interpreter> s_vu = std::make_unique<VU1Interpreter>(VU1Interpreter::Unit::VU1);
+                static std::vector<uint8_t> s_code(PS2_VU1_CODE_SIZE), s_data(PS2_VU1_DATA_SIZE), s_dataEnd(PS2_VU1_DATA_SIZE);
+                static std::atomic<bool> s_never{false};
+                s_whole.clear();
+                s_cut.clear();
+                *s_vu = *g_ps2Vu1Main;
+                std::memcpy(s_code.data(), m_vu1Code, s_code.size());
+                std::memcpy(s_data.data(), m_vu1Data, s_data.size());
+                const VIFRegisters regs0 = vif1_regs;
+                const bool masked0 = m_path3Masked;
+                static double s_step = 0.0; // another place each time
+                s_step += 0.137;
+                const uint32_t aim = static_cast<uint32_t>(kind->calls * (0.02 + 0.95 * (s_step - std::floor(s_step))));
+                prepare(helper().lane);
+                g_vif1OutReady = &s_never;
+                t_vif1Out = &s_whole;
+                processVIF1Data(data, sizeBytes);
+                // the state after the whole list is the one kept
+                const VU1State endVu = g_ps2Vu1Main->state();
+                const VIFRegisters endRegs = vif1_regs;
+                const Vif1Carry endCarry = s_mainCarry;
+                const uint32_t endImage = m_vif1PendingPath2ImageQwc;
+                const bool endHl = m_vif1PendingPath2DirectHl, endMasked = m_path3Masked;
+                std::vector<uint8_t> endCode(m_vu1Code, m_vu1Code + PS2_VU1_CODE_SIZE);
+                std::memcpy(s_dataEnd.data(), m_vu1Data, s_dataEnd.size());
+                auto atStart = [&]
+                {
+                    *g_ps2Vu1Main = *s_vu;
+                    std::memcpy(m_vu1Code, s_code.data(), s_code.size());
+                    std::memcpy(m_vu1Data, s_data.data(), s_data.size());
+                    markVU1CodeModified();
+                    vif1_regs = regs0;
+                    s_mainCarry = Vif1Carry{};
+                    m_vif1PendingPath2ImageQwc = 0u;
+                    m_vif1PendingPath2DirectHl = false;
+                    m_path3Masked = masked0;
+                };
+                atStart();
+                t_vif1Out = nullptr;
+                Vif1Lane &l = helper().lane;
+                l.out = &s_cut;
+                t_vif1Lane = &l;
+                helper().find.aim(aim);
+                t_cutFinder = &helper().find;
+                processVIF1Data(data, sizeBytes);
+                t_cutFinder = nullptr;
+                t_vif1Lane = nullptr;
+                l.out = nullptr;
+                atStart();
+                const size_t firstPkts = s_cut.pkts.size();
+                s_never.store(false);
+                s_find.aim(aim);
+                t_cutFinder = &s_find;
+                t_vif1Walk = s_find.warmCalls == 0u ? 2 : 1;
+                s_keep = &s_cut;
+                s_callsSeen = 0;
+                processVIF1Data(data, sizeBytes);
+                if (t_cutFinder)
+                    adoptHelper();
+                s_cutEntry = s_find.stopped ? 1u : t_cutFinder ? 2u : 100u + s_find.entry;
+                t_cutFinder = nullptr;
+                t_vif1Walk = 0;
+                compareCut(s_whole, s_cut, firstPkts, std::memcmp(&endRegs, &vif1_regs, sizeof(endRegs)) == 0 &&
+                                                          std::memcmp(endCode.data(), m_vu1Code, endCode.size()) == 0 &&
+                                                          endImage == m_vif1PendingPath2ImageQwc && endCarry.path2 == s_mainCarry.path2);
+                g_ps2Vu1Main->state() = endVu;
+                vif1_regs = endRegs;
+                s_mainCarry = endCarry;
+                m_vif1PendingPath2ImageQwc = endImage;
+                m_vif1PendingPath2DirectHl = endHl;
+                m_path3Masked = endMasked;
+                std::memcpy(m_vu1Code, endCode.data(), endCode.size());
+                std::memcpy(m_vu1Data, s_dataEnd.data(), s_dataEnd.size());
+                markVU1CodeModified();
+                t_vif1Out = &s_whole;
+                ps2Vif1OutFlush();
+                t_vif1Splitting = false;
+                noteList(kind, sizeBytes, s_callsSeen);
+                return;
+            }
+            static Vif1Packets s_out;
+            Helper &h = helper();
+            const uint32_t aim = static_cast<uint32_t>(kind->calls * kind->share);
+            prepare(h.lane);
+            h.find.aim(aim);
+            h.start(this, data, sizeBytes);
+            const auto t1 = SplitClock::now();
+            s_find.aim(aim);
+            t_cutFinder = &s_find;
+            t_vif1Walk = s_find.warmCalls == 0u ? 2 : 1;
+            s_out.clear();
+            g_vif1OutReady = &h.done;
+            s_keep = &s_out;
+            processVIF1Data(data, sizeBytes);
+            const uint64_t mine = nsSince(t1);
+            const bool cut = t_cutFinder == nullptr && !s_find.stopped;
+            const auto t2 = SplitClock::now();
+            h.wait();
+            g_vif1SplitWaitNs.fetch_add(nsSince(t2), std::memory_order_relaxed);
+            if (t_cutFinder)
+                adoptHelper();
+            t_cutFinder = nullptr;
+            t_vif1Walk = 0;
+            if (t_vif1Out)
+                ps2Vif1OutFlush();
+            t_vif1Splitting = false;
+            noteList(kind, sizeBytes, s_callsSeen);
+            if (cut)
+            {
+                g_vif1SplitLists.fetch_add(1u, std::memory_order_relaxed);
+                // the cut moves toward where both take the same time
+                const double a = static_cast<double>(h.ns), b = static_cast<double>(mine);
+                kind->share = std::min(0.9, std::max(0.1, kind->share + 0.1 * (b - a) / (a + b + 1.0)));
+            }
+            else
+                kind->share = std::max(0.1, kind->share - 0.02);
+            g_vif1HelperNs.fetch_add(h.ns, std::memory_order_relaxed);
+            return;
+        }
+    }
+
+    // the helper's or the VIF1's own
+    uint8_t *const vuCode = lane ? lane->code : m_vu1Code;
+    uint8_t *const vuData = lane ? lane->data : m_vu1Data;
+    VIFRegisters &regs = lane ? lane->regs : vif1_regs;
+    Vif1Carry &carry = lane ? lane->carry : s_mainCarry;
+    uint32_t &imageQwc = lane ? lane->imageQwc : m_vif1PendingPath2ImageQwc;
+    bool &imageHl = lane ? lane->imageHl : m_vif1PendingPath2DirectHl;
+    auto codeModified = [&]
+    {
+        if (lane)
+            ++lane->codeGen;
+        else
+            markVU1CodeModified();
+    };
+
     auto sendPath2Data = [&](const uint8_t *p, uint32_t qw, bool directHl, uint32_t cmd)
     {
-        if (s_path2CarryNeed != 0u)
+        if (carry.path2Need != 0u)
         {
-            const uint32_t take = static_cast<uint32_t>(std::min<uint64_t>(s_path2CarryNeed, static_cast<uint64_t>(qw) * 16u));
-            s_path2Carry.insert(s_path2Carry.end(), p, p + take);
-            s_path2CarryNeed -= take;
+            const uint32_t take = static_cast<uint32_t>(std::min<uint64_t>(carry.path2Need, static_cast<uint64_t>(qw) * 16u));
+            carry.path2.insert(carry.path2.end(), p, p + take);
+            carry.path2Need -= take;
             p += take;
             qw -= take / 16u;
-            if (s_path2CarryNeed != 0u)
+            if (carry.path2Need != 0u)
                 return;
             std::vector<uint8_t> unit;
-            unit.swap(s_path2Carry);
-            un5RecordDirect(2u, cmd, unit.data(), static_cast<uint32_t>(unit.size() / 16u), 0u);
-            submitGifPacket(GifPathId::Path2, unit.data(), static_cast<uint32_t>(unit.size()), true, s_path2CarryHl);
+            unit.swap(carry.path2);
+            if (!lane) un5RecordDirect(2u, cmd, unit.data(), static_cast<uint32_t>(unit.size() / 16u), 0u);
+            submitGifPacket(GifPathId::Path2, unit.data(), static_cast<uint32_t>(unit.size()), true, carry.path2Hl);
         }
         while (qw != 0u)
         {
-            if (m_vif1PendingPath2ImageQwc != 0u)
+            if (imageQwc != 0u)
             {
-                const uint32_t chunkQw = std::min<uint32_t>(m_vif1PendingPath2ImageQwc, qw);
+                const uint32_t chunkQw = std::min<uint32_t>(imageQwc, qw);
                 // buffer reaproveitado (so cresce): antes um vector novo e zerado a cada pedaco de imagem
                 static thread_local std::vector<uint8_t> imagePacket;
                 if (imagePacket.size() < 16u + static_cast<size_t>(chunkQw) * 16u)
@@ -657,17 +1213,17 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
                 std::memset(imagePacket.data(), 0, 16u);
                 const uint64_t imageTag =
                     static_cast<uint64_t>(chunkQw & 0x7FFFu) |
-                    ((m_vif1PendingPath2ImageQwc == chunkQw) ? (1ull << 15) : 0ull) |
+                    ((imageQwc == chunkQw) ? (1ull << 15) : 0ull) |
                     (static_cast<uint64_t>(kGifFmtImage) << 58);
                 std::memcpy(imagePacket.data(), &imageTag, sizeof(imageTag));
                 std::memcpy(imagePacket.data() + 16u, p, static_cast<size_t>(chunkQw) * 16u);
-                un5RecordDirect(1u, cmd, p, chunkQw, m_vif1PendingPath2ImageQwc - chunkQw);
-                submitGifPacket(GifPathId::Path2, imagePacket.data(), 16u + chunkQw * 16u, true, m_vif1PendingPath2DirectHl);
+                if (!lane) un5RecordDirect(1u, cmd, p, chunkQw, imageQwc - chunkQw);
+                submitGifPacket(GifPathId::Path2, imagePacket.data(), 16u + chunkQw * 16u, true, imageHl);
                 p += chunkQw * 16u;
                 qw -= chunkQw;
-                m_vif1PendingPath2ImageQwc -= chunkQw;
-                if (m_vif1PendingPath2ImageQwc == 0u)
-                    m_vif1PendingPath2DirectHl = false;
+                imageQwc -= chunkQw;
+                if (imageQwc == 0u)
+                    imageHl = false;
                 continue;
             }
 
@@ -679,28 +1235,28 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
                     // manda as tags completas e segura a ultima ate o proximo DIRECT completar os dados
                     if (ovOff > 0)
                         submitGifPacket(GifPathId::Path2, p, static_cast<uint32_t>(ovOff), true, directHl);
-                    s_path2Carry.assign(p + ovOff, p + qw * 16u);
-                    s_path2CarryNeed = ovUnit - (static_cast<uint64_t>(qw) * 16u - static_cast<uint64_t>(ovOff));
-                    s_path2CarryHl = directHl;
-                    un5RecordDirect(0u, cmd, p, qw, 0u);
+                    carry.path2.assign(p + ovOff, p + qw * 16u);
+                    carry.path2Need = ovUnit - (static_cast<uint64_t>(qw) * 16u - static_cast<uint64_t>(ovOff));
+                    carry.path2Hl = directHl;
+                    if (!lane) un5RecordDirect(0u, cmd, p, qw, 0u);
                     static uint32_t s_carryLogs = 0u;
                     if (s_carryLogs < 4u)
                     {
                         ++s_carryLogs;
                         std::fprintf(stderr, "[UN5 vif1] DIRECT%s qw=%u: tag %s em 0x%llx continua no proximo DIRECT (faltam %llu bytes)\n",
                                      directHl ? "HL" : "", qw, ((ovTag >> 58) & 3u) == 0u ? "PACKED" : "REGLIST",
-                                     static_cast<unsigned long long>(ovOff), static_cast<unsigned long long>(s_path2CarryNeed));
+                                     static_cast<unsigned long long>(ovOff), static_cast<unsigned long long>(carry.path2Need));
                     }
                     break;
                 }
             }
             submitGifPacket(GifPathId::Path2, p, qw * 16u, true, directHl);
             const uint32_t pendingImageQw = pendingGifImageQwc(p, qw * 16u);
-            un5RecordDirect(0u, cmd, p, qw, pendingImageQw);
+            if (!lane) un5RecordDirect(0u, cmd, p, qw, pendingImageQw);
             if (pendingImageQw != 0u)
             {
-                m_vif1PendingPath2ImageQwc = pendingImageQw;
-                m_vif1PendingPath2DirectHl = directHl;
+                imageQwc = pendingImageQw;
+                imageHl = directHl;
             }
             break;
         }
@@ -711,18 +1267,18 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
 
     while (pos + 4 <= sizeBytes)
     {
-        if (s_vif1PendingUnpackNeed != 0u)
+        if (carry.unpackNeed != 0u)
         {
-            const uint32_t take = std::min<uint32_t>(s_vif1PendingUnpackNeed, sizeBytes - pos);
+            const uint32_t take = std::min<uint32_t>(carry.unpackNeed, sizeBytes - pos);
             if (take == 0u)
                 break;
-            s_vif1PendingUnpack.insert(s_vif1PendingUnpack.end(), data + pos, data + pos + take);
-            s_vif1PendingUnpackNeed -= take;
+            carry.unpack.insert(carry.unpack.end(), data + pos, data + pos + take);
+            carry.unpackNeed -= take;
             pos += take;
-            if (s_vif1PendingUnpackNeed == 0u)
+            if (carry.unpackNeed == 0u)
             {
                 std::vector<uint8_t> assembled;
-                assembled.swap(s_vif1PendingUnpack);
+                assembled.swap(carry.unpack);
                 processVIF1Data(assembled.data(), static_cast<uint32_t>(assembled.size()));
             }
             continue;
@@ -730,36 +1286,36 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
 
         // Resto de um MPG que atravessou o fim do bloco de DMA anterior: o microcodigo
         // continua no inicio deste bloco, sem codigo VIF na frente.
-        if (s_vif1MpgRemainBytes != 0u)
+        if (carry.mpgRemainBytes != 0u)
         {
-            const uint32_t chunk = std::min<uint32_t>(s_vif1MpgRemainBytes, sizeBytes - pos);
+            const uint32_t chunk = std::min<uint32_t>(carry.mpgRemainBytes, sizeBytes - pos);
             if (chunk == 0u)
                 break;
-            if (m_vu1Code && s_vif1MpgDest < PS2_VU1_CODE_SIZE)
+            if (vuCode && carry.mpgDest < PS2_VU1_CODE_SIZE)
             {
-                const uint32_t copy = std::min<uint32_t>(chunk, PS2_VU1_CODE_SIZE - s_vif1MpgDest);
-                std::memcpy(m_vu1Code + s_vif1MpgDest, data + pos, copy);
-                markVU1CodeModified();
+                const uint32_t copy = std::min<uint32_t>(chunk, PS2_VU1_CODE_SIZE - carry.mpgDest);
+                std::memcpy(vuCode + carry.mpgDest, data + pos, copy);
+                codeModified();
             }
-            s_vif1MpgDest += chunk;
-            s_vif1MpgRemainBytes -= chunk;
+            carry.mpgDest += chunk;
+            carry.mpgRemainBytes -= chunk;
             pos += chunk;
             continue;
         }
 
         // [UN5 fix] Resto de um DIRECT/DIRECTHL que nao coube neste bloco de DMA:
         // os dados continuam no inicio do proximo bloco, sem codigo VIF na frente.
-        if (s_un5DirectRemainQw != 0u)
+        if (carry.directRemainQw != 0u)
         {
             const uint32_t availableQw = (sizeBytes - pos) / 16u;
             if (availableQw == 0u)
             {
                 break;
             }
-            const uint32_t chunkQw = std::min<uint32_t>(s_un5DirectRemainQw, availableQw);
-            sendPath2Data(data + pos, chunkQw, s_un5DirectRemainHl, 0u);
+            const uint32_t chunkQw = std::min<uint32_t>(carry.directRemainQw, availableQw);
+            sendPath2Data(data + pos, chunkQw, carry.directRemainHl, 0u);
             pos += chunkQw * 16u;
-            s_un5DirectRemainQw -= chunkQw;
+            carry.directRemainQw -= chunkQw;
             continue;
         }
 
@@ -767,6 +1323,7 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
         memcpy(&cmd, data + pos, 4);
         pos += 4;
 
+        if (!lane)
         {
             // [UN5 diag] histograma de comandos VIF1 (ve se o jogo chama microprogramas do VU1).
             static uint64_t s_un5VifOps[128] = {};
@@ -798,10 +1355,10 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
         const bool irq = (cmd & 0x80000000u) != 0u;
 
         // Track most-recent command for VIFn_CODE emulation.
-        vif1_regs.code = cmd;
-        vif1_regs.num = num;
+        regs.code = cmd;
+        regs.num = num;
         if (irq)
-            vif1_regs.stat |= (1u << 11); // INT
+            regs.stat |= (1u << 11); // INT
 
         if (opcode == VIF_NOP)
         {
@@ -809,38 +1366,52 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
         }
         else if (opcode == VIF_STCYCL)
         {
-            vif1_regs.cycle = imm;
+            regs.cycle = imm;
             continue;
         }
         else if (opcode == VIF_OFFSET)
         {
             // VIF double-buffer setup. OFFSET clears DBF and resets TOPS to BASE.
             // Do not rewrite BASE from the previous TOPS value.
-            vif1_regs.ofst = imm & 0x3FFu;
-            vif1_regs.tops = vif1_regs.base & 0x3FFu;
-            vif1_regs.stat &= ~(1u << 7); // clear DBF
+            regs.ofst = imm & 0x3FFu;
+            regs.tops = regs.base & 0x3FFu;
+            regs.stat &= ~(1u << 7); // clear DBF
             continue;
         }
         else if (opcode == VIF_BASE)
         {
             // BASE only updates the base register. TOPS changes on OFFSET/MSCAL.
-            vif1_regs.base = imm & 0x3FFu;
+            regs.base = imm & 0x3FFu;
             continue;
         }
         else if (opcode == VIF_ITOP)
         {
             // ITOP VIFcode writes pending ITOPS; VU XITOP observes it after MSCAL/MSCNT.
-            vif1_regs.itops = imm & 0x3FFu;
+            regs.itops = imm & 0x3FFu;
             continue;
         }
         else if (opcode == VIF_STMOD)
         {
-            vif1_regs.mode = imm & 3u;
+            regs.mode = imm & 3u;
             continue;
         }
         else if (opcode == VIF_MSKPATH3)
         {
             // VIF command docs: MSKPATH3 uses IMMEDIATE bit 15.
+            if (t_cutFinder)
+            {
+                t_cutFinder->stopped = true;
+                t_cutFinder = nullptr;
+                if (lane)
+                    return;
+                // the helper has run all before this: go on from there, alone
+                if (splitMode() != 2)
+                    helper().wait();
+                std::memcpy(vuData, helper().lane.data, PS2_VU1_DATA_SIZE);
+                g_ps2Vu1Main->state() = helper().lane.vu.state();
+                t_vif1Walk = 0;
+                t_vif1Out = splitMode() == 2 ? s_keep : nullptr;
+            }
             const bool wasMasked = m_path3Masked;
             m_path3Masked = (imm & 0x8000u) != 0u;
             if (wasMasked && !m_path3Masked)
@@ -849,8 +1420,8 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
         }
         else if (opcode == VIF_MARK)
         {
-            vif1_regs.mark = imm;
-            vif1_regs.stat |= (1u << 6); // MRK
+            regs.mark = imm;
+            regs.stat |= (1u << 6); // MRK
             continue;
         }
         else if (opcode == VIF_FLUSHE || opcode == VIF_FLUSH || opcode == VIF_FLUSHA)
@@ -861,37 +1432,53 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
         {
             uint32_t startPC = (uint32_t)imm * 8u;
 
-            const uint32_t runTop = vif1_regs.tops & 0x3FFu;
-            const uint32_t runItop = vif1_regs.itops & 0x3FFu;
-            vif1_regs.top = runTop;
-            vif1_regs.itop = runItop;
+            const uint32_t runTop = regs.tops & 0x3FFu;
+            const uint32_t runItop = regs.itops & 0x3FFu;
+            regs.top = runTop;
+            if (t_cutFinder)
+                ++t_cutFinder->calls;
+            if (!lane)
+                ++s_callsSeen;
+            regs.itop = runItop;
 
-            const bool dbf = (vif1_regs.stat & (1u << 7)) != 0u;
+            const bool dbf = (regs.stat & (1u << 7)) != 0u;
             if (dbf)
-                vif1_regs.tops = vif1_regs.base & 0x3FFu;
+                regs.tops = regs.base & 0x3FFu;
             else
-                vif1_regs.tops = (vif1_regs.base + vif1_regs.ofst) & 0x3FFu;
-            vif1_regs.stat ^= (1u << 7); // toggle DBF
+                regs.tops = (regs.base + regs.ofst) & 0x3FFu;
+            regs.stat ^= (1u << 7); // toggle DBF
 
-            if (m_vu1MscalCallback)
+            if (t_vif1Walk == 1)
+                continue;
+            if (lane)
+                lane->vu.execute(vuCode, PS2_VU1_CODE_SIZE, vuData, PS2_VU1_DATA_SIZE, *g_ps2DirectGifGs, this, startPC, runTop, runItop, 65536);
+            else if (m_vu1MscalCallback)
                 m_vu1MscalCallback(startPC, runTop, runItop);
             continue;
         }
         else if (opcode == VIF_MSCNT)
         {
-            const uint32_t runTop = vif1_regs.tops & 0x3FFu;
-            const uint32_t runItop = vif1_regs.itops & 0x3FFu;
-            vif1_regs.top = runTop;
-            vif1_regs.itop = runItop;
+            const uint32_t runTop = regs.tops & 0x3FFu;
+            const uint32_t runItop = regs.itops & 0x3FFu;
+            regs.top = runTop;
+            if (t_cutFinder)
+                ++t_cutFinder->calls;
+            if (!lane)
+                ++s_callsSeen;
+            regs.itop = runItop;
 
-            const bool dbf = (vif1_regs.stat & (1u << 7)) != 0u;
+            const bool dbf = (regs.stat & (1u << 7)) != 0u;
             if (dbf)
-                vif1_regs.tops = vif1_regs.base & 0x3FFu;
+                regs.tops = regs.base & 0x3FFu;
             else
-                vif1_regs.tops = (vif1_regs.base + vif1_regs.ofst) & 0x3FFu;
-            vif1_regs.stat ^= (1u << 7); // toggle DBF
+                regs.tops = (regs.base + regs.ofst) & 0x3FFu;
+            regs.stat ^= (1u << 7); // toggle DBF
 
-            if (m_vu1MscntCallback)
+            if (t_vif1Walk == 1)
+                continue;
+            if (lane)
+                lane->vu.resume(vuCode, PS2_VU1_CODE_SIZE, vuData, PS2_VU1_DATA_SIZE, *g_ps2DirectGifGs, this, runTop, runItop, 65536);
+            else if (m_vu1MscntCallback)
                 m_vu1MscntCallback(runTop, runItop);
             continue;
         }
@@ -901,7 +1488,7 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
                 break;
             uint32_t maskValue = 0;
             std::memcpy(&maskValue, data + pos, sizeof(maskValue));
-            vif1_regs.mask = maskValue;
+            regs.mask = maskValue;
             pos += 4;
             continue;
         }
@@ -909,7 +1496,7 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
         {
             if (pos + 16 > sizeBytes)
                 break;
-            std::memcpy(vif1_regs.row, data + pos, 16);
+            std::memcpy(regs.row, data + pos, 16);
             pos += 16;
             continue;
         }
@@ -917,12 +1504,26 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
         {
             if (pos + 16 > sizeBytes)
                 break;
-            std::memcpy(vif1_regs.col, data + pos, 16);
+            std::memcpy(regs.col, data + pos, 16);
             pos += 16;
             continue;
         }
         else if (opcode == VIF_MPG)
         {
+            if (t_cutFinder && imm == 0u)
+            {
+                const int at = t_cutFinder->load(data + pos - 4u, sizeBytes - pos + 4u, regs.cycle);
+                if (at == 2)
+                {
+                    t_cutFinder = nullptr;
+                    if (lane)
+                        return; // the rest is the other's
+                    t_vif1Walk = 0;
+                    t_vif1Out = s_keep;
+                }
+                else if (at == 1 && !lane)
+                    t_vif1Walk = 2;
+            }
             uint32_t destAddr = (uint32_t)imm * 8u;
             const uint32_t instructionCount = (num == 0u) ? 256u : static_cast<uint32_t>(num);
             const uint32_t mpgBytes = instructionCount * 8u;
@@ -930,20 +1531,20 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
             // copia o que ha aqui e guarda o resto para o inicio do proximo bloco.
             const uint32_t available = sizeBytes - pos;
             const uint32_t here = std::min<uint32_t>(mpgBytes, available);
-            if (m_vu1Code && destAddr < PS2_VU1_CODE_SIZE && here > 0u)
+            if (vuCode && destAddr < PS2_VU1_CODE_SIZE && here > 0u)
             {
                 const uint32_t copyBytes = std::min<uint32_t>(here, PS2_VU1_CODE_SIZE - destAddr);
                 // Reenvio do mesmo microprograma nao invalida o codigo ja compilado.
-                if (std::memcmp(m_vu1Code + destAddr, data + pos, copyBytes) != 0)
+                if (std::memcmp(vuCode + destAddr, data + pos, copyBytes) != 0)
                 {
-                    std::memcpy(m_vu1Code + destAddr, data + pos, copyBytes);
-                    markVU1CodeModified();
+                    std::memcpy(vuCode + destAddr, data + pos, copyBytes);
+                    codeModified();
                 }
             }
             if (here < mpgBytes)
             {
-                s_vif1MpgRemainBytes = mpgBytes - here;
-                s_vif1MpgDest = destAddr + here;
+                carry.mpgRemainBytes = mpgBytes - here;
+                carry.mpgDest = destAddr + here;
                 pos = sizeBytes;
                 break;
             }
@@ -964,8 +1565,8 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
             if (truncated)
             {
                 const uint32_t fullQw = (imm == 0u) ? 65536u : imm;
-                s_un5DirectRemainQw = fullQw - qwCount;
-                s_un5DirectRemainHl = directHl;
+                carry.directRemainQw = fullQw - qwCount;
+                carry.directRemainHl = directHl;
             }
             if (qwCount > 0)
             {
@@ -1010,8 +1611,8 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
             const uint32_t writeVectorCount = (num == 0u) ? 256u : static_cast<uint32_t>(num);
 
             // STCYCL controls write cycles for UNPACK.
-            uint32_t cl = vif1_regs.cycle & 0xFFu;
-            uint32_t wl = (vif1_regs.cycle >> 8) & 0xFFu;
+            uint32_t cl = regs.cycle & 0xFFu;
+            uint32_t wl = (regs.cycle >> 8) & 0xFFu;
             if (cl == 0u)
                 cl = 1u;
             if (wl == 0u)
@@ -1032,43 +1633,44 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
 
             uint32_t vuAddr = (uint32_t)imm & 0x3FFu;
             if ((imm & 0x8000u) != 0u)
-                vuAddr = (vuAddr + (vif1_regs.tops & 0x3FFu)) & 0x3FFu;
+                vuAddr = (vuAddr + (regs.tops & 0x3FFu)) & 0x3FFu;
 
             const bool zeroExtend = (imm & 0x4000u) != 0u;
 
             if (totalBytes > 0u && pos + totalBytes > sizeBytes)
             {
                 // Os dados continuam no proximo bloco de DMA: guarda comando + dados.
-                s_vif1PendingUnpack.resize(4u);
-                std::memcpy(s_vif1PendingUnpack.data(), &cmd, 4u);
-                s_vif1PendingUnpack.insert(s_vif1PendingUnpack.end(), data + pos, data + sizeBytes);
-                s_vif1PendingUnpackNeed = totalBytes - (sizeBytes - pos);
+                carry.unpack.resize(4u);
+                std::memcpy(carry.unpack.data(), &cmd, 4u);
+                carry.unpack.insert(carry.unpack.end(), data + pos, data + sizeBytes);
+                carry.unpackNeed = totalBytes - (sizeBytes - pos);
                 pos = sizeBytes;
                 break;
             }
 
-            static FastUnpackCheck *s_check = vif1FastUnpackCheck() ? new FastUnpackCheck() : nullptr;
+            static FastUnpackCheck *const s_checkAll = vif1FastUnpackCheck() ? new FastUnpackCheck() : nullptr;
+            FastUnpackCheck *const s_check = lane ? nullptr : s_checkAll;
             bool checkFast = false;
-            if (m_vu1Data && totalBytes > 0u && vif1FastUnpackOn())
+            if (vuData && totalBytes > 0u && vif1FastUnpackOn())
             {
-                UnpackParams u{writeVectorCount, vuAddr, cl, wl, vif1_regs.mode & 3u, maskEnable, vif1_regs.mask,
-                               vif1_regs.row, vif1_regs.col};
+                UnpackParams u{writeVectorCount, vuAddr, cl, wl, regs.mode & 3u, maskEnable, regs.mask,
+                               regs.row, regs.col};
                 if (s_check)
                 {
                     // resultado do rapido em s_check, a memoria real segue pelo generico abaixo e e comparada no fim
-                    std::memcpy(s_check->vu, m_vu1Data, sizeof(s_check->vu));
-                    std::memcpy(s_check->row, vif1_regs.row, sizeof(s_check->row));
+                    std::memcpy(s_check->vu, vuData, sizeof(s_check->vu));
+                    std::memcpy(s_check->row, regs.row, sizeof(s_check->row));
                     u.row = s_check->row;
                     checkFast = unpackFast(s_check->vu, data + pos, vn, vl, zeroExtend, u);
                 }
-                else if (unpackFast(m_vu1Data, data + pos, vn, vl, zeroExtend, u))
+                else if (unpackFast(vuData, data + pos, vn, vl, zeroExtend, u))
                 {
                     pos += totalBytes;
                     continue;
                 }
             }
 
-            if (m_vu1Data && totalBytes > 0 && pos + totalBytes <= sizeBytes)
+            if (vuData && totalBytes > 0 && pos + totalBytes <= sizeBytes)
             {
                 const uint8_t *srcBase = data + pos;
                 uint32_t srcIndex = 0u;
@@ -1096,7 +1698,7 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
                     }
 
                     uint32_t lanes[4] = {0u, 0u, 0u, 0u};
-                    std::memcpy(lanes, m_vu1Data + destOff, sizeof(lanes));
+                    std::memcpy(lanes, vuData + destOff, sizeof(lanes));
                     uint32_t decompressed[4] = {lanes[0], lanes[1], lanes[2], lanes[3]};
                     bool decoded = false;
 
@@ -1207,15 +1809,15 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
                     }
 
                     // Unknown compressed format fallback: preserve legacy raw-copy behavior.
-                    if (!handledFormat && decoded && !maskEnable && (vif1_regs.mode == 0u || vif1_regs.mode == 3u))
+                    if (!handledFormat && decoded && !maskEnable && (regs.mode == 0u || regs.mode == 3u))
                     {
                         uint32_t copyBytes = (bytesPerVector < 16u) ? bytesPerVector : 16u;
-                        std::memcpy(m_vu1Data + destOff, srcVec, copyBytes);
+                        std::memcpy(vuData + destOff, srcVec, copyBytes);
                         continue;
                     }
 
                     const bool canAdd = (vl != 3u || vn != 3u);
-                    const uint32_t mode = vif1_regs.mode & 3u;
+                    const uint32_t mode = regs.mode & 3u;
                     const uint32_t colIdx = (cyclePos > 3u) ? 3u : cyclePos;
                     const uint32_t maskCycle = (cyclePos > 3u) ? 3u : cyclePos;
 
@@ -1225,7 +1827,7 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
                         if (maskEnable)
                         {
                             const uint32_t shift = ((maskCycle * 4u) + field) * 2u;
-                            maskSpec = (vif1_regs.mask >> shift) & 0x3u;
+                            maskSpec = (regs.mask >> shift) & 0x3u;
                         }
 
                         // In fill-write cycles with suspended source reads, treat raw-data selections as row-fill.
@@ -1240,19 +1842,19 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
                                 writeVal = decompressed[field];
                                 if (canAdd && (mode == 1u || mode == 2u))
                                 {
-                                    writeVal = writeVal + vif1_regs.row[field];
+                                    writeVal = writeVal + regs.row[field];
                                     if (mode == 2u)
-                                        vif1_regs.row[field] = writeVal;
+                                        regs.row[field] = writeVal;
                                 }
                             }
                         }
                         else if (maskSpec == 1u)
                         {
-                            writeVal = vif1_regs.row[field];
+                            writeVal = regs.row[field];
                         }
                         else if (maskSpec == 2u)
                         {
-                            writeVal = vif1_regs.col[colIdx];
+                            writeVal = regs.col[colIdx];
                         }
                         else
                         {
@@ -1262,17 +1864,17 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
                         lanes[field] = writeVal;
                     }
 
-                    std::memcpy(m_vu1Data + destOff, lanes, sizeof(lanes));
+                    std::memcpy(vuData + destOff, lanes, sizeof(lanes));
                 }
             }
             if (checkFast)
             {
                 ++s_check->n;
-                const bool same = std::memcmp(s_check->vu, m_vu1Data, sizeof(s_check->vu)) == 0 &&
-                                  std::memcmp(s_check->row, vif1_regs.row, sizeof(s_check->row)) == 0;
+                const bool same = std::memcmp(s_check->vu, vuData, sizeof(s_check->vu)) == 0 &&
+                                  std::memcmp(s_check->row, regs.row, sizeof(s_check->row)) == 0;
                 if (!same && ++s_check->bad <= 20u)
                     std::fprintf(stderr, "[vif1 unpack] rapido diferente: vn=%u vl=%u num=%u cl=%u wl=%u modo=%u addr=0x%x\n", vn, vl,
-                                 writeVectorCount, cl, wl, vif1_regs.mode & 3u, vuAddr);
+                                 writeVectorCount, cl, wl, regs.mode & 3u, vuAddr);
                 if ((s_check->n & 0xFFFFu) == 0u)
                     std::fprintf(stderr, "[vif1 unpack] %llu conferidos, %llu diferentes\n", static_cast<unsigned long long>(s_check->n),
                                  static_cast<unsigned long long>(s_check->bad));

@@ -569,6 +569,7 @@ namespace
 {
     // o EE ja poe um present na fila a cada vsync: a janela so busca o ultimo quadro pronto
     std::atomic<bool> g_vsyncPresentSeen{false};
+    std::atomic<bool> g_vsyncWantsState{false}; // processGIFPacket lets it in
 }
 
 void ps2GsQueueVsyncPresent(GS &gs)
@@ -594,7 +595,11 @@ void GS::latchHostPresentationFrame()
     }
     else
     {
+        if (t_vsyncPresent)
+            g_vsyncWantsState.store(true, std::memory_order_release);
         std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
+        if (t_vsyncPresent)
+            g_vsyncWantsState.store(false, std::memory_order_release);
         if (!m_backend || !m_privRegs)
         {
             std::lock_guard<std::mutex> presentationLock(m_presentationMutex);
@@ -805,6 +810,10 @@ void ps2Vif1AsyncFence(); // ps2_memory.cpp
 void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
 {
     ps2Vif1AsyncFence(); // [VIF1 async] o EE espera a thread do VIF1 (no-op nela)
+    // The GIF's thread takes and leaves the lock 400 thousand times a second, and the EE at its vsync hardly ever got in
+    // between (a fifth of its time in heavy scenes went there): it goes first.
+    while (g_vsyncWantsState.load(std::memory_order_acquire))
+        _mm_pause();
     std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
     if (s_rawSink)
     {

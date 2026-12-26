@@ -4431,6 +4431,60 @@ namespace
         }
     }
 
+    // PS2RNA_ExecHndl (0x14A6F0) starts a track when the output rings are empty: it takes the first free piece of each ring
+    // twice and, if that is not the whole ring, sits in an endless loop with the highest priority and the game freezes. The
+    // free space is the whole ring by then, but blocks the IOP gave back out of order (or with an odd end: 0x202 bytes)
+    // leave it in up to four neighbouring pieces, and two turns do not join them. Here the pieces of a ring that is all
+    // free become the one piece they describe before the function looks. PS2_UN5_ADX_JOIN=0: not done.
+    PS2Runtime::RecompiledFunction g_rnaExecOrig = nullptr;
+    uint32_t g_rnaJoins = 0;
+
+    void joinFreePieces(uint8_t *rdram, uint32_t sj, uint32_t want)
+    {
+        const auto at = [&](uint32_t a) -> uint32_t & { return *reinterpret_cast<uint32_t *>(rdram + (a & 0x01FFFFFCu)); };
+        if (!sj || !want || want > 0x10000u || at(sj + 0x1Cu) != 0u)
+            return;
+        const uint32_t head = at(sj + 0x18u);
+        uint32_t node[8], n = 0, sum = 0, lo = 0xFFFFFFFFu, hi = 0;
+        for (uint32_t p = head; p; p = at(p))
+        {
+            if (n == 8u)
+                return;
+            node[n++] = p;
+            sum += at(p + 0xCu);
+            lo = std::min(lo, at(p + 8u));
+            hi = std::max(hi, at(p + 8u) + at(p + 0xCu));
+        }
+        // pieces never overlap: as much space as the ring, within the ring's length, is the ring
+        // (two pieces are common and the function joins them itself)
+        if (n < 3u || sum != want || hi - lo != want)
+            return;
+        at(head) = 0u;
+        at(head + 8u) = lo;
+        at(head + 0xCu) = want;
+        for (uint32_t i = 1; i < n; ++i)
+        {
+            at(node[i]) = at(sj + 0x14u);
+            at(node[i] + 8u) = 0u;
+            at(node[i] + 0xCu) = 0u;
+            at(sj + 0x14u) = node[i];
+        }
+        if (++g_rnaJoins <= 20u)
+            std::fprintf(stderr, "[UN5 adxheal] vsync %llu ring 0x%x: %u free pieces joined\n", static_cast<unsigned long long>(g_adxTick), sj, n);
+    }
+
+    void rnaExecHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t rna = getRegU32(ctx, 4) & 0x01FFFFFFu;
+        if (ctx->pc == 0x0014A6F0u && rna && rna + 0x64u <= PS2_RAM_SIZE && rdram[rna + 0x58u] == 1u && rdram[rna + 0x52u] <= 2u)
+        {
+            const auto at = [&](uint32_t a) -> uint32_t { return *reinterpret_cast<uint32_t *>(rdram + (a & 0x01FFFFFCu)); };
+            for (uint32_t c = 0; c < rdram[rna + 0x52u]; ++c)
+                joinFreePieces(rdram, at(at(rna + 8u + 4u * c) + 8u), at(rna + 0x2Cu));
+        }
+        g_rnaExecOrig(rdram, ctx, runtime);
+    }
+
     void adxVsync(PS2Runtime &runtime, uint8_t *rdram, uint64_t tick)
     {
         g_adxTick = tick;
@@ -4493,6 +4547,12 @@ namespace
         if (!adxLogOn() && !adxHealOn())
             return;
         installAdxHooks(runtime, std::make_index_sequence<sizeof(g_adxHooks) / sizeof(g_adxHooks[0])>{});
+        if (const char *e = std::getenv("PS2_UN5_ADX_JOIN"); adxHealOn() && !(e && e[0] == '0'))
+        {
+            g_rnaExecOrig = runtime.lookupFunction(0x0014A6F0u);
+            if (g_rnaExecOrig)
+                runtime.replaceFunction(0x0014A6F0u, &rnaExecHook);
+        }
         if (const char *e = std::getenv("PS2_UN5_ADX_SJCALLS"))
         {
             std::sscanf(e, "%u-%u", &g_sjCallsA, &g_sjCallsB);

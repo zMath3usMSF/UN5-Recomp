@@ -1,4 +1,5 @@
 #include "runtime/ps2_memory.h"
+#include "vif1_lane.h"
 #include "runtime/ps2_address.h"
 #include "runtime/gs/gs_frontend.h"
 #include "runtime/gs/gs_trace.h"
@@ -371,6 +372,9 @@ uint32_t ps2Vif1AsyncApply(PS2Memory &mem)
                      static_cast<unsigned long long>(g_fenceCount.exchange(0u)), gifasync::g_workNs.exchange(0u) / 1e6 / secs,
                      gifasync::g_pkts.exchange(0u) / 1e3 / secs, gifasync::g_drainNs.exchange(0u) / 1e6 / secs,
                      static_cast<unsigned long long>(gifasync::g_drains.exchange(0u)));
+        if (const uint64_t lists = g_vif1SplitLists.exchange(0u))
+            std::fprintf(stderr, "[VIF1 split] %.1f lists/s on two cores: helper %.0f ms/s, waits for it %.0f ms/s\n", lists / secs,
+                         g_vif1HelperNs.exchange(0u) / 1e6 / secs, g_vif1SplitWaitNs.exchange(0u) / 1e6 / secs);
         s_chains = 0;
         s_last = now;
     }
@@ -409,6 +413,45 @@ namespace vif1async
 // aponta para o GS do runtime; o arbitro tem o mesmo processPacketFn.
 GS *g_ps2DirectGifGs = nullptr;
 extern int g_un5CurGifPath; // gs_frontend.cpp
+
+// What the second part of a list has kept goes to the GIF's queue (vif1_lane.h).
+void ps2Vif1OutFlush()
+{
+    using namespace gifasync;
+    Vif1Packets &o = *t_vif1Out;
+    t_vif1Out = nullptr;
+    if (o.pkts.empty())
+        return;
+    State &s = state();
+    {
+        std::unique_lock<std::mutex> lock(s.m);
+        if (s.started)
+        {
+            if (s.pendingBytes >= kMaxPendingBytes)
+            {
+                kickLocked(s);
+                s.space.wait(lock, [&] { return s.pendingBytes < kMaxPendingBytes; });
+            }
+            const uint32_t base = static_cast<uint32_t>(s.bytes.size());
+            for (const Vif1Packets::Packet &p : o.pkts)
+                s.pkts.push_back(Packet{base + p.off, p.size, p.path, p.csr});
+            s.bytes.insert(s.bytes.end(), o.bytes.begin(), o.bytes.end());
+            s.pendingBytes += o.bytes.size();
+            g_any.store(true, std::memory_order_release);
+            kickLocked(s);
+            o.clear();
+            return;
+        }
+    }
+    const unsigned csr = _mm_getcsr(); // (the first packets of all: the queue's thread starts with them)
+    for (const Vif1Packets::Packet &p : o.pkts)
+    {
+        _mm_setcsr(p.csr);
+        ps2GifAsyncSubmit(*g_ps2DirectGifGs, o.bytes.data() + p.off, p.size, p.path);
+    }
+    _mm_setcsr(csr);
+    o.clear();
+}
 
 namespace
 {
@@ -2529,6 +2572,26 @@ void PS2Memory::submitGifPacket(GifPathId pathId, const uint8_t *data, uint32_t 
 {
     if (!data || sizeBytes < 16)
         return;
+    // a list on two cores (vif1_lane.h)
+    if (t_vif1Walk)
+        return;
+    if (t_vif1Lane)
+    {
+        if (t_vif1Lane->out)
+            t_vif1Lane->out->add(data, sizeBytes, static_cast<int>(pathId));
+        else
+            ps2GifAsyncSubmit(*g_ps2DirectGifGs, data, sizeBytes, static_cast<int>(pathId));
+        return;
+    }
+    if (t_vif1Out)
+    {
+        if (!g_vif1OutReady->load(std::memory_order_acquire))
+        {
+            t_vif1Out->add(data, sizeBytes, static_cast<int>(pathId));
+            return;
+        }
+        ps2Vif1OutFlush(); // the first part is all out: straight on from here
+    }
     if (!vif1async::t_onWorker)
         ps2Vif1AsyncFenceVifOnly(); // o arbitro e da thread do VIF1 enquanto ela roda (a fila do GIF guarda a ordem)
 

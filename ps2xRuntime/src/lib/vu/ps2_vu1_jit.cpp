@@ -6,6 +6,7 @@
 //   PS2X_VUMICRO=1      grava as imagens sem programa compilado em ./vumicro (ou PS2X_VUMICRO=<dir>)
 //                       como vumicro_<hash>.bin + .txt (PCs de entrada), entrada do gen_vu1.py
 #include "runtime/ps2_vu1.h"
+#include "../vif1_lane.h"
 #include "runtime/gs/gs_frontend.h"
 #include "runtime/ps2_memory.h"
 
@@ -219,7 +220,7 @@ thread_local uint32_t g_vu1JitXgLo = 0;
 thread_local uint32_t g_vu1JitXgHi = 0;
 namespace
 {
-    uint64_t s_vu1XgIssueCyc = 0; // ciclo do XGKICK em curso (so a thread da VU1 usa)
+    thread_local uint64_t s_vu1XgIssueCyc = 0; // ciclo do XGKICK em curso (so a thread da VU1 usa)
 
     // PS2X_XGKICK_MODE=0: pacote copiado inteiro no XGKICK (como antes); 1 (padrao): no ritmo do PATH1.
     int xgkickMode()
@@ -312,7 +313,7 @@ namespace
     {
         if (size == 0u || (size & 15u) != 0u)
             return;
-        static std::unordered_map<uint64_t, uint32_t> s_logged;
+        static thread_local std::unordered_map<uint64_t, uint32_t> s_logged;
         auto qw = [&](uint32_t a, uint64_t &lo, uint64_t &hi)
         {
             const uint32_t o = a % size;
@@ -373,8 +374,8 @@ namespace
 
     // [diag] escritas do programa no que o PATH1 ainda nao leu do pacote em curso, por programa, a cada 5 s no stderr
     // (os programas que dependem do ritmo do XGKICK).
-    std::unordered_map<uint64_t, uint32_t> s_xgHits;
-    std::chrono::steady_clock::time_point s_xgHitsT0 = std::chrono::steady_clock::now();
+    thread_local std::unordered_map<uint64_t, uint32_t> s_xgHits;
+    thread_local std::chrono::steady_clock::time_point s_xgHitsT0 = std::chrono::steady_clock::now();
     void noteXgHit(uint64_t hash)
     {
         ++s_xgHits[hash];
@@ -667,8 +668,9 @@ int VU1Interpreter::jitTryRun(const uint8_t *vuCode, uint32_t codeSize, uint8_t 
         m_state.haltAfterDelaySlot || m_xgkick.active || m_cycle >= budgetEnd)
         return -1;
 
-    const bool tracked = memory != nullptr && vuCode == (vu0 ? memory->getVU0Code() : memory->getVU1Code());
-    const uint64_t generation = tracked ? (vu0 ? memory->getVU0CodeGeneration() : memory->getVU1CodeGeneration()) : ~0ull;
+    const Vif1Lane *const lane = vu0 ? nullptr : t_vif1Lane; // the second VU1 has a code memory of its own
+    const bool tracked = lane ? vuCode == lane->code : memory != nullptr && vuCode == (vu0 ? memory->getVU0Code() : memory->getVU1Code());
+    const uint64_t generation = lane && tracked ? lane->codeGen : tracked ? (vu0 ? memory->getVU0CodeGeneration() : memory->getVU1CodeGeneration()) : ~0ull;
     if (!tracked || !m_jitHashValid || m_jitCode != vuCode || m_jitGeneration != generation)
     {
         m_jitHash = vu1JitHash(vuCode, codeSize);
@@ -679,7 +681,7 @@ int VU1Interpreter::jitTryRun(const uint8_t *vuCode, uint32_t codeSize, uint8_t 
         m_jitGeneration = generation;
         m_jitHashValid = tracked;
     }
-    if (!vu0)
+    if (!vu0 && !lane)
     {
         g_un5Vu1LastHash = m_jitHash;
         g_un5Vu1LastPc = m_state.pc;
