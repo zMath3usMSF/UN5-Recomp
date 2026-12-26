@@ -42,6 +42,8 @@ float un5FpsLerpK(float f);                                              // 1 - 
 float un5FpsRetainK(float r);                                            // r^(1/k)
 uint32_t un5FpsVsyncsPerFrame(uint32_t disp, uint32_t requested);
 int32_t un5EvFrames(int32_t v, int32_t div, int32_t rem, int perFrame); // src/runner/un5_fps.cpp: quadros do script das cutscenes
+void un5FpsClashRelease();                                                      // src/runner/un5_fps.cpp: no JanKenPon out of the
+bool un5FpsClashHeld();                                                         // throw back that ends an Ultimate Jutsu
 int un5FpsCmdWindow(int w);                                              // src/runner/un5_fps.cpp: janelas do dash (0x704500/0x704d60)
 void un5DashLog(const uint8_t *rdram, uint32_t ch);                     // [diag] PS2_UN5_DASHLOG
 uint32_t un5EvSpeedBits(int perFrame);                                  // src/runner/un5_fps.cpp
@@ -74,6 +76,9 @@ void un5FpsAnimEnded(const uint8_t *rdram, uint32_t c);
 uint32_t un5FpsScaleBits(uint32_t f);
 int un5FpsHbLatch(const uint8_t *rdram, uint32_t c, uint32_t slot, uint32_t idx, int on);                 // src/runner/un5_fps.cpp: hitbox ligado no grupo de 30 fps
 void un5FpsHbPrev(uint8_t *rdram, uint32_t block, int begin);
+void un5FpsFrameFrom(const uint8_t *rdram, uint32_t fighter); void un5FpsBlowPlace(uint8_t *rdram, uint32_t fighter, uint32_t index);
+int un5FpsHbMotion(const uint8_t *rdram, uint32_t motion, int frame);
+void un5FpsAdvanceSet(const uint8_t *rdram, uint32_t c); float un5FpsAdvanceMove(uint32_t c, float v, int up);
 extern int g_un5FpsSkill;                                                // src/runner/un5_fps.cpp: jutsus (jutsu) no acumulador 1/k
 int un5FpsSkillTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t skill, int full); // src/runner/un5_fps.cpp: 1 = desenrolando
 void un5FpsSkillDiag(uint8_t *rdram, int tag, uint32_t skill, uint32_t a1, uint32_t a2, uint32_t a3); // [diag] PS2_UN5_SKILLLOG
@@ -431,6 +436,9 @@ static inline int un5TrackSub(int n) { const int s = ((n + 1) >> g_un5FpsShift) 
     SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 2), un5FpsFrameStep() ? 1u : 0u));
 @replace 0x1e55f4
     SET_GPR_S32(ctx, 2, (int32_t)(125 << g_un5FpsShift));
+# (the first wait, set with the object, 0x1e4670)
+@replace 0x1e467c
+    SET_GPR_S32(ctx, 3, (int32_t)(475 << g_un5FpsShift));
 @replace 0x1e5588
     SET_GPR_S32(ctx, 2, (int32_t)(475 << g_un5FpsShift));
 @replace 0x1e4e00
@@ -790,7 +798,7 @@ static inline int un5TrackSub(int n) { const int s = ((n + 1) >> g_un5FpsShift) 
 # Pipeline de hit da luta (0x258690, um por quadro do jogo; ver g_un5FpsHit em un5_fps.cpp): depois dos updates dos
 # personagens, leitura da colisao em contatos (0x225c70 -> +0xE3C), resolucao (0x2262b0), lados de quem bate (0x227c50,
 # 0x227f80 com modo 0/1/2) e 0x228c10. Em 60/120 so nos quadros de 30 fps: os contatos ficam na colisao ate la.
-# The bodies pushing each other apart: on the last vsync of the 30 fps frame (un5FpsBodyPush), a whole step.
+# The bodies pushing each other apart: on the first vsync of the 30 fps frame (un5FpsBodyPush), a whole step.
 @before 0x258a74
     if (!un5FpsBodyPush())
         goto label_258a7c;
@@ -843,6 +851,8 @@ static inline int un5TrackSub(int n) { const int s = ((n + 1) >> g_un5FpsShift) 
     ctx->f[1] *= static_cast<float>(1 << g_un5FpsShift);
 @before 0x227488
     if (g_un5FpsShift) un5FpsHbPrev(rdram, GPR_U32(ctx, 23), 1);
+@after 0x22751c
+    SET_GPR_S32(ctx, 3, (int32_t)un5FpsHbMotion(rdram, GPR_U32(ctx, 21), (int32_t)GPR_U32(ctx, 3)));
 @before 0x2275a0
     if (g_un5FpsShift) un5FpsHbPrev(rdram, 0, 0);
     SET_GPR_U64(ctx, 30, (uint64_t)un5FpsHbLatch(rdram, GPR_U32(ctx, 20), GPR_U32(ctx, 19), GPR_U32(ctx, 22), GPR_U64(ctx, 30) != 0));
@@ -1198,10 +1208,21 @@ static inline int un5TrackSub(int n) { const int s = ((n + 1) >> g_un5FpsShift) 
     ctx->f[0] = un5FpsVelRaw(rdram, ADD32(GPR_U32(ctx, 4), 0x998), ctx->f[0]);
 @before 0x215e18
     ctx->f[0] = un5FpsVelRaw(rdram, ADD32(GPR_U32(ctx, 4), 0x998), ctx->f[0]);
+# The advance of a blow that begins inside the 30 fps frame (un5FpsAdvanceSet).
+@before 0x2222d0
+    un5FpsAdvanceSet(rdram, GPR_U32(ctx, 19));
+@after 0x253090
+    ctx->f[22] = un5FpsAdvanceMove(GPR_U32(ctx, 20), ctx->f[22], 0);
+@after 0x2530dc
+    ctx->f[0] = un5FpsAdvanceMove(GPR_U32(ctx, 20), ctx->f[0], 1);
 # The fighters are known from their update: known only from their first body contact, the blows before it in the fight
 # threw the victim with the speeds of small steps.
 @before 0x254c70
+    un5FpsFrameFrom(rdram, GPR_U32(ctx, 4));
     un5FpsVelFighter(GPR_U32(ctx, 4));
+# The hitbox of a blow, as placed at 30 fps (fighter $s4, index $s6).
+@before 0x22774c
+    un5FpsBlowPlace(rdram, GPR_U32(ctx, 20), GPR_U32(ctx, 22));
 # Push of the jutsu on the fighters (see un5FpsPushBegin) and place of the hitbox.
 @after 0x227908
     un5FpsHitboxPlace(rdram, GPR_U32(ctx, 19), ADD32(GPR_U32(ctx, 3), 0x20));
@@ -2058,6 +2079,33 @@ static inline int un5TrackSub(int n) { const int s = ((n + 1) >> g_un5FpsShift) 
 # (recuavam menos e eram liberados antes). Agora sobe 1 a cada k quadros. Achado com PS2_UN5_MOVELOG/MOVEDUMP/MOVEWATCH.
 @replace 0x257170
     SET_GPR_S32(ctx, 4, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+# How long the fighter has done nothing (+0x548, one per update; the longest is kept at +0x54A): one per 30 fps frame.
+@replace 0x256014
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+# The same manager around an Ultimate Jutsu and at the end of a round: its counters went up once per game frame. After an
+# Ultimate (also a blocked one) both are thrown back in the state of the dash clash (5 / 0x5B) and held for 27 frames
+# (0x258548); at 60 / 120 fps they were let go in 1/k of the time, still in that state, and a blow started the JanKenPon.
+# What is done with the counter at 0 is done once.
+@replace 0x2572ac
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 4), un5FpsFrameStep() ? 1u : 0u));
+@cond 0x2572b4
+    GPR_U64(ctx, 4) != GPR_U64(ctx, 0) || !un5FpsOnce(0x2572b4u, GPR_U32(ctx, 16))
+@replace 0x2573b0
+    SET_GPR_S32(ctx, 2, (int32_t)ADD32(GPR_U32(ctx, 3), un5FpsFrameStep() ? 1u : 0u));
+@cond 0x2573b8
+    GPR_U64(ctx, 3) != GPR_U64(ctx, 0) || !un5FpsOnce(0x2573b8u, GPR_U32(ctx, 16))
+@replace 0x2576d0
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 6), un5FpsFrameStep() ? 1u : 0u));
+@cond 0x2576d8
+    GPR_U64(ctx, 6) != GPR_U64(ctx, 0) || !un5FpsOnce(0x2576d8u, GPR_U32(ctx, 16))
+@replace 0x258548
+    SET_GPR_S32(ctx, 3, (int32_t)ADD32(GPR_U32(ctx, 4), un5FpsFrameStep() ? 1u : 0u));
+# At 30 fps they leave that state in the frame they are let go; in vsyncs it can be the next one, and a blow pressed right
+# there still started it: no clash within two frames of 30 fps of the release.
+@before 0x2585a4
+    un5FpsClashRelease();
+@cond 0x24db9c
+    GPR_S64(ctx, 2) < 0 || un5FpsClashHeld()
 # With the counter at 0 the two crash into each other: the spark and the flash (0x210f20), two sounds and the start of the
 # push back. It stays at 0 for k vsyncs, so all of it was done k times: four crashes at once, distorted. Once.
 @cond 0x256fac

@@ -343,14 +343,118 @@ float un5FpsVelRaw(const uint8_t *rdram, uint32_t field, float v)
     std::memcpy(&v, rdram + (field & 0x01FFFFFFu), 4);
     return v;
 }
-// Bodies pushing each other apart (0x228c10 adds the push to +0x4E0 of both fighters, the next update moves them by
-// it and clears it): the push is that of a whole frame, taken from where they are at its end. So once per 30 fps frame, on its last
-// vsync. Of its cases, those of an attack (0x228e84, 0x229298) multiply it by the fighter's +0x1AC, 1/k here: taken back in the
-// patches (Itachi's forward + circle left its victim near, and its second hit missed).
+// The advance of a blow (0x222140, at its frame N: +0x994 / +0x998 take the command's speeds) moves the fighter for the
+// whole 30 fps frame. When N comes on a later vsync of the frame, the vsyncs before it were moved with the old speed: the
+// first move with the new one makes up for them, and the frame ends where it does at 30 fps. Without it a blow at 60 fps
+// advanced half a frame less (12 units for the red Naruto) and the next one of the combo missed.
+namespace
+{
+    struct AdvanceSet { uint64_t frame; float along, up; };
+    std::unordered_map<uint32_t, AdvanceSet> g_advanceSet;
+    const bool g_advanceOn = [] { const char *e = std::getenv("PS2_UN5_FPS_ADVANCE"); return !(e && *e == '0'); }();
+}
+void un5FpsAdvanceSet(const uint8_t *rdram, uint32_t c)
+{
+    c &= PS2_RAM_MASK;
+    if (!g_un5FpsShift || !g_velGrid || !g_advanceOn || c >= 0x2000000u - 0x1000u)
+        return;
+    AdvanceSet s = {g_ps2GameFrames.load(std::memory_order_relaxed), 0.0f, 0.0f};
+    std::memcpy(&s.along, rdram + c + 0x994u, 4);
+    std::memcpy(&s.up, rdram + c + 0x998u, 4);
+    if (g_advanceSet.size() > 64)
+        g_advanceSet.clear();
+    g_advanceSet[c] = s;
+}
+// the speed this vsync's move is made with (up = 0: along)
+float un5FpsAdvanceMove(uint32_t c, float v, int up)
+{
+    if (!g_un5FpsShift || g_advanceSet.empty())
+        return v;
+    const auto it = g_advanceSet.find(c & PS2_RAM_MASK);
+    const uint64_t f = g_ps2GameFrames.load(std::memory_order_relaxed);
+    if (it == g_advanceSet.end() || it->second.frame != f)
+        return v;
+    const float old = up ? it->second.up : it->second.along;
+    return v + static_cast<float>(f % (1ull << g_un5FpsShift)) * (v - old);
+}
+// Bodies pushing each other apart (0x228c10 adds the push to +0x4E0 of both fighters, the update that follows in the
+// same frame moves them by it and clears it): the push is that of a whole frame, taken from where the frame before left them. So
+// once per 30 fps frame, on its first vsync, with the contacts of the hit test. On the last vsync the attacker was already half
+// a step ahead: its victim was pushed too far and the next blow of a combo missed. Of its cases, those of an attack (0x228e84,
+// 0x229298) multiply it by the fighter's +0x1AC, 1/k here: taken back in the patches (Itachi's forward + circle left its victim
+// near, and its second hit missed).
 int un5FpsBodyPush()
 {
+    static const int off = [] { const char *e = std::getenv("PS2_UN5_FPS_BODYPUSH"); return e ? atoi(e) : 0; }();
     const uint64_t k = 1ull << g_un5FpsShift;
-    return !g_un5FpsShift || !g_un5FpsHit || g_ps2GameFrames.load(std::memory_order_relaxed) % k == k - 1u;
+    return !g_un5FpsShift || !g_un5FpsHit || g_ps2GameFrames.load(std::memory_order_relaxed) % k == (off ? k - 1u : 0u);
+}
+
+// The hitbox of a blow (0x227240: fighter +0xC90 + 0x50 * index, center +0x10) and the body it is tested against are placed before
+// the two move in that frame. The one tested is that of the last vsync, when both have already done a part of the step: it goes
+// where it would be at the start of the 30 fps frame, seen from the opponent. A blow at the end of its reach missed at 60 / 120
+// (by 0.2 in one case). PS2_UN5_FPS_HBPLACE=0: as before.
+namespace
+{
+    struct FrameFrom
+    {
+        uint32_t c = 0;
+        uint64_t frame = 0, group = ~0ull;
+        float start[3] = {}, now[3] = {}; // before its move, in the first vsync of the 30 fps frame and in this one
+    };
+    FrameFrom g_frameFrom[8];
+}
+void un5FpsFrameFrom(const uint8_t *rdram, uint32_t fighter) // 0x254c70, every vsync
+{
+    fighter &= PS2_RAM_MASK;
+    if (!g_un5FpsShift || !fighter || fighter >= 0x2000000u - 0x1000u)
+        return;
+    const uint64_t f = g_ps2GameFrames.load(std::memory_order_relaxed), k = 1ull << g_un5FpsShift;
+    FrameFrom *e = &g_frameFrom[0];
+    for (FrameFrom &x : g_frameFrom)
+    {
+        if (x.c == fighter) { e = &x; break; }
+        if (x.frame < e->frame) e = &x;
+    }
+    if (e->c != fighter)
+        *e = FrameFrom{fighter};
+    std::memcpy(e->now, rdram + fighter + 0x30u, 12);
+    e->frame = f;
+    if (f % k == 0)
+    {
+        e->group = f / k;
+        std::memcpy(e->start, e->now, 12);
+    }
+}
+void un5FpsBlowPlace(uint8_t *rdram, uint32_t fighter, uint32_t index)
+{
+    static const bool s_on = [] { const char *e = std::getenv("PS2_UN5_FPS_HBPLACE"); return !(e && *e == '0'); }();
+    fighter &= PS2_RAM_MASK;
+    if (!s_on || !g_un5FpsShift || !g_un5FpsHit || !velLastVsync() || index > 15u || !fighter || fighter >= 0x2000000u - 0x1400u)
+        return;
+    uint32_t other = 0;
+    std::memcpy(&other, rdram + fighter + 0x20u, 4);
+    other &= PS2_RAM_MASK;
+    const uint64_t f = g_ps2GameFrames.load(std::memory_order_relaxed);
+    float d[3] = {};
+    for (const FrameFrom &x : g_frameFrom)
+    {
+        if (!x.c || (x.c != fighter && x.c != other) || x.frame != f || x.group != f >> g_un5FpsShift)
+            continue;
+        for (int i = 0; i < 3; ++i)
+        {
+            const float m = x.now[i] - x.start[i];
+            if (!(std::fabs(m) < 200.0f)) // put somewhere else, not moved
+                return;
+            d[i] += x.c == fighter ? -m : m;
+        }
+    }
+    const uint32_t center = fighter + 0xCA0u + index * 0x50u;
+    float p[3];
+    std::memcpy(p, rdram + center, 12);
+    for (int i = 0; i < 3; ++i)
+        p[i] += d[i];
+    std::memcpy(rdram + center, p, 12);
 }
 // The push of a jutsu on its owner and its victim (skill slot 0x140, 0x7aad20, every vsync): it gives them the
 // speeds +0x364/+0x374/+0x514/+0x524, adds the accelerations (only two of the six sums use the owner's dt) and moves the
@@ -3494,6 +3598,27 @@ int un5FpsHbLatch(const uint8_t *rdram, uint32_t c, uint32_t slot, uint32_t idx,
     *e = {c, slot, idx, st, g, f, on != 0};
     return on;
 }
+// Blows whose motion runs slower than a frame per 30 fps frame (0x227500) compare the motion's own frame (+0x98, fraction
+// +0x96, step +0x94) with the window, after its step. On the first vsync only a part of that step is done: the frame it will be
+// in at the end of the 30 fps frame. Without it those blows hit one 30 fps frame late, from farther away (the red Naruto's combo).
+int un5FpsHbMotion(const uint8_t *rdram, uint32_t motion, int frame)
+{
+    motion &= PS2_RAM_MASK;
+    if (!hbLatchOn() || !motion || motion >= 0x2000000u - 0x200u)
+        return frame;
+    const uint64_t k = 1ull << g_un5FpsShift, left = k - 1u - g_ps2GameFrames.load(std::memory_order_relaxed) % k;
+    uint16_t step, part;
+    uint32_t head = 0;
+    int32_t frames = 0;
+    std::memcpy(&step, rdram + motion + 0x94u, 2);
+    std::memcpy(&part, rdram + motion + 0x96u, 2);
+    std::memcpy(&head, rdram + motion + 0x90u, 4);
+    head &= PS2_RAM_MASK;
+    if (head && head < 0x2000000u - 0x20u)
+        std::memcpy(&frames, rdram + head + 0xCu, 4);
+    const int at = frame + static_cast<int>((part + step * left) >> 8);
+    return frames > 0 ? std::max(frame, std::min(at, frames - 1)) : at;
+}
 // The clock block of a blow (+8 = the frame it was in at the last call, +0xC = now): for the window worked out on the first
 // vsync, +8 is the frame of one 30 fps frame before, so a window the clock jumps over is seen as at 30. begin = 0 puts it back.
 void un5FpsHbPrev(uint8_t *rdram, uint32_t block, int begin)
@@ -3600,9 +3725,65 @@ namespace
     // fase 1 (a vitima era solta no vsync seguinte, sem o atordoamento) e o baixo-bola no ar ia para a fase de pouso e
     // acabava sem testar o hit. Nos golpes (+0x18E 7/8) so roda no vsync do passo. PS2_UN5_FPS_STSTEP=0 desliga.
     PS2Runtime::RecompiledFunction g_stStepOrig = nullptr;
+    // [diag] PS2_UN5_UJTEST=1: every Ultimate Jutsu is blocked (0x378A80: 1 = it catches); while both fighters
+    // stand, the first one is put next to the other with full chakra. Logs the states and a JanKenPon (+0xB10).
+    void ujTest(uint8_t *rdram, uint32_t c)
+    {
+        static uint32_t s_first = 0, s_last = 0;
+        static uint64_t s_idle = 0;
+        static bool s_jkp = false;
+        uint32_t o = 0;
+        rd32(rdram, (c + 0x20u) & 0x01FFFFFFu, o);
+        c &= 0x01FFFFFFu;
+        o &= 0x01FFFFFFu;
+        if (o < 0x100000u)
+            return;
+        float me[3], he[3];
+        std::memcpy(me, rdram + c + 0x30u, 12);
+        std::memcpy(he, rdram + o + 0x30u, 12);
+        if (!s_first && me[0] < he[0])
+            s_first = c;
+        if (c != s_first)
+            return;
+        const uint64_t f = g_ps2GameFrames.load(std::memory_order_relaxed);
+        const double t = static_cast<double>(f) / (30 << g_un5FpsShift);
+        int16_t k[4], jkp;
+        std::memcpy(k, rdram + c + 0x18Eu, 4);
+        std::memcpy(k + 2, rdram + o + 0x18Eu, 4);
+        std::memcpy(&jkp, rdram + c + 0xB10u, 2);
+        const uint32_t now = (k[0] & 0xFFu) << 24 | (k[1] & 0xFFu) << 16 | (k[2] & 0xFFu) << 8 | (k[3] & 0xFFu);
+        if (now != s_last)
+            std::fprintf(stderr, "[ujtest] t %.3f me %d/%X other %d/%X\n", t, k[0], k[1] & 0xFFFF, k[2], k[3] & 0xFFFF);
+        s_last = now;
+        if ((jkp != 0) != s_jkp)
+            std::fprintf(stderr, "[ujtest] t %.3f JanKenPon %d\n", t, jkp);
+        s_jkp = jkp != 0;
+        if (k[0] != 0 || k[2] != 0)
+            s_idle = f;
+        else if (f - s_idle == (15ull << g_un5FpsShift))
+        {
+            const float full = 15.0f, life = 1.0f;
+            me[0] = he[0] - 110.0f;
+            me[2] = he[2];
+            std::memcpy(rdram + c + 0x30u, me, 12);
+            std::memcpy(rdram + c + 0x70u, &full, 4);
+            std::memcpy(rdram + c + 0x6Cu, &life, 4);
+            std::memcpy(rdram + o + 0x6Cu, &life, 4);
+        }
+    }
+
+    void ujBlocked(uint8_t *, R5900Context *ctx, PS2Runtime *) // 0x378A80()
+    {
+        SET_GPR_S32(ctx, 2, 0);
+        ctx->pc = getRegU32(ctx, 31);
+    }
+
     void stStepHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x250ca0(personagem)
     {
         const uint32_t c = getRegU32(ctx, 4);
+        static const bool s_ujTest = std::getenv("PS2_UN5_UJTEST") != nullptr;
+        if (s_ujTest && c && ctx->pc == 0x250CA0u)
+            ujTest(rdram, c);
         if (g_un5FpsShift && g_un5FpsHit && c && ctx->pc == 0x250CA0u)
         {
             const uint32_t kind = hbState(rdram, c) >> 16;
@@ -3614,7 +3795,10 @@ namespace
             rd32(rdram, (c + 0x200u) & 0x01FFFFFFu, stopFlags);
             rd32(rdram, (c + 0x20Cu) & 0x01FFFFFFu, stop);
             const bool pending = ((stopFlags >> 16) & 4u) != 0u && static_cast<int32_t>(stop) < 0;
-            if ((kind == 7u || kind == 8u || pending) && g_ps2GameFrames.load(std::memory_order_relaxed) % (1ull << g_un5FpsShift) != 0)
+            // The reactions of a victim (5) change on the same frames: one that ended inside the 30 fps frame went on at once, and the
+            // victim's pose was ahead of the next blow, that could miss. PS2_UN5_FPS_REACT=0: as before.
+            static const bool s_react = [] { const char *e = std::getenv("PS2_UN5_FPS_REACT"); return !(e && *e == '0'); }();
+            if ((kind == 7u || kind == 8u || (kind == 5u && s_react) || pending) && g_ps2GameFrames.load(std::memory_order_relaxed) % (1ull << g_un5FpsShift) != 0)
             {
                 ctx->pc = getRegU32(ctx, 31);
                 return;
@@ -3954,6 +4138,8 @@ namespace
             runtime.replaceFunction(0x00256700u, &hbStateHook);
         if (const char *e = std::getenv("PS2_UN5_FPS_STSTEP"); !(e && e[0] == '0'))
         {
+            if (std::getenv("PS2_UN5_UJTEST"))
+                runtime.replaceFunction(0x00378A80u, &ujBlocked);
             g_stStepOrig = runtime.lookupFunction(0x00250CA0u);
             if (g_stStepOrig)
                 runtime.replaceFunction(0x00250CA0u, &stStepHook);
@@ -5737,6 +5923,15 @@ PS2_REGISTER_GAME_OVERRIDE("UN5 double nativo", "SLES_556.05", 0x00100008u, 0u, 
 
 // Janelas do historico de entrada da luta (quadros do jogo): dash X, X em 0x704500 (7) e duplo toque do detector de
 // comandos 0x704d60 (16). Padrao: x k em 60/120. [diag] PS2_UN5_DASHWIN=0 deixa as janelas do jogo.
+// The two fighters thrown back at the end of an Ultimate Jutsu are in the state of the dash clash (5 / 0x5B). Set when the
+// fight's manager lets them go (0x2585a4), read where a clash may start (0x24db70).
+static uint64_t g_clashRelease = ~0ull;
+void un5FpsClashRelease() { g_clashRelease = g_ps2GameFrames.load(std::memory_order_relaxed); }
+bool un5FpsClashHeld()
+{
+    const uint64_t now = g_ps2GameFrames.load(std::memory_order_relaxed);
+    return g_un5FpsShift && g_clashRelease != ~0ull && now >= g_clashRelease && now - g_clashRelease < (2ull << g_un5FpsShift);
+}
 int un5FpsCmdWindow(int w)
 {
     static const bool s_off = [] { const char *e = std::getenv("PS2_UN5_DASHWIN"); return e && e[0] == '0'; }();
