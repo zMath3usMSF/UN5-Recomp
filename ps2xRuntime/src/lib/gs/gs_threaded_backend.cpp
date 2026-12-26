@@ -1,5 +1,6 @@
 #include "runtime/gs/gs_threaded_backend.h"
 #include "../ps2_osd.h"
+#include "../ps2_video_settings.h"
 #include "runtime/gs/gs_trace.h"
 
 #include <chrono>
@@ -516,6 +517,8 @@ void GSThreadedBackend::workerLoop()
                 m_presentDoneSerial = serial;
             }
             m_presentCv.notify_all();
+            if (cmd.size == 1u)
+                ps2PictureDone(); // the picture of a vsync: the window shows it now
             break;
         }
         case Op::Stop:

@@ -45,6 +45,19 @@ const char *ps2VideoSettingsSave();
 // Thread principal, logo depois do InitWindow: cria o contexto da GS dividido com o da janela.
 void ps2GpuPresentInitHost();
 // Thread principal, antes de desenhar: o ultimo quadro da GPU (textura OpenGL e tamanho); false = usa a imagem da CPU.
+// Frame pacing (ps2_host_win.cpp). The GS thread notes each finished vsync picture; the window waits for a new one.
+struct Ps2PaceStat // intervals in ms, printed every 5 s with PS2_PACELOG=1
+{
+    void note(double ms, double want);
+    void print(const char *name);
+    int n = 0, late = 0; // late: more than a quarter of the wanted interval off
+    double sum = 0.0, sum2 = 0.0, max = 0.0;
+};
+void ps2PictureDone();                                      // GS thread
+unsigned long long ps2WaitPicture(unsigned long long last, double timeoutMs, double *ageMs); // newest picture's number
+// Fullscreen: puts the monitor in a refresh rate that is a multiple of the game's (60 fps shown at 100 Hz stays 1 or 2
+// refreshes, unevenly). hwnd = null gives the desktop's mode back. Returns the refresh rate in use.
+int ps2MatchRefresh(void *hwnd, int gameHz, bool change);
 bool ps2GpuPresentAcquire(unsigned &tex, int &width, int &height);
 // Thread principal, depois do EndDrawing, se o Acquire deu certo.
 void ps2GpuPresentRelease();

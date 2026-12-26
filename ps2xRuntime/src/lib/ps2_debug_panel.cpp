@@ -39,6 +39,7 @@
 
 extern std::atomic<bool> g_ps2ShowFps; // ps2_runtime.cpp
 extern std::atomic<bool> g_ps2HostVsync; // ps2_runtime.cpp
+extern std::atomic<bool> g_ps2MatchRefresh;
 #include "ps2_osd.h"
 extern std::atomic<bool> g_ps2Widescreen; // ps2_runtime.cpp
 extern std::atomic<bool> g_ps2Fullscreen; // ps2_runtime.cpp: tela cheia (F11)
@@ -2739,6 +2740,16 @@ void PS2DebugPanel::drawSettings()
                                                   "At 120 fps on a 60 Hz monitor every other frame is shown.",
                                                   "A janela espera o monitor para trocar a imagem (sem rasgos na tela).\n"
                                                   "Com 120 fps num monitor de 60 Hz mostra 1 de cada 2 quadros do jogo."));
+                bool matchRefresh = g_ps2MatchRefresh.load();
+                if (ImGui::Checkbox(ps2Tr("Fullscreen: monitor in step with the game", "Tela cheia: monitor no ritmo do jogo"), &matchRefresh))
+                    g_ps2MatchRefresh = matchRefresh;
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("%s", ps2Tr("In fullscreen the monitor goes to a refresh rate that is a multiple of the game's fps\n"
+                                                  "(60 fps at 100 or 144 Hz stutters: some frames stay on screen longer than others).\n"
+                                                  "The desktop's mode comes back when you leave fullscreen or the game.",
+                                                  "Em tela cheia o monitor vai para uma taxa múltipla dos fps do jogo\n"
+                                                  "(60 fps em 100 ou 144 Hz dá travadinhas: uns quadros ficam mais tempo na tela que outros).\n"
+                                                  "O modo da área de trabalho volta ao sair da tela cheia ou do jogo."));
 
                 ImGui::SeparatorText(ps2Tr("Internal resolution", "Resolução interna"));
                 // como no PCSX2: multiplos da nativa, com o tamanho de um quadro de 512x448 e a classe de tela

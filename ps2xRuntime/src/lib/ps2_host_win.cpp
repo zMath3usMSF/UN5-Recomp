@@ -1,9 +1,15 @@
 // Windows part of the F1 window: system language, folder picker and restart of the program. Apart from the panel because
 // windows.h and raylib.h do not fit in one file.
 #include "ps2_ui_lang.h"
+#include "ps2_video_settings.h"
 
 #include <atomic>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstdint>
 #include <cstdio>
+#include <mutex>
 #include <cstdlib>
 #include <string>
 
@@ -68,6 +74,107 @@ bool ps2SystemLangIsPortuguese()
     return l && l[0] == 'p' && l[1] == 't';
 }
 std::string ps2PickFolder(const char *) { return {}; }
+#endif
+
+uint32_t ps2VBlankPeriodUs(); // EeScheduler.cpp
+namespace
+{
+    std::mutex g_picMutex;
+    std::condition_variable g_picCv;
+    unsigned long long g_picSerial = 0;
+    std::chrono::steady_clock::time_point g_picTime{};
+    bool g_paceLog = std::getenv("PS2_PACELOG") != nullptr;
+}
+void Ps2PaceStat::note(double ms, double want)
+{
+    ++n;
+    sum += ms;
+    sum2 += ms * ms;
+    max = ms > max ? ms : max;
+    late += ms > want * 1.25 || ms < want * 0.75 ? 1 : 0;
+}
+void Ps2PaceStat::print(const char *name)
+{
+    const double m = n ? sum / n : 0.0, v = n ? sum2 / n - m * m : 0.0;
+    std::fprintf(stderr, "[pace] %s: %d, mean %.2f ms, deviation %.2f, max %.1f, uneven %d\n", name, n, m, v > 0.0 ? std::sqrt(v) : 0.0, max, late);
+    *this = Ps2PaceStat{};
+}
+void ps2PictureDone()
+{
+    const auto now = std::chrono::steady_clock::now();
+    {
+        std::lock_guard<std::mutex> lock(g_picMutex);
+        if (g_paceLog)
+        {
+            static Ps2PaceStat s_stat;
+            const double want = ps2VBlankPeriodUs() / 1000.0;
+            if (g_picSerial)
+                s_stat.note(std::chrono::duration<double, std::milli>(now - g_picTime).count(), want);
+            if (s_stat.sum >= 5000.0)
+                s_stat.print("pictures finished");
+        }
+        ++g_picSerial;
+        g_picTime = now;
+    }
+    g_picCv.notify_all();
+}
+unsigned long long ps2WaitPicture(unsigned long long last, double timeoutMs, double *ageMs)
+{
+    std::unique_lock<std::mutex> lock(g_picMutex);
+    if (timeoutMs > 0.0)
+        g_picCv.wait_for(lock, std::chrono::duration<double, std::milli>(timeoutMs), [&] { return g_picSerial != last; });
+    if (ageMs)
+        *ageMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - g_picTime).count();
+    return g_picSerial;
+}
+
+#if defined(_WIN32)
+int ps2MatchRefresh(void *hwnd, int gameHz, bool change)
+{
+    static std::wstring s_device; // the monitor whose mode was changed
+    static int s_hz = 0, s_failed = 0;
+    auto fits = [](int hz, int game) { return hz >= game - 1 && std::abs((hz + game / 2) / game * game - hz) <= 1; };
+    if (!s_device.empty() && (!hwnd || !change || !fits(s_hz, gameHz)))
+    {
+        ChangeDisplaySettingsExW(s_device.c_str(), nullptr, nullptr, 0, nullptr);
+        std::fprintf(stderr, "[window] the desktop's display mode is back\n");
+        s_device.clear();
+    }
+    if (!hwnd)
+        return 0;
+    if (!s_device.empty())
+        return s_hz;
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof(mi);
+    DEVMODEW now{};
+    now.dmSize = sizeof(now);
+    if (!GetMonitorInfoW(MonitorFromWindow(static_cast<HWND>(hwnd), MONITOR_DEFAULTTONEAREST), &mi) ||
+        !EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &now))
+        return 0;
+    const int cur = static_cast<int>(now.dmDisplayFrequency);
+    if (!change || fits(cur, gameHz) || s_failed == gameHz)
+        return cur;
+    DEVMODEW best{}, m{};
+    m.dmSize = sizeof(m);
+    for (DWORD i = 0; EnumDisplaySettingsW(mi.szDevice, i, &m); ++i)
+        if (m.dmPelsWidth == now.dmPelsWidth && m.dmPelsHeight == now.dmPelsHeight && m.dmBitsPerPel == now.dmBitsPerPel &&
+            fits(static_cast<int>(m.dmDisplayFrequency), gameHz) && m.dmDisplayFrequency > best.dmDisplayFrequency)
+            best = m;
+    if (!best.dmSize || (best.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL | DM_DISPLAYFREQUENCY,
+                         ChangeDisplaySettingsExW(mi.szDevice, &best, nullptr, CDS_FULLSCREEN, nullptr) != DISP_CHANGE_SUCCESSFUL))
+    {
+        std::fprintf(stderr, "[window] no display mode for %d fps on this monitor (%d Hz)\n", gameHz, cur);
+        s_failed = gameHz;
+        return cur;
+    }
+    s_device = mi.szDevice;
+    s_hz = static_cast<int>(best.dmDisplayFrequency);
+    s_failed = 0;
+    std::fprintf(stderr, "[window] monitor from %d to %d Hz for %d fps\n", cur, s_hz, gameHz);
+    return s_hz;
+}
+#else
+int ps2MatchRefresh(void *, int, bool) { return 0; }
 #endif
 
 void ps2OpenConsoleIfAsked()

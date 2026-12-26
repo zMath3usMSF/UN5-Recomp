@@ -1,3 +1,4 @@
+#include "../ps2_video_settings.h"
 #include "runtime/ee_scheduler.h"
 
 #include "ps2_log.h"
@@ -283,6 +284,8 @@ uint32_t ps2Vif1AsyncApply(PS2Memory &mem); // ps2_memory.cpp
 
 // Periodo do vsync que um modulo do jogo impoe por cima do modo de video (0 = o do modo): o ritmo de quadros do UN5
 // (un5_fps.cpp) usa 120 Hz para 120 fps e 50 Hz nos Ultimate Jutsu.
+// The window moves the vsyncs a little (at most 0.1 ms each) to keep them in step with the monitor (ps2_runtime.cpp).
+std::atomic<int64_t> g_ps2VBlankNudgeNs{0};
 std::atomic<uint32_t> g_ps2VBlankOverrideUs{0u};
 void ps2SetVBlankOverrideUs(uint32_t us)
 {
@@ -2278,8 +2281,18 @@ void EeScheduler::processDueDeadlines()
                 eeWaitWhilePaused(m_stopRequested);
                 // Se o vsync atrasou muito (EE lento), nao tenta recuperar o atraso
                 // disparando vsyncs seguidos: o jogo rodaria acelerado depois.
-                auto hostBase = scheduled.hostDeadline;
+                auto hostBase = scheduled.hostDeadline + std::chrono::nanoseconds(g_ps2VBlankNudgeNs.exchange(0, std::memory_order_relaxed));
                 const auto hostNow = std::chrono::steady_clock::now();
+                static const bool s_paceLog = std::getenv("PS2_PACELOG") != nullptr;
+                if (s_paceLog)
+                {
+                    static Ps2PaceStat s_stat;
+                    static auto s_last = hostNow;
+                    s_stat.note(std::chrono::duration<double, std::milli>(hostNow - s_last).count(), ps2VBlankPeriodUs() / 1000.0);
+                    s_last = hostNow;
+                    if (s_stat.sum >= 5000.0)
+                        s_stat.print("vsyncs of the game");
+                }
                 if (hostNow > hostBase + 2 * vblankPeriod())
                     hostBase = hostNow;
                 scheduleEvent(scheduled.deadlineCycle + kVBlankDurationCycles,

@@ -878,24 +878,70 @@ std::atomic<bool> g_ps2ShowFps{false};
 // SetTargetFPS com a taxa do monitor. Aplicado pela thread da janela (ApplyHostVsync); gravado como vsync.
 std::atomic<bool> g_ps2HostVsync{false};
 static int s_hostTargetFps = 60;
-static void ApplyHostVsync()
+// Fullscreen at a refresh rate that is a multiple of the game's fps (F1 > Video); saved as match_refresh.
+std::atomic<bool> g_ps2MatchRefresh{true};
+extern std::atomic<bool> g_ps2Fullscreen;
+extern std::atomic<int64_t> g_ps2VBlankNudgeNs; // EeScheduler.cpp
+uint32_t ps2VBlankPeriodUs();
+// When the window shows a picture. Without VSync: as soon as the game finishes one (a clock of its own, even at the
+// monitor's rate, showed some for two updates and lost others). With VSync: at every refresh, and if the monitor's rate
+// is a multiple of the game's the game's vsyncs are kept in step with it, with the picture ready a third of a refresh early.
+static void PaceWindow()
 {
-    static int s_applied = -1;
-    const int want = g_ps2HostVsync.load(std::memory_order_relaxed) ? 1 : 0;
-    if (want == s_applied)
+    static int s_vsync = -1, s_hz = 0;
+    static double s_checked = -10.0;
+    static unsigned long long s_shown = 0;
+    static const bool s_free = [] { const char *e = std::getenv("PS2_HOST_PACE"); return e && e[0] == '0'; }(); // as before
+    const int gameHz = ps2VideoSettings().fps.load(std::memory_order_relaxed) == 120 ? 120 : 60;
+    const bool full = g_ps2Fullscreen.load(std::memory_order_relaxed) && g_ps2MatchRefresh.load(std::memory_order_relaxed);
+    static bool s_wasMatched = false;
+    const bool match = full && IsWindowFocused();
+    if (match != s_wasMatched || GetTime() - s_checked > 1.0)
+    {
+        s_wasMatched = match;
+        s_checked = GetTime();
+        s_hz = ps2MatchRefresh(GetWindowHandle(), gameHz, match);
+    }
+    const bool inStep = s_hz >= gameHz - 1 && std::abs((s_hz + gameHz / 2) / gameHz * gameHz - s_hz) <= 1;
+    const int want = g_ps2HostVsync.load(std::memory_order_relaxed) || (match && inStep) ? 1 : 0;
+    if (want != s_vsync)
+    {
+        s_vsync = want;
+        if (want)
+            SetWindowState(FLAG_VSYNC_HINT); // glfwSwapInterval(1)
+        else
+            ClearWindowState(FLAG_VSYNC_HINT); // glfwSwapInterval(0)
+        SetTargetFPS(s_free && !want ? s_hostTargetFps : 0);
+        std::fprintf(stderr, "[window] vsync %s\n", want ? "on" : "off");
+    }
+    double age = 0.0;
+    const unsigned long long pic = ps2WaitPicture(s_shown, want || s_free ? 0.0 : 25.0, &age);
+    if (pic == s_shown)
         return;
-    s_applied = want;
-    if (want)
+    static const bool s_log = std::getenv("PS2_PACELOG") != nullptr;
+    if (s_log)
     {
-        SetWindowState(FLAG_VSYNC_HINT); // glfwSwapInterval(1)
-        SetTargetFPS(0);                 // o EndDrawing ja espera o monitor
+        static Ps2PaceStat s_stat;
+        static double s_last = GetTime();
+        static unsigned long long s_lost = 0;
+        const double now = GetTime();
+        s_stat.note((now - s_last) * 1000.0, ps2VBlankPeriodUs() / 1000.0);
+        s_last = now;
+        s_lost += pic - s_shown - 1u;
+        if (s_stat.sum >= 5000.0)
+        {
+            s_stat.print("pictures shown");
+            std::fprintf(stderr, "[pace] never shown: %llu, age when taken %.1f ms, monitor %d Hz\n", s_lost, age, s_hz);
+            s_lost = 0;
+        }
     }
-    else
+    s_shown = pic;
+    if (want && inStep)
     {
-        ClearWindowState(FLAG_VSYNC_HINT); // glfwSwapInterval(0)
-        SetTargetFPS(s_hostTargetFps);
+        const double refresh = 1000.0 / s_hz;
+        if (age < refresh * 1.5) // (a late picture says nothing about the phase)
+            g_ps2VBlankNudgeNs.store(static_cast<int64_t>(std::clamp((age - refresh * 0.35) * 0.03, -0.1, 0.1) * 1e6), std::memory_order_relaxed);
     }
-    std::fprintf(stderr, "[janela] vsync %s\n", want ? "ligado" : "desligado");
 }
 // Widescreen 16:9 (camera do jogo, aplicado pelo override do UN5): F1 > Video; gravado como widescreen=1.
 std::atomic<bool> g_ps2Widescreen{false};
@@ -1236,6 +1282,7 @@ bool PS2Runtime::initialize(const char *title)
             if (refresh >= 30 && refresh <= 500)
                 hostFps = refresh;
 #endif
+            // (PaceWindow: only used with PS2_HOST_PACE=0)
             if (const char *e = std::getenv("PS2_HOST_FPS"); e && std::atoi(e) > 0)
                 hostFps = std::atoi(e);
             std::fprintf(stderr, "[janela] %d atualizacoes por segundo\n", hostFps);
@@ -1592,6 +1639,8 @@ namespace
                 g_ps2ShowFps = value != "0";
             else if (key == "vsync")
                 g_ps2HostVsync = value != "0";
+            else if (key == "match_refresh")
+                g_ps2MatchRefresh = value != "0";
             else if (key.rfind("osd_", 0) == 0)
             {
                 for (int i = 0; i < kOsdItemCount; ++i)
@@ -1677,6 +1726,7 @@ static std::string buildSettingsIni()
     out << "uj_interp=" << (s.ujInterp.load() ? 1 : 0) << "\n";
     out << "show_fps=" << (g_ps2ShowFps.load() ? 1 : 0) << "\n";
     out << "vsync=" << (g_ps2HostVsync.load() ? 1 : 0) << "\n";
+    out << "match_refresh=" << (g_ps2MatchRefresh.load() ? 1 : 0) << "\n";
     for (int i = 0; i < kOsdItemCount; ++i)
         out << "osd_" << ps2OsdItemKey(i) << "=" << (g_ps2OsdItems[i].load() ? 1 : 0) << "\n";
     out << "widescreen=" << (g_ps2WideNext.load() ? 1 : 0) << "\n";
@@ -3474,6 +3524,7 @@ void PS2Runtime::run()
     uint64_t tick = 0;
     while (!isStopRequested() && !gameThreadFinished.load(std::memory_order_acquire))
     {
+        PaceWindow();
         PS2_IF_AGRESSIVE_LOGS({
             tick++;
             if ((tick % 120) == 0)
@@ -3575,7 +3626,6 @@ void PS2Runtime::run()
         PollEeDumpKey(this);
         PollPauseKeys();
         PollFullscreenKey();
-        ApplyHostVsync();
 
         BeginDrawing();
         ClearBackground(BLACK);
@@ -3665,6 +3715,7 @@ void PS2Runtime::run()
         }
     }
 
+    ps2MatchRefresh(nullptr, 0, false);
     requestStop();
     if (gameThread.joinable())
     {
