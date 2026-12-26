@@ -290,6 +290,7 @@ int un5FpsFrameStep(); // abaixo: anda neste quadro do jogo (paridade do contado
 // a blow with c = 0.35 threw its victim 27 % farther at 60 fps, and combos and jutsus lost their next hits. So the speed
 // changes once per 30 fps frame by the whole step, the friction on its first vsync and the gravity on its last; the moves
 // stay one per vsync. The frictions are calls of 0x181b30 on the field (v += (target - v) * c * dt).
+extern std::atomic<uint32_t> g_ps2PauseWaits; // EeScheduler.cpp
 namespace
 {
     struct { uint32_t c; uint64_t frame; } g_velFighter[8] = {};
@@ -2612,6 +2613,7 @@ namespace
         return n;
     }
 
+    uint32_t g_ujTestWho[2] = {0, 0}; // [diag] PS2_UN5_UJTEST: the two fighters
     PS2Runtime::RecompiledFunction g_ujPlayOrig = nullptr;
     // vsync do comeco de cada stream (um UJ pode tocar mais de um): o tempo do stream e o tempo real, entao um quadro do
     // jogo perdido (cena pesada) avanca 2 quadros do stream de uma vez em vez de atrasar em relacao ao audio
@@ -2640,13 +2642,57 @@ namespace
         // No maximo 1 quadro do stream por chamada: os golpes do UJ (0x367790) disparam quando o quadro do stream e
         // IGUAL ao da tabela e a fila e sequencial, entao um quadro pulado perderia o golpe e travaria os seguintes. Um
         // quadro do jogo perdido vira atraso que os quadros seguintes recuperam (a 60 sobra folga: 0,42 por quadro).
-        const uint64_t ticks = std::max<uint64_t>(tick - tick0 + 1u, lastTicks + 1u);
+        // The sound plays in real time: a machine that does not reach the chosen rate makes the vsyncs late, and the scene and its
+        // blows fell behind the voices. The scene follows the host's clock when that is ahead of the vsyncs (by more than
+        // 25 ms: at full speed nothing changes). A stall counts up to one second, a pause not at all. PS2_UN5_UJ_REAL=0: vsyncs only.
+        static const bool s_real = [] { const char *e = std::getenv("PS2_UN5_UJ_REAL"); return !(e && *e == '0'); }();
+        struct RealClock
+        {
+            std::chrono::steady_clock::time_point last;
+            uint64_t tick;
+            double sum; // in vsyncs
+            uint32_t waits;
+        };
+        static std::unordered_map<uint32_t, RealClock> s_clock;
+        RealClock &rc = s_clock[st];
+        const auto wall = std::chrono::steady_clock::now();
+        const uint32_t waits = g_ps2PauseWaits.load(std::memory_order_relaxed);
+        if (found == g_ujPlayCalls.end())
+            rc = {wall, tick, 1.0, waits};
+        const double ahead = std::chrono::duration<double>(wall - rc.last).count() * static_cast<double>(g_ujVsyncHz);
+        rc.sum += waits == rc.waits ? std::min(ahead, static_cast<double>(g_ujVsyncHz)) : static_cast<double>(tick - rc.tick);
+        rc.waits = waits;
+        rc.last = wall;
+        rc.tick = tick;
+        const double real = s_real ? rc.sum - 0.025 * static_cast<double>(g_ujVsyncHz) : 0.0;
+        const uint64_t ticks = std::max({tick - tick0 + 1u, lastTicks + 1u, static_cast<uint64_t>(std::max(real, 0.0))});
         lastTicks = ticks;
         // o quadro devido sai do relogio e e comparado com o quadro REAL do stream (+0x90): o jogo nao chama o player em
         // todo quadro (falha uma vez a cada ~12 vsyncs), e um contador proprio saia de sincronia (o stream andava ~21/s e
         // atrasava em relacao ao audio). +1: como no PAL, a primeira chamada ja mostra o quadro 1.
         uint32_t frame = 0;
         std::memcpy(&frame, rdram + st + 0x90u, 4);
+        // [diag] PS2_UN5_UJTEST=2: the scene's frame against the host's clock, and the life of both at every change
+        static const bool s_ujHit = [] { const char *e = std::getenv("PS2_UN5_UJTEST"); return e && *e == '2'; }();
+        if (s_ujHit)
+        {
+            static std::unordered_map<uint32_t, std::chrono::steady_clock::time_point> s_from;
+            static float s_life[2];
+            if (found == g_ujPlayCalls.end())
+                s_from[st] = wall;
+            const double sec = std::chrono::duration<double>(wall - s_from[st]).count();
+            bool hit = false;
+            for (int i = 0; i < 2; ++i)
+            {
+                float life = 0.0f;
+                if (g_ujTestWho[i])
+                    std::memcpy(&life, rdram + g_ujTestWho[i] + 0x6Cu, 4);
+                hit = hit || life != s_life[i];
+                s_life[i] = life;
+            }
+            if (hit || frame == 0u || (tick - tick0) % 120u == 0u)
+                std::fprintf(stderr, "[ujhit] %06x frame %u scene %.3f clock %.3f life %.4f %.4f%s\n", st, frame, frame / 25.0, sec, s_life[0], s_life[1], hit ? " *" : "");
+        }
         // [diag] PS2_UN5_UJWATCH=1: watchpoint no quadro do stream (+0x90), escritores em un5_uj_watch.txt
         if (static bool s_watched = false; !s_watched && std::getenv("PS2_UN5_UJWATCH"))
         {
@@ -3725,7 +3771,7 @@ namespace
     // fase 1 (a vitima era solta no vsync seguinte, sem o atordoamento) e o baixo-bola no ar ia para a fase de pouso e
     // acabava sem testar o hit. Nos golpes (+0x18E 7/8) so roda no vsync do passo. PS2_UN5_FPS_STSTEP=0 desliga.
     PS2Runtime::RecompiledFunction g_stStepOrig = nullptr;
-    // [diag] PS2_UN5_UJTEST=1: every Ultimate Jutsu is blocked (0x378A80: 1 = it catches); while both fighters
+    // [diag] PS2_UN5_UJTEST=1: every Ultimate Jutsu is blocked (0x378A80: 1 = it catches), =2: they catch; while both fighters
     // stand, the first one is put next to the other with full chakra. Logs the states and a JanKenPon (+0xB10).
     void ujTest(uint8_t *rdram, uint32_t c)
     {
@@ -3745,6 +3791,8 @@ namespace
             s_first = c;
         if (c != s_first)
             return;
+        g_ujTestWho[0] = c;
+        g_ujTestWho[1] = o;
         const uint64_t f = g_ps2GameFrames.load(std::memory_order_relaxed);
         const double t = static_cast<double>(f) / (30 << g_un5FpsShift);
         int16_t k[4], jkp;
@@ -4138,7 +4186,7 @@ namespace
             runtime.replaceFunction(0x00256700u, &hbStateHook);
         if (const char *e = std::getenv("PS2_UN5_FPS_STSTEP"); !(e && e[0] == '0'))
         {
-            if (std::getenv("PS2_UN5_UJTEST"))
+            if (const char *t = std::getenv("PS2_UN5_UJTEST"); t && *t != '2')
                 runtime.replaceFunction(0x00378A80u, &ujBlocked);
             g_stStepOrig = runtime.lookupFunction(0x00250CA0u);
             if (g_stStepOrig)

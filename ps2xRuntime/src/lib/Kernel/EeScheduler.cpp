@@ -2186,12 +2186,14 @@ void EeScheduler::processPendingEvents()
 // seguinte sai do relogio de agora (o atraso da pausa nao vira vsyncs em sequencia).
 extern std::atomic<bool> g_ps2Paused;
 extern std::atomic<uint32_t> g_ps2PauseSteps;
+std::atomic<uint32_t> g_ps2PauseWaits{0}; // grows while the game is paused: clocks that follow the host leave that time out
 namespace
 {
     void eeWaitWhilePaused(const std::atomic<bool> &stop)
     {
         while (g_ps2Paused.load(std::memory_order_acquire) && !stop.load(std::memory_order_acquire))
         {
+            g_ps2PauseWaits.fetch_add(1u, std::memory_order_relaxed);
             uint32_t steps = g_ps2PauseSteps.load(std::memory_order_acquire);
             if (steps && g_ps2PauseSteps.compare_exchange_strong(steps, steps - 1u, std::memory_order_acq_rel))
                 return;
