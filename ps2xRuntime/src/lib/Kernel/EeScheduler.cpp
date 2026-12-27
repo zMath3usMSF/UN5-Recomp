@@ -286,6 +286,7 @@ uint32_t ps2Vif1AsyncApply(PS2Memory &mem); // ps2_memory.cpp
 // (un5_fps.cpp) usa 120 Hz para 120 fps e 50 Hz nos Ultimate Jutsu.
 // The window moves the vsyncs a little (at most 0.1 ms each) to keep them in step with the monitor (ps2_runtime.cpp).
 std::atomic<int64_t> g_ps2VBlankNudgeNs{0};
+static std::chrono::steady_clock::time_point s_vsyncDue; // when the vsync being processed was due (EE thread)
 std::atomic<uint32_t> g_ps2VBlankOverrideUs{0u};
 void ps2SetVBlankOverrideUs(uint32_t us)
 {
@@ -2297,6 +2298,7 @@ void EeScheduler::processDueDeadlines()
                 }
                 if (hostNow > hostBase + 2 * vblankPeriod())
                     hostBase = hostNow;
+                s_vsyncDue = hostBase;
                 scheduleEvent(scheduled.deadlineCycle + kVBlankDurationCycles,
                               hostBase + kVBlankDuration,
                               EeEvent{EeEventType::VBlankEnd, 0, m_vsyncTick + 1u});
@@ -2311,6 +2313,7 @@ void EeScheduler::processDueDeadlines()
 
 class GS;
 void ps2GsQueueVsyncPresent(GS &gs); // gs_frontend.cpp
+void ps2PictureDue(std::chrono::steady_clock::time_point vsync); // ps2_host_win.cpp
 namespace ps2_game_overrides
 {
     void applyPnachWrites(uint8_t *rdram); // game_overrides.cpp: .pnach com patch=1, a cada vsync
@@ -2352,6 +2355,7 @@ void EeScheduler::processEvent(const EeEvent &event)
         m_vsyncTickAddress = 0u;
         if (un5UjOn())
             un5UjTick(m_rdram, m_vsyncTick); // antes do present: a thread do GS acha o quadro do UJ por este vsync
+        ps2PictureDue(s_vsyncDue);
         ps2GsQueueVsyncPresent(m_runtime.gs()); // a tela do vsync, na ordem dos comandos do GS
         completeVSync(m_vsyncTick);
         if (m_gsVSyncCallback != 0u && m_runtime.hasFunction(m_gsVSyncCallback))

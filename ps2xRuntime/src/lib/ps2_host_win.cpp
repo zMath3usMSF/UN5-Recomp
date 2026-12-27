@@ -3,6 +3,7 @@
 #include "ps2_ui_lang.h"
 #include "ps2_video_settings.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -11,6 +12,7 @@
 #include <cstdio>
 #include <mutex>
 #include <cstdlib>
+#include <thread>
 #include <string>
 
 #if defined(_WIN32)
@@ -83,6 +85,14 @@ namespace
     std::condition_variable g_picCv;
     unsigned long long g_picSerial = 0;
     std::chrono::steady_clock::time_point g_picTime{};
+    // When each picture should be seen. The game's vsyncs come at even times, but the picture of each is finished some
+    // milliseconds later, now more, now fewer (the work of the frame), and showing it at once passes that on to the eye.
+    // So it waits: vsync + a delay that nearly all the last pictures were finished in.
+    constexpr unsigned kDue = 64;
+    std::chrono::steady_clock::time_point g_picDue[kDue]{}; // of each picture that was asked for, in order
+    unsigned long long g_dueSerial = 0;
+    double g_late[kDue * 2] = {}, g_delayMs = 0.0; // how late the last ones were finished; the delay in use
+    unsigned g_lateCount = 0;
     bool g_paceLog = std::getenv("PS2_PACELOG") != nullptr;
 }
 void Ps2PaceStat::note(double ms, double want)
@@ -98,6 +108,35 @@ void Ps2PaceStat::print(const char *name)
     const double m = n ? sum / n : 0.0, v = n ? sum2 / n - m * m : 0.0;
     std::fprintf(stderr, "[pace] %s: %d, mean %.2f ms, deviation %.2f, max %.1f, uneven %d\n", name, n, m, v > 0.0 ? std::sqrt(v) : 0.0, max, late);
     *this = Ps2PaceStat{};
+}
+void ps2PictureDue(std::chrono::steady_clock::time_point vsync) // EE thread, once for each picture asked for
+{
+    std::lock_guard<std::mutex> lock(g_picMutex);
+    g_picDue[++g_dueSerial % kDue] = vsync;
+}
+double ps2PictureTime(unsigned long long pic) // ms until it should be seen; 0 or less: now
+{
+    std::lock_guard<std::mutex> lock(g_picMutex);
+    if (g_dueSerial < pic || g_dueSerial - pic >= kDue || g_lateCount < 30u)
+        return 0.0;
+    const double left = std::chrono::duration<double, std::milli>(g_picDue[pic % kDue] - std::chrono::steady_clock::now()).count() + g_delayMs;
+    return left < ps2VBlankPeriodUs() / 1000.0 ? left : 0.0;
+}
+void ps2WaitUntilMs(double ms) // precise: the system's own waits end up to a tick later
+{
+    const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double, std::milli>(ms);
+#if defined(_WIN32)
+    static const HANDLE s_timer = CreateWaitableTimerExW(nullptr, nullptr, 0x2 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
+    if (s_timer && ms > 1.0)
+    {
+        LARGE_INTEGER t;
+        t.QuadPart = -static_cast<LONGLONG>((ms - 0.7) * 1e4);
+        if (SetWaitableTimer(s_timer, &t, 0, nullptr, nullptr, FALSE))
+            WaitForSingleObject(s_timer, 50);
+    }
+#endif
+    while (std::chrono::steady_clock::now() < end)
+        std::this_thread::yield();
 }
 void ps2PictureDone()
 {
@@ -115,6 +154,22 @@ void ps2PictureDone()
         }
         ++g_picSerial;
         g_picTime = now;
+        if (g_dueSerial >= g_picSerial && g_dueSerial - g_picSerial < kDue)
+        {
+            const double period = ps2VBlankPeriodUs() / 1000.0;
+            constexpr unsigned kLate = kDue * 2;
+            g_late[g_lateCount++ % kLate] = std::chrono::duration<double, std::milli>(now - g_picDue[g_picSerial % kDue]).count();
+            if (g_lateCount >= 30u && g_lateCount % 8u == 0u)
+            {
+                double v[kLate];
+                const unsigned n = g_lateCount < kLate ? g_lateCount : kLate;
+                std::copy(g_late, g_late + n, v);
+                std::nth_element(v, v + n * 96u / 100u, v + n);
+                // (never so long that the next picture is ready before; it moves slowly, or that would be seen too)
+                const double want = std::clamp(v[n * 96u / 100u] + 0.4, 0.0, period * 0.9), step = period * 0.02;
+                g_delayMs = g_delayMs == 0.0 ? want : g_delayMs + std::clamp(want - g_delayMs, -step * 0.25, step);
+            }
+        }
     }
     g_picCv.notify_all();
 }

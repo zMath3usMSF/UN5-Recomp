@@ -3609,6 +3609,28 @@ struct GSGLBackend::Impl
         lastTex.valid = false;
     }
 
+    // Every pixel of the batch has the same opacity.
+    bool evenAlpha() const
+    {
+        if (cur.tme && cur.tcc && curTexALo != curTexAHi)
+            return false;
+        for (const Vertex &v : verts)
+            if (v.a != verts[0].a)
+                return false;
+        return true;
+    }
+
+    // Vertices of the strip (or fan) that begins at `from`: the next triangle belongs to it while it shares two corners.
+    size_t stripLength(size_t from) const
+    {
+        const auto same = [](const Vertex &a, const Vertex &b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+        size_t k = from + 3;
+        for (; k + 3 <= verts.size(); k += 3)
+            if (!same(verts[k + 1], verts[k - 1]) || !(same(verts[k], verts[k - 2]) || same(verts[k], verts[k - 3])))
+                break;
+        return std::min(k, verts.size()) - from;
+    }
+
     // What the alpha test says of the whole pending batch: 1 all its pixels pass, -1 none does, 0 not known. PS2_GL_SETTLE=0:
     // never known. The range leaves 2 to spare on each side for the rounding of the interpolation.
     int settledAlphaTest() const
@@ -4493,6 +4515,8 @@ struct GSGLBackend::Impl
         const bool hwSampler = hwFilter && s.tme && s.linear && s.wrapU <= 1 && s.wrapV <= 1;
         if (hwSampler)
             glBindSampler(0, linearSamplers[(s.wrapU & 1) | ((s.wrapV & 1) << 1)]);
+        GLint at = 0;
+        GLsizei n = count;
         auto pass = [&](int afailPass, bool r, bool g, bool b, bool a, bool z)
         {
             if (uAfail != afailPass)
@@ -4515,7 +4539,7 @@ struct GSGLBackend::Impl
                 gc.depthMask = dm;
                 ++gst.binds;
             }
-            glDrawArrays(mode, first, count);
+            glDrawArrays(mode, first + at, n);
             ++gst.draws;
         };
         const bool mr = s.maskR != 0, mg = s.maskG != 0, mb = s.maskB != 0, ma = s.maskA != 0;
@@ -4527,6 +4551,25 @@ struct GSGLBackend::Impl
             // A batch where every pixel passes, or none does, needs one of the two passes only: the other would throw
             // all its pixels away.
             const int settled = s.atst != 0 && s.afail != 0 ? settledAlphaTest() : 0;
+            // See-through sheets one over the other (smoke): what passes there is only as solid as the draw's opacity,
+            // so the soft edge of a sheet further back is seen through the nearer one and must be there before the
+            // nearer one's depth. The batch in two passes hid those edges: each sheet showed a hard outline. Here each
+            // strip gets its two passes, in the game's order. Opaque things (leaves, hair) stay as one batch.
+            if (settled == 0 && zw && (s.afail == 1 || s.afail == 3) && s.atst != 0 && s.abe && s.topology == 0 &&
+                (s.aref < 0x70 || s.dst == GL_ONE) && !evenAlpha())
+            {
+                for (GLsizei from = 0; from < count; from += n)
+                {
+                    at = from;
+                    n = static_cast<GLsizei>(stripLength(static_cast<size_t>(from)));
+                    pass(0, mr, mg, mb, ma, true);
+                    pass(1, mr, mg, mb, ma && s.afail == 1, false);
+                }
+                at = 0;
+                n = count;
+            }
+            else
+            {
             if (s.atst != 0 && settled >= 0)
                 pass(0, mr, mg, mb, ma, zw);
             else if (settled < 0)
@@ -4547,6 +4590,7 @@ struct GSGLBackend::Impl
                 break;
             default:
                 break;
+            }
             }
         }
         if (hwSampler)

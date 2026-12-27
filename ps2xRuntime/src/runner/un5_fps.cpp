@@ -26,6 +26,7 @@ extern "C" __declspec(dllimport) short __stdcall GetAsyncKeyState(int vKey); // 
 #include <atomic>
 #include <unordered_map>
 #include <vector>
+#include <numeric>
 #include <string>
 
 extern int g_ps2EeNoPreempt; // EeScheduler.cpp
@@ -2434,30 +2435,78 @@ namespace
     uint32_t g_ujScene = 0;       // *(stream+0x78) do stream sendo aplicado
     PS2Runtime::RecompiledFunction g_ujTrsOrig = nullptr, g_ujCamOrig = nullptr;
 
+    // Rotations are blended as rotations: the three angles apart pass through turns that neither frame has (a ring that
+    // spins near 90 degrees of the middle angle). Objects turn as Rx Ry Rz (sceVu0RotMatrix), cameras as Rz Ry Rx.
+    void ujQuat(const float r[3], bool cam, double q[4])
+    {
+        const double sx = std::sin(r[0] * 0.5), cx = std::cos(r[0] * 0.5), sy = std::sin(r[1] * 0.5), cy = std::cos(r[1] * 0.5),
+                     sz = std::sin(r[2] * 0.5), cz = std::cos(r[2] * 0.5), s = cam ? -1.0 : 1.0;
+        q[0] = sx * cy * cz + s * cx * sy * sz;
+        q[1] = cx * sy * cz - s * sx * cy * sz;
+        q[2] = cx * cy * sz + s * sx * sy * cz;
+        q[3] = cx * cy * cz - s * sx * sy * sz;
+    }
+    void ujAngles(const double q[4], bool cam, float r[3])
+    {
+        const double x = q[0], y = q[1], z = q[2], w = q[3];
+        const double m00 = 1 - 2 * (y * y + z * z), m22 = 1 - 2 * (x * x + y * y);
+        if (cam)
+        {
+            r[0] = static_cast<float>(std::atan2(2 * (y * z + x * w), m22));
+            r[1] = static_cast<float>(std::asin(std::clamp(-2 * (x * z - y * w), -1.0, 1.0)));
+            r[2] = static_cast<float>(std::atan2(2 * (x * y + z * w), m00));
+        }
+        else
+        {
+            r[0] = static_cast<float>(std::atan2(-2 * (y * z - x * w), m22));
+            r[1] = static_cast<float>(std::asin(std::clamp(2 * (x * z + y * w), -1.0, 1.0)));
+            r[2] = static_cast<float>(std::atan2(-2 * (x * y - z * w), m00));
+        }
+        if (std::fabs(cam ? x * z - y * w : x * z + y * w) > 0.4999999)
+        {
+            // a quarter turn of the middle angle: the other two turn about the same line, and one says it all
+            const double m11 = 1 - 2 * (x * x + z * z);
+            r[cam ? 2 : 0] = static_cast<float>(cam ? std::atan2(-2 * (x * y - z * w), m11) : std::atan2(2 * (y * z + x * w), m11));
+            r[cam ? 0 : 2] = 0.0f;
+        }
+    }
+    // is it too far for one frame of the scene: another place, not a movement. spin: only the angle is another one (sparks that
+    // are drawn at any angle in each frame, on a hand that moves): the place is still between the two
+    bool ujJump(const UjTrs &e, double a[4], double b[4], double &dot, bool &spin)
+    {
+        ujQuat(e.prev + 3, e.cam, a);
+        ujQuat(e.target + 3, e.cam, b);
+        dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+        const float x = e.target[0] - e.prev[0], y = e.target[1] - e.prev[1], z = e.target[2] - e.prev[2];
+        spin = !(std::fabs(dot) >= 0.866); // (60 degrees)
+        return (spin && e.cam) || !(x * x + y * y + z * z <= 200.0f * 200.0f);
+    }
     void ujMix(const UjTrs &e, float t, float out[9])
     {
-        constexpr float kPi = 3.14159265f;
-        bool snap = false;
-        float d[9];
+        double a[4], b[4], dot = 1.0;
+        bool spin = false;
+        std::memcpy(out, e.target, sizeof(e.target));
+        if (t >= 1.0f || ujJump(e, a, b, dot, spin))
+            return;
         for (int i = 0; i < 9; ++i)
+            if (i < 3 || i >= 6)
+                out[i] = e.prev[i] + (e.target[i] - e.prev[i]) * t;
+        if (!spin && std::memcmp(e.prev + 3, e.target + 3, 12) != 0)
         {
-            d[i] = e.target[i] - e.prev[i];
-            if (i >= 3 && i < 6)
+            double q[4], n = 0.0;
+            for (int i = 0; i < 4; ++i)
             {
-                while (d[i] > kPi)
-                    d[i] -= 2.0f * kPi;
-                while (d[i] < -kPi)
-                    d[i] += 2.0f * kPi;
-                snap |= std::fabs(d[i]) > 1.05f; // ~60 graus num quadro do stream
+                q[i] = a[i] * (1.0 - t) + (dot < 0.0 ? -b[i] : b[i]) * t;
+                n += q[i] * q[i];
             }
+            n = std::sqrt(n);
+            for (double &x : q)
+                x /= n;
+            ujAngles(q, e.cam, out + 3);
         }
-        snap |= d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > 200.0f * 200.0f;
         for (int i = 0; i < 9; ++i)
-        {
-            out[i] = snap ? e.target[i] : e.prev[i] + d[i] * t;
             if (!std::isfinite(out[i]))
                 out[i] = e.target[i]; // nunca manda NaN/inf para a camera ou um objeto
-        }
     }
 
     void rdVec(const uint8_t *rdram, uint32_t a, float *v) { std::memcpy(v, rdram + (a & 0x01FFFFFFu), 12); }
@@ -2565,6 +2614,19 @@ namespace
         ctx->pc = ra;
     }
 
+    // The camera went to another shot: what is in it is already in its new place too, not between the two (the camera comes
+    // after the objects in each frame, so they are put again)
+    void ujCut(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        for (auto &[obj, e] : g_ujTrs)
+        {
+            if (e.cam || e.frame != g_ujFrameSerial || !ujMoving(e))
+                continue;
+            std::memcpy(e.prev, e.target, sizeof(e.prev));
+            ujSetTrsNative(rdram, ctx, runtime, obj, e.target);
+        }
+    }
+
     void ujCamHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime) // 0x19fb10(camera, pos, rot)
     {
         const uint32_t ra = getRegU32(ctx, 31);
@@ -2578,7 +2640,12 @@ namespace
         rdVec(rdram, pa, v);
         rdVec(rdram, qa, v + 3);
         std::memcpy(&v[6], rdram + cam + 0xCu, 4);
-        ujMix(ujEntry(cam, v, true), g_ujFrac, out);
+        const UjTrs &view = ujEntry(cam, v, true);
+        double q0[4], q1[4], dot;
+        bool spin;
+        if (ujMoving(view) && ujJump(view, q0, q1, dot, spin))
+            ujCut(rdram, ctx, runtime);
+        ujMix(view, g_ujFrac, out);
         wrVec(rdram, pa, out);
         wrVec(rdram, qa, out + 3);
         ujSetCamNative(rdram, ctx, runtime, cam, out); // o handler copia pa/qa (ja misturados) para a cena em seguida
@@ -2594,8 +2661,17 @@ namespace
         float out[9];
         for (const auto &[obj, e] : g_ujTrs)
         {
-            if (e.frame != g_ujFrameSerial || !ujMoving(e))
+            if (e.frame != g_ujFrameSerial)
                 continue;
+            if (!ujMoving(e))
+            {
+                // it stays, but what holds it may move: the game works out the place of the first child of a thing and
+                // forgets there that the thing changed, so each child has to say that it changed too (as it does in the
+                // frames of the scene, where everything is put again). Words tied to the camera stayed behind for a picture
+                if (!e.cam)
+                    rdram[(obj + 0x8Du) & PS2_RAM_MASK] = 1u;
+                continue;
+            }
             ++n;
             ujMix(e, g_ujFrac, out);
             if (e.cam)
@@ -2702,14 +2778,17 @@ namespace
         }
         const uint64_t hz = static_cast<uint64_t>(g_ujVsyncHz);
         const uint64_t due = ticks * 25u / hz + 1u;
-        g_ujStreamT = static_cast<double>(ticks) * 25.0 / static_cast<double>(hz) + 1.0;
+        // The picture runs from the frame before to this one and arrives when the next is due: what moves is then in its place
+        // together with what only appears there (a light, a word, a cut), which has no way in between
+        const uint64_t lead = std::gcd(static_cast<uint64_t>(25), hz);
+        g_ujStreamT = static_cast<double>(ticks * 25u + lead) / static_cast<double>(hz) + 1.0;
         const uint64_t before = 0;
         const uint64_t after = frame < due ? 1u : 0u;
         const bool behind = static_cast<uint64_t>(frame) + 1u < due;
         const uint64_t calls = ticks;
         const int16_t step = static_cast<int16_t>((after - before) * 0x100u);
         std::memcpy(rdram + st + 0x9Cu, &step, 2);
-        g_ujFrac = behind ? 1.0f : static_cast<float>(calls * 25u % hz) / static_cast<float>(hz);
+        g_ujFrac = behind ? 1.0f : static_cast<float>(calls * 25u % hz + lead) / static_cast<float>(hz);
         uint32_t scene = 0;
         std::memcpy(&scene, rdram + st + 0x78u, 4);
         g_ujScene = scene & 0x01FFFFFFu;

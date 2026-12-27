@@ -886,6 +886,8 @@ uint32_t ps2VBlankPeriodUs();
 // When the window shows a picture. Without VSync: as soon as the game finishes one (a clock of its own, even at the
 // monitor's rate, showed some for two updates and lost others). With VSync: at every refresh, and if the monitor's rate
 // is a multiple of the game's the game's vsyncs are kept in step with it, with the picture ready a third of a refresh early.
+double ps2PictureTime(unsigned long long pic); // ps2_host_win.cpp
+void ps2WaitUntilMs(double ms);
 static void PaceWindow()
 {
     static int s_vsync = -1, s_hz = 0;
@@ -918,6 +920,10 @@ static void PaceWindow()
     const unsigned long long pic = ps2WaitPicture(s_shown, want || s_free ? 0.0 : 25.0, &age);
     if (pic == s_shown)
         return;
+    static const bool s_even = [] { const char *e = std::getenv("PS2_EVEN_PACE"); return !(e && e[0] == '0'); }(); // 0: shown as finished
+    if (s_even && !want && !s_free)
+        if (const double ms = ps2PictureTime(pic); ms > 0.0)
+            ps2WaitUntilMs(ms);
     static const bool s_log = std::getenv("PS2_PACELOG") != nullptr;
     if (s_log)
     {
