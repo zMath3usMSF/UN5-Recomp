@@ -3,10 +3,11 @@
 usage: ccs_ujshots.py DATA_DIR [--table uj_shots.json] [NAME ...]
 
 Reads uj_shots.json, {scene: {"stretch": [[model, mesh, axis, anchor, factor], ...], "zoom": [[first, last, share], ...],
-"hide": [[object, first, last], ...]}}, and writes DATA/ROFS_WIDE/STR (read first with the widescreen on):
+"hide": [[object, first, last], ...], "large": [model, ...]}}, and writes DATA/ROFS_WIDE/STR (read first with the widescreen on):
   stretch  the background grows along one of its axes, from its origin ("0") or from one of its ends ("lo", "hi")
   zoom     the camera of those frames shows only that share of the picture (the field of view of its records)
   boards   (every scene, no table) the squares that fade the picture to white or black cover the wider one too
+  large    the squares of the scene that are big enough already: larger, the game drops them (see boards)
   sheets   (every scene, no table) the speed lines go on past the edge of 4:3
   filters  (every scene, no table) the tints, glows and lenses held before the camera too
   hide     an object left in sight of the wider picture is moved away in those frames
@@ -70,11 +71,13 @@ def stretch(ccs, name, mesh, axis, anchor, factor):
         struct.pack_into('<hhh', d, me.pos_off + 6 * k, *(max(-32768, min(32767, round(x))) for x in p))
 
 
-def boards(ccs):
-    """The white, black or coloured squares held before the camera to fade a scene: they covered little more than 4:3."""
+def boards(ccs, large=()):
+    """The white, black or coloured squares held before the camera to fade a scene: they covered little more than 4:3.
+    large: those that already cover far more. The game drops a triangle whose three corners are more than 2048 points
+    from the middle of the screen, so a square that grows too much is not seen at all."""
     n = 0
     for c in models(ccs):
-        if 'board' not in c.name.lower():
+        if 'board' not in c.name.lower() or c.name in large:
             continue
         try:
             model = ccslib.parse_model(ccs, c)
@@ -207,7 +210,7 @@ def main():
             new = False
         data, gz = ccslib.load(kept if os.path.exists(kept) else dst if new else os.path.join(rofs, name))
         ccs = ccslib.CCS(data)
-        n = boards(ccs) + sheets(ccs) + filters(ccs)
+        n = boards(ccs, table.get(name[4:10], {}).get('large', ())) + sheets(ccs) + filters(ccs)
         for kind, x in todo.get(name, ()):
             if kind == 'stretch' and not any(c.name == x[0] for c in models(ccs)):
                 continue

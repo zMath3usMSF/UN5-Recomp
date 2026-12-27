@@ -11,6 +11,8 @@ per run: u32 words skipped, u32 words changed, i32 difference per word.
 import gzip, os, struct, sys, zlib
 import numpy as np
 
+AGAIN = 'STR/D07_20.CCS',       # changed by the table of version 1.1 and not any more: the player's copy has to go back
+
 
 def main():
     data = sys.argv[1]
@@ -18,17 +20,18 @@ def main():
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(here, '..', '..', 'ps2xRuntime', 'res', 'un5_wide.bin')
     wide, rofs = os.path.join(data, 'ROFS_WIDE'), os.path.join(data, 'ROFS')
     names = sorted(os.path.relpath(os.path.join(d, f), wide).replace('\\', '/') for d, _, fs in os.walk(wide) for f in fs if not f.startswith('.'))
+    names = sorted({*names, *AGAIN})
     blob, n = [], 0
     for name in names:
-        a, b = (open(os.path.join(r, name), 'rb').read() for r in (rofs, wide))
-        if a == b:
+        a, b = (open(os.path.join(r, name), 'rb').read() for r in (rofs, rofs if name in AGAIN else wide))
+        if a == b and name not in AGAIN:
             continue
         whole = len(a) & ~3
         if len(a) != len(b) or a[whole:] != b[whole:]:
             sys.exit('%s: not a change in place' % name)
         x, y = np.frombuffer(a[:whole], '<u4'), np.frombuffer(b[:whole], '<u4')
         at = np.flatnonzero(x != y)
-        runs = np.split(at, np.flatnonzero(np.diff(at) > 1) + 1)
+        runs = np.split(at, np.flatnonzero(np.diff(at) > 1) + 1) if len(at) else []
         p = name.encode()
         blob.append(struct.pack('<H', len(p)) + p + struct.pack('<4I', len(a), zlib.crc32(a), zlib.crc32(b), len(runs)))
         pos = 0
