@@ -2354,6 +2354,7 @@ static bool ps2CallTraceRange(uint32_t &lo, uint32_t &hi)
     return ok;
 }
 
+extern int g_ps2EeNoPreempt; // EeScheduler.cpp
 bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                                      R5900Context *ctx,
                                      uint32_t targetPc,
@@ -2434,6 +2435,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
     if (!targetFn)
         targetFn = lookupFunction(targetPc);
     const uint32_t entryPc = ctx->pc;
+    const uint32_t entrySp = static_cast<uint32_t>(_mm_cvtsi128_si32(ctx->r[29]));
     targetFn(rdram, ctx, this);
     if (g_ps2FlowRingOn)
         ps2FlowRecord('V', ctx->pc, targetPc, ctx);
@@ -2456,6 +2458,25 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
     if (ctx->pc == entryPc)
     {
         ctx->pc = fallthroughPc;
+    }
+
+    // A function that calls itself is a jump inside the generated code (no C++ frame), so when the inner call returns, the
+    // whole C++ function returns, with pc at the place after the inner call; the same with a jump to another function.
+    // All frames then go back to the scheduler, which goes on from pc. A hook that holds the thread (GuestNoPreempt)
+    // is a frame that cannot be left: it took this for the end of its call and went on with the stack of the inner one
+    // (UN5: the game froze when Naruto's Fuuma shuriken hit). So here the call goes on until it is really over.
+    if (g_ps2EeNoPreempt > 0)
+    {
+        while (ctx->pc != fallthroughPc || static_cast<uint32_t>(_mm_cvtsi128_si32(ctx->r[29])) != entrySp)
+        {
+            const uint32_t at = ctx->pc;
+            RecompiledFunction fn = hasFunction(at) ? lookupFunction(at) : nullptr;
+            if (!fn)
+                break;
+            fn(rdram, ctx, this);
+            if (isStopRequested() || ctx->pc == 0u || g_ps2GuestUnwinding)
+                return false;
+        }
     }
 
     return ctx->pc == fallthroughPc;
